@@ -5,7 +5,7 @@ import { classify, creditsKey, GENERIC_TYPES, guessContentType, isImmutable, LIC
 import { conditionalStatus, ifRangeAllows, parseRange, preconditionStatus, resolveRange, type ByteRange } from './range'
 import { CACHE_STATUS_HEADER, EDGE_CACHE_MAX_BYTES, IMMUTABLE_CACHE_CONTROL, lookup, objectResponse, SIZE_HEADER, storeCopy, type Edge } from './edge'
 import { evaluateCap, getUsage, rollupUsage, secondsToNextMonth, writeMetric, type Metric } from './meter'
-import { BadCursor, LIST_LIMIT, LISTING_CACHE_CONTROL, listFolder, listingHtml, wantsJson } from './listing'
+import { BadCursor, LIST_LIMIT, LISTING_CACHE_CONTROL, ListRefused, listFlat, listFolder, listingHtml, pageLimit, wantsJson, wantsRecursive } from './listing'
 
 const KEY_RE        = /^[A-Za-z0-9_-]{8,64}$/
 const FULLFILE_DEFAULT = 16 * 1024 * 1024
@@ -162,6 +162,7 @@ export async function handle(request: Request, env: Env, now: Date = new Date(),
   if (listing) {
     const out = await listResponse(request, url, bucket, t.store, t.folder!, opts.listLimit ?? LIST_LIMIT)
     if (!out) return err(400, { error: 'bad_cursor', message: 'the ?cursor= is not one this listing gave out' })
+    if ('refused' in out) return err(400, { error: out.refused, message: out.message })
     if (usageHeader) out.res.headers.set('x-om-usage', usageHeader)
     return finish(out.res, out.bytes)
   }
@@ -189,15 +190,31 @@ export async function handle(request: Request, env: Env, now: Date = new Date(),
 
 interface Served { res: Response, bytes: number }
 
-/** one listing page as HTML (default) or JSON, HEAD without the body; 404 for an empty folder; null for a cursor R2 refuses */
+/** a listing the Worker refuses with a 400 (`recursive_root`, `bad_limit`) */
+interface Refused { refused: string, message: string }
+
+/** one listing page as HTML (default) or JSON, HEAD without the body; 404 for an empty folder; null for a cursor R2
+ *  refuses. A JSON request with `?recursive=1` gets the flat listing of every object under the folder (`listFlat`: one
+ *  R2 `list` call a page, `?limit=` up to the cap); without JSON `recursive` is not read and the page is as before */
 async function listResponse(request: Request, url: URL, bucket: R2Bucket, store: 'public' | 'unlisted', folder: string,
-  limit: number): Promise<Served | null> {
+  limit: number): Promise<Served | Refused | null> {
   const cursor = url.searchParams.get('cursor') || null
-  let l
-  try { l = await listFolder(bucket, store, folder, cursor, limit) } catch (e) { if (e instanceof BadCursor) return null; throw e }
-  // a first page with nothing in it is a folder that does not exist: 404 as before (S3 would answer an empty list)
-  if (!cursor && l.folders.length === 0 && l.objects.length === 0) return notFound()
   const json = wantsJson(request, url)
+  const flat = json && wantsRecursive(url)
+  let l
+  try {
+    if (flat) {
+      const n = pageLimit(url, limit)
+      l = await listFlat(bucket, store, folder, cursor, n, url.searchParams.get('limit') ? n : null)
+    } else l = await listFolder(bucket, store, folder, cursor, limit)
+  } catch (e) {
+    if (e instanceof BadCursor) return null
+    if (e instanceof ListRefused) return { refused: e.code, message: e.message }
+    throw e
+  }
+  // a first page with nothing in it is a folder that does not exist: 404 as before (S3 would answer an empty list).
+  // a flat first page may be empty and truncated (only folder markers so far): that one is a page, not a 404
+  if (!cursor && l.folders.length === 0 && l.objects.length === 0 && !(flat && l.cursor !== null)) return notFound()
   const body = new TextEncoder().encode(json ? JSON.stringify(l) : listingHtml(l, cursor))
   const h = new Headers({
     'content-type':   json ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8',

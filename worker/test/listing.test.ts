@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { env } from 'cloudflare:test'
 import { handle } from '../src/index'
 import { isImmutable } from '../src/paths'
-import { LISTING_CACHE_CONTROL, type Listing } from '../src/listing'
+import { LIST_LIMIT, LISTING_CACHE_CONTROL, ListRefused, nextPath, pageLimit, type FlatListing, type Listing } from '../src/listing'
 import { GOOD_KEY, ORIGIN, PARQUET, get, now, rig, seed } from './helpers'
 
 const run = (r: ReturnType<typeof rig>, req: Request, listLimit?: number) =>
@@ -380,6 +380,334 @@ describe('isImmutable never matches a folder', () => {
   })
 })
 
+// ---- recursive (flat) listings: ?format=json&recursive=1 ----
+/** a bucket that counts its `list` calls (and their options), so a test can say how many R2 calls a page cost */
+function counted(r: ReturnType<typeof rig>): R2ListOptions[] {
+  const calls: R2ListOptions[] = []
+  const real = r.env.BUCKET
+  r.env.BUCKET = new Proxy(real, { get: (t, k) => k === 'list'
+    ? (o: R2ListOptions) => { calls.push(o); return t.list(o) }
+    : (t[k as keyof R2Bucket] as Function).bind(t) }) as R2Bucket
+  return calls
+}
+/** every page of a flat listing, following `next` exactly as given (plus `extra`, a client's own `&key=`) */
+async function flatPages(r: ReturnType<typeof rig>, first: string, listLimit?: number, extra = ''): Promise<FlatListing[]> {
+  const pages: FlatListing[] = []
+  let path: string | null = first
+  while (path && pages.length < 50) {
+    const res: Response = await run(r, get(path + extra), listLimit)
+    expect(res.status, path).toBe(200)
+    const l = await res.json() as FlatListing
+    pages.push(l)
+    path = l.next
+  }
+  return pages
+}
+/** every object key a walk of the non-recursive listings reaches from `folder` (a request path ending in `/`) */
+async function walk(folder: string, extra = ''): Promise<string[]> {
+  const keys: string[] = []
+  const todo = [folder]
+  while (todo.length) {
+    const f = todo.pop()!
+    let cursor: string | null = null
+    do {
+      const res: Response = await run(rig(), get(`/${f}?format=json${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}${extra}`))
+      expect(res.status, f).toBe(200)
+      const l = await res.json() as Listing
+      keys.push(...l.objects.map(o => o.key))
+      todo.push(...l.folders.map(n => l.prefix + n))
+      cursor = l.cursor
+    } while (cursor)
+  }
+  return keys.sort()
+}
+const bytewise = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b))
+
+describe('recursive JSON listing (?format=json&recursive=1)', () => {
+  const MANY = 2500
+  beforeAll(async () => {
+    // 2,500 objects in 25 folders, three levels deep, put in batches
+    const names = Array.from({ length: MANY }, (_, i) => `indicators/many/d${String(i % 25).padStart(2, '0')}/sub/f${String(i).padStart(4, '0')}.csv`)
+    for (let i = 0; i < names.length; i += 100) await Promise.all(names.slice(i, i + 100).map(k => env.BUCKET.put(k, SMALL)))
+    await env.BUCKET.put('indicators/many/d00/', '')            // a folder marker below the prefix: never a row
+    await env.BUCKET.put('atlas/coll/collection.json', '{}')
+    await env.BUCKET.put('atlas/coll/v2/data.parquet', PARQUET)
+    await env.BUCKET.put('atlas-restricted/coll/deep/more.parquet', PARQUET)
+  }, 120_000)
+
+  it('every object under the prefix at any depth, flat, in key order: { prefix, recursive, folders: [], objects, cursor, truncated, next } exactly', async () => {
+    const res = await run(rig(), get(`/${T}?format=json&recursive=1`))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8')
+    expect(res.headers.get('vary')).toContain('Accept')
+    const text = await res.text()
+    expect(res.headers.get('content-length')).toBe(String(new TextEncoder().encode(text).byteLength))
+    const l = JSON.parse(text) as FlatListing
+    const meta = async (k: string) => { const o = (await env.BUCKET.head(k))!; return { key: k, size: o.size, uploaded: o.uploaded.toISOString(), etag: o.etag } }
+    expect(l).toEqual({
+      prefix:    T,
+      recursive: true,
+      folders:   [],
+      objects:   [await meta(`${T}<b>&odd.csv`), await meta(`${T}alpha.csv`), await meta(`${T}place=NMS:CINMS.xml`),
+        await meta(`${T}sub_a/deeper/z.parquet`), await meta(`${T}sub_a/y.parquet`), await meta(`${T}sub_b/x.parquet`), await meta(`${T}zeta.parquet`)],
+      cursor:    null,
+      truncated: false,
+      next:      null,
+    })
+    expect(Object.keys(l)).toEqual(['prefix', 'recursive', 'folders', 'objects', 'cursor', 'truncated', 'next'])
+    expect(Object.keys(l.objects[0])).toEqual(['key', 'size', 'uploaded', 'etag'])    // the rows of the folder listing
+    expect(l.objects.map(o => o.key)).not.toContain(T)                                 // the folder marker is not a row
+    // Accept: application/json and recursive=true ask for the same thing
+    const b = await (await run(rig(), get(`/${T}?recursive=true`, JSON_ACCEPT))).text()
+    expect(b).toBe(text)
+  })
+
+  it('paging: ?limit= pages, truncated and next on every page but the last, next followed as given finishes the prefix, nothing twice', async () => {
+    const r = rig()
+    const pages = await flatPages(r, '/indicators/paged/?format=json&recursive=1&limit=2')
+    expect(pages.map(p => p.objects.length)).toEqual([2, 2, 1])
+    expect(pages.map(p => p.truncated)).toEqual([true, true, false])
+    expect(pages.map(p => p.cursor === null)).toEqual([false, false, true])
+    expect(pages[2].next).toBeNull()
+    expect(pages[0].next).toBe(`/indicators/paged/?format=json&recursive=1&limit=2&cursor=${encodeURIComponent(pages[0].cursor!)}`)
+    expect(pages.flatMap(p => p.objects.map(o => o.key))).toEqual(['p1', 'p2', 'p3', 'p4', 'p5'].map(n => `indicators/paged/${n}.csv`))
+    expect(r.points.map(p => p.blobs[2])).toEqual(['listing', 'listing', 'listing'])
+  })
+
+  it('the cursor: ?cursor= of a page starts the next one; without ?limit= next names none', async () => {
+    const first = await (await run(rig(), get('/indicators/paged/?format=json&recursive=1'), 3)).json() as FlatListing
+    expect(first.objects.map(o => o.key)).toEqual(['p1', 'p2', 'p3'].map(n => `indicators/paged/${n}.csv`))
+    expect(first.truncated).toBe(true)
+    expect(first.next).toBe(`/indicators/paged/?format=json&recursive=1&cursor=${encodeURIComponent(first.cursor!)}`)
+    const second = await (await run(rig(), get(`/indicators/paged/?format=json&recursive=1&cursor=${encodeURIComponent(first.cursor!)}`), 3)).json() as FlatListing
+    expect(second.objects.map(o => o.key)).toEqual(['p4', 'p5'].map(n => `indicators/paged/${n}.csv`))
+    expect(second).toMatchObject({ cursor: null, truncated: false, next: null })
+  })
+
+  it('fault: a cursor R2 refuses is a 400 bad_cursor, not a 500', async () => {
+    const r = rig()
+    const real = r.env.BUCKET
+    r.env.BUCKET = new Proxy(real, { get: (t, k) => k === 'list'
+      ? (o: R2ListOptions) => o.cursor ? Promise.reject(new Error('list: invalid cursor')) : t.list(o)
+      : (t[k as keyof R2Bucket] as Function).bind(t) }) as R2Bucket
+    const res = await run(r, get('/indicators/paged/?format=json&recursive=1&cursor=not-a-real-cursor!!'))
+    expect(res.status).toBe(400)
+    expect(res.headers.get('access-control-allow-origin')).toBe('*')
+    expect((await res.json() as { error: string }).error).toBe('bad_cursor')
+  })
+
+  it('the page size: capped at R2\'s 1000 a call whatever ?limit= says; a bad ?limit= is a 400 bad_limit; one R2 list call a page, no delimiter', async () => {
+    expect(LIST_LIMIT).toBe(1000)
+    const r = rig()
+    const calls = counted(r)
+    const big = await (await run(r, get('/indicators/many/?format=json&recursive=1&limit=999999'))).json() as FlatListing
+    expect(big.objects.length).toBe(999)                                            // 1000 keys from R2, one of them the marker d00/
+    expect(big.truncated).toBe(true)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toEqual({ prefix: 'indicators/many/', limit: 1000 })
+    for (const bad of ['0', '-1', 'abc', '1.5', '1e3', ' 5']) {
+      const res = await run(rig(), get(`/indicators/paged/?format=json&recursive=1&limit=${encodeURIComponent(bad)}`))
+      expect(res.status, bad).toBe(400)
+      expect((await res.json() as { error: string }).error, bad).toBe('bad_limit')
+    }
+    // the folder listing does not read ?limit=
+    const plain = await (await run(rig(), get('/indicators/paged/?format=json&limit=2'))).json() as Listing
+    expect(plain.objects.length).toBe(5)
+  })
+
+  it('a prefix of 2,500 objects: three pages (R2 pages of 1000), every key once, in key order, three R2 calls; a marker takes a slot of its page', async () => {
+    const r = rig()
+    const calls = counted(r)
+    const pages = await flatPages(r, '/indicators/many/?format=json&recursive=1')
+    // R2 pages by key, the folder marker indicators/many/d00/ included: it is the first key, dropped from page one, so
+    // the rows are 999 + 1000 + 501 (a client pages by truncated/cursor, never by the row count)
+    expect(pages.map(p => p.objects.length)).toEqual([999, 1000, 501])
+    expect(pages.every(p => p.objects.length <= LIST_LIMIT)).toBe(true)
+    expect(pages.map(p => p.truncated)).toEqual([true, true, false])
+    const keys = pages.flatMap(p => p.objects.map(o => o.key))
+    expect(keys.length).toBe(MANY)
+    expect(new Set(keys).size).toBe(MANY)
+    expect(keys).toEqual([...keys].sort(bytewise))
+    expect(keys[0]).toBe('indicators/many/d00/sub/f0000.csv')
+    expect(keys.every(k => k.startsWith('indicators/many/') && !k.endsWith('/'))).toBe(true)   // the marker indicators/many/d00/ is no row
+    expect(pages.every(p => p.prefix === 'indicators/many/' && p.folders.length === 0)).toBe(true)
+    expect(calls).toHaveLength(3)
+    expect(r.limited.anon).toHaveLength(3)                                          // every page goes through the limiter
+  }, 60_000)
+
+  it('an empty prefix: nothing under the folder is a 404, as the folder listing', async () => {
+    for (const p of ['/marine-atlas/no-such-folder/?format=json&recursive=1', '/marine-atlas/v11/tables/zeta.parquet/?format=json&recursive=1']) {
+      const res = await run(rig(), get(p))
+      expect(res.status, p).toBe(404)
+      expect((await res.json() as { error: string }).error).toBe('not_found')
+      expect(res.headers.get('cache-control')).toBe('no-store')
+    }
+  })
+
+  it('the bucket root is refused (400 recursive_root) before any R2 call: backups/ and atlas-restricted/ are never walked', async () => {
+    for (const p of ['/?format=json&recursive=1', `/?format=json&recursive=1&key=${GOOD_KEY}`, '/?recursive=1&limit=5']) {
+      const r = rig()
+      const calls = counted(r)
+      const res = await run(r, get(p, JSON_ACCEPT))
+      expect(res.status, p).toBe(400)
+      const body = await res.text()
+      expect(JSON.parse(body).error).toBe('recursive_root')
+      expect(body).not.toContain('backups')
+      expect(body).not.toContain('db.dump')
+      expect(body).not.toContain('atlas-restricted')
+      expect(calls).toEqual([])
+    }
+    // the non-recursive root is as before
+    const root = await (await run(rig(), get('/?format=json'))).json() as Listing
+    expect(root.folders).not.toContain('backups/')
+  })
+
+  it('restricted prefixes stay key-only: /atlas-restricted/ and /unlisted/gazetteer/ are 403 without a key, before any R2 call or limiter', async () => {
+    for (const p of ['/atlas-restricted/?format=json&recursive=1', '/atlas-restricted/coll/?format=json&recursive=1',
+      '/unlisted/gazetteer/?format=json&recursive=1', '/unlisted/gazetteer/mr_eez/?format=json&recursive=1']) {
+      const r = rig()
+      const calls = counted(r)
+      const res = await run(r, get(p, anon()))
+      expect(res.status, p).toBe(403)
+      const body = await res.text()
+      expect(JSON.parse(body).error, p).toBe('key_required')
+      expect(body).not.toContain('parquet')
+      expect(calls, p).toEqual([])
+      expect(r.limited.anon).toEqual([])
+      expect(r.points[0].blobs[2]).toBe('unlisted')
+    }
+    const bad = await run(rig(), get('/atlas-restricted/coll/?format=json&recursive=1&key=WRONGKEY123456'))
+    expect(bad.status).toBe(403)
+    expect((await bad.json() as { error: string }).error).toBe('invalid_key')
+  })
+
+  it('with the key: the restricted and unlisted prefixes list flat, keys in request-path form, the key never in next', async () => {
+    const r = rig()
+    const res = await run(r, get(`/atlas-restricted/coll/?format=json&recursive=1&key=${GOOD_KEY}`))
+    expect(res.status).toBe(200)
+    expect((await res.json() as FlatListing).objects.map(o => o.key)).toEqual(['atlas-restricted/coll/data.parquet', 'atlas-restricted/coll/deep/more.parquet'])
+    const pages = await flatPages(r, '/unlisted/gazetteer/?format=json&recursive=1&limit=2', undefined, `&key=${GOOD_KEY}`)
+    expect(pages.flatMap(p => p.objects.map(o => o.key))).toEqual(
+      ['index/unlisted.json', 'mr_eez/README.md', 'mr_eez/places.parquet', 'mr_eez/places.pmtiles'].map(n => `unlisted/gazetteer/${n}`))
+    expect(pages[0].prefix).toBe('unlisted/gazetteer/')
+    expect(pages[0].next).toBe(`/unlisted/gazetteer/?format=json&recursive=1&limit=2&cursor=${encodeURIComponent(pages[0].cursor!)}`)
+    for (const p of pages) expect(JSON.stringify(p)).not.toContain(GOOD_KEY)
+    expect(r.points.every(p => p.blobs[2] === 'unlisted')).toBe(true)
+    // without the key the second page is as closed as the first
+    const no = await run(rig(), get(pages[0].next!))
+    expect(no.status).toBe(403)
+  })
+
+  it('regression: a recursive listing never holds a key the folder listings do not reach (every served prefix, walked)', async () => {
+    const root = await (await run(rig(), get('/?format=json'))).json() as Listing
+    expect(root.folders.length).toBeGreaterThan(3)
+    for (const f of root.folders) {
+      const flat = (await flatPages(rig(), `/${f}?format=json&recursive=1`)).flatMap(p => p.objects.map(o => o.key)).sort()
+      expect(flat, f).toEqual(await walk(f))
+      expect(flat.every(k => k.startsWith(f)), f).toBe(true)
+    }
+    // /atlas/ is a sibling of atlas-restricted/, not its parent
+    const atlas = (await flatPages(rig(), '/atlas/?format=json&recursive=1')).flatMap(p => p.objects.map(o => o.key))
+    expect(atlas).toEqual(['atlas/coll/collection.json', 'atlas/coll/v2/data.parquet'])
+    // the key-only prefixes too, with the key
+    const k = `&key=${GOOD_KEY}`
+    expect((await flatPages(rig(), '/atlas-restricted/?format=json&recursive=1', undefined, k)).flatMap(p => p.objects.map(o => o.key)).sort())
+      .toEqual(await walk('atlas-restricted/', k))
+    expect((await flatPages(rig(), '/unlisted/gazetteer/?format=json&recursive=1', undefined, k)).flatMap(p => p.objects.map(o => o.key)).sort())
+      .toEqual(await walk('unlisted/gazetteer/', k))
+  }, 60_000)
+
+  it('regression: backups/ and every unserved path stay 404 with recursive=1, key or not', async () => {
+    for (const p of ['/backups/?format=json&recursive=1', `/backups/?format=json&recursive=1&key=${GOOD_KEY}`, '/%62ackups/?recursive=1&format=json',
+      '/gazetteer/../backups/?format=json&recursive=1', '/unlisted/backups/?format=json&recursive=1', '/unlisted/?format=json&recursive=1',
+      '/nc.parquet/?format=json&recursive=1']) {
+      const r = rig()
+      const calls = counted(r)
+      const res = await run(r, get(p))
+      expect(res.status, p).toBe(404)
+      const body = await res.text()
+      expect(body, p).not.toContain('db.dump')
+      expect(body, p).not.toContain('SECRET')
+      expect(calls, p).toEqual([])
+    }
+  })
+
+  it('HEAD: the GET headers (type, length, cache-control) with no body, metered as 0 bytes; a refusal is the same status', async () => {
+    const r = rig()
+    const body = await (await run(r, get(`/${T}?format=json&recursive=1`))).text()
+    const head = await run(r, get(`/${T}?format=json&recursive=1`, { method: 'HEAD' }))
+    expect(head.status).toBe(200)
+    expect(head.headers.get('content-type')).toBe('application/json; charset=utf-8')
+    expect(head.headers.get('content-length')).toBe(String(new TextEncoder().encode(body).byteLength))
+    expect(head.headers.get('cache-control')).toBe(LISTING_CACHE_CONTROL)
+    expect(head.headers.get('etag')).toBeNull()
+    expect(await head.text()).toBe('')
+    expect(r.points[1].blobs[5]).toBe('HEAD')
+    expect(r.points[1].doubles).toEqual([0, 200])
+    expect((await run(rig(), get('/?format=json&recursive=1', { method: 'HEAD' }))).status).toBe(400)
+    expect((await run(rig(), get('/atlas-restricted/coll/?format=json&recursive=1', { method: 'HEAD' }))).status).toBe(403)
+    expect((await run(rig(), get('/marine-atlas/no-such-folder/?format=json&recursive=1', { method: 'HEAD' }))).status).toBe(404)
+  })
+
+  it('recursive=1 without JSON keeps today\'s behaviour: the same page, the stored index.html, the same folder JSON', async () => {
+    // the generated page: byte for byte the one without the parameter, folders as links, nothing from below them
+    const plain = await (await run(rig(), get(`/${T}`))).text()
+    const withR = await run(rig(), get(`/${T}?recursive=1`))
+    expect(withR.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    const html = await withR.text()
+    expect(html).toBe(plain)
+    expect(html).not.toContain('deeper')
+    expect(html).not.toContain('recursive')
+    // a browser's Accept and ?format=html too
+    const browser = await (await run(rig(), get(`/${T}?recursive=1`, { headers: { accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8' } }))).text()
+    expect(browser).toBe(plain)
+    expect(await (await run(rig(), get(`/${T}?recursive=1&format=html`, JSON_ACCEPT))).text()).toBe(plain)
+    // a stored index.html still wins, served as the object it is
+    const r = rig()
+    const page = await run(r, get('/marine-atlas/v11/?recursive=1', anon()))
+    expect(await page.text()).toBe('<html>v11 page</html>')
+    expect(r.points[0].blobs[2]).toBe('other')
+    expect(r.limited.anon).toEqual([])
+    // the folder JSON without recursive, or with recursive=0, is the four keys it was
+    for (const q of ['?format=json', '?format=json&recursive=0', '?format=json&recursive=']) {
+      const l = await (await run(rig(), get(`/${T}${q}`))).json() as Listing
+      expect(Object.keys(l), q).toEqual(['prefix', 'folders', 'objects', 'cursor'])
+      expect(l.folders, q).toEqual(['sub_a/', 'sub_b/'])
+    }
+  })
+
+  it('cached no longer than the folder listing, never immutable or at the edge; metered and limited like it', async () => {
+    const r = rig()
+    const res = await handle(get('/obis-h3/v20261012/?format=json&recursive=1', anon()), r.env, now,
+      { ctx: { waitUntil: () => {} }, cache: { match: async () => { throw new Error('the edge cache was read') }, put: async () => { throw new Error('the edge cache was written') } } as unknown as Cache })
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe(LISTING_CACHE_CONTROL)
+    expect(LISTING_CACHE_CONTROL).toBe('public, max-age=60')
+    expect(res.headers.get('x-om-cache')).toBeNull()
+    const n = (await res.arrayBuffer()).byteLength
+    expect(r.limited.anon).toEqual([IP])
+    expect(r.points[0].blobs).toEqual(['', '', 'listing', '', 'anonymous', 'GET', 'obis-h3/v20261012/', 'obis-h3'])
+    expect(r.points[0].doubles).toEqual([n, 200])
+    const limited = await run(rig({ anonOk: false }), get(`/${T}?format=json&recursive=1`, anon()))
+    expect(limited.status).toBe(429)
+    expect(limited.headers.get('retry-after')).toBe('60')
+  })
+
+  it('pageLimit() and nextPath(): the rules alone', () => {
+    const u = (q: string) => new URL(`https://storage.oceanmetrics.io/x/${q}`)
+    expect(pageLimit(u(''))).toBe(1000)
+    expect(pageLimit(u('?limit='))).toBe(1000)
+    expect(pageLimit(u('?limit=1'))).toBe(1)
+    expect(pageLimit(u('?limit=1000'))).toBe(1000)
+    expect(pageLimit(u('?limit=1001'))).toBe(1000)
+    expect(pageLimit(u('?limit=50'), 20)).toBe(20)
+    expect(() => pageLimit(u('?limit=0'))).toThrow(ListRefused)
+    expect(() => pageLimit(u('?limit=1x'))).toThrow(ListRefused)
+    expect(nextPath('marine-atlas/v11/tables/', 'c/+ =', null)).toBe('/marine-atlas/v11/tables/?format=json&recursive=1&cursor=c%2F%2B%20%3D')
+    expect(nextPath('indicators/values/place=NMS:CINMS/a b/', 'c', 7)).toBe('/indicators/values/place%3DNMS%3ACINMS/a%20b/?format=json&recursive=1&limit=7&cursor=c')
+  })
+})
+
 describe('through the real worker entrypoint (wrangler.toml bindings)', () => {
   it('a listing on the wire: HTML, JSON and HEAD', async () => {
     const { SELF } = await import('cloudflare:test')
@@ -392,5 +720,12 @@ describe('through the real worker entrypoint (wrangler.toml bindings)', () => {
     const head = await SELF.fetch(url, { method: 'HEAD' })
     expect(head.status).toBe(200)
     expect(Number(head.headers.get('content-length'))).toBeGreaterThan(0)
+    const flat = await SELF.fetch(`${url}?format=json&recursive=1&limit=3`)
+    const l = await flat.json() as FlatListing
+    expect(l.recursive).toBe(true)
+    expect(l.objects.map(o => o.key)).toEqual([`${T}<b>&odd.csv`, `${T}alpha.csv`])   // three keys from R2, the first the folder marker
+    expect(l.truncated).toBe(true)
+    const rest = await (await SELF.fetch(`https://storage.oceanmetrics.io${l.next}`)).json() as FlatListing
+    expect(rest.objects.map(o => o.key)).toEqual([`${T}place=NMS:CINMS.xml`, `${T}sub_a/deeper/z.parquet`, `${T}sub_a/y.parquet`])
   })
 })

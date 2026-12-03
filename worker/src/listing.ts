@@ -43,6 +43,69 @@ export async function listFolder(bucket: R2Bucket, store: Store, folder: string,
   return { prefix: urlBase + folder, folders, objects, cursor: page.truncated ? page.cursor : null }
 }
 
+// recursive (flat) listings: every object under a prefix, paged ----
+
+/** the JSON body of a recursive listing (`?format=json&recursive=1`): the `Listing` shape with `folders` always empty
+ *  (flat: every object at any depth is a row of `objects`, in R2's key order, never re-sorted, so the pages join into
+ *  one ordered list), plus `recursive: true`, `truncated` (more pages follow) and `next`, the next page's request path
+ *  and query (`/<prefix>?format=json&recursive=1&cursor=<cursor>`, never a `?key=`), null on the last page */
+export interface FlatListing {
+  prefix: string, recursive: true, folders: string[], objects: ListedObject[],
+  cursor: string | null, truncated: boolean, next: string | null,
+}
+
+/** a listing request the Worker refuses with a 400: the `error` code and its message */
+export class ListRefused extends Error {
+  constructor(readonly code: string, message: string) { super(message) }
+}
+
+/** `?recursive=1` (or `true`); only read for a JSON listing, an HTML page ignores it */
+export function wantsRecursive(url: URL): boolean {
+  const r = url.searchParams.get('recursive')
+  return r === '1' || r === 'true'
+}
+
+/** the page size of a recursive listing: `?limit=` (a whole number from 1), capped at `cap` (R2's 1000 a `list` call, so
+ *  a page is always one R2 call: one subrequest, a few ms of CPU); absent: the cap. anything else is refused */
+export function pageLimit(url: URL, cap: number = LIST_LIMIT): number {
+  const raw = url.searchParams.get('limit')
+  if (raw === null || raw === '') return cap
+  if (!/^\d{1,9}$/.test(raw) || Number(raw) < 1) throw new ListRefused('bad_limit', `?limit= is a whole number from 1 to ${cap}`)
+  return Math.min(Number(raw), cap)
+}
+
+/** the next page's request path and query: each path segment percent-encoded, only `format`, `recursive`, `cursor` and
+ *  a `limit` the request named; never `?key=` (a keyed client adds its own) */
+export function nextPath(prefix: string, cursor: string, limit: number | null): string {
+  const path = prefix.split('/').map(encodeURIComponent).join('/')
+  return `/${path}?format=json&recursive=1${limit === null ? '' : `&limit=${limit}`}&cursor=${encodeURIComponent(cursor)}`
+}
+
+/** list one page of every object under `folder` (an R2 prefix ending in `/`), at any depth: one `list` call without a
+ *  delimiter. The bucket root is refused (`ListRefused`): the non-recursive root shows only the served prefixes and
+ *  root files, and a flat listing of `''` would walk `backups/`, `atlas-restricted/` and every unserved key. Under a
+ *  served folder a flat listing holds exactly the objects a walk of the non-recursive listings reaches, no more. A
+ *  folder marker object (a key ending in `/`) is not a row, so a page may hold fewer rows than its limit, even none,
+ *  and still be `truncated`: a client pages by `truncated`/`cursor`, never by the row count. */
+export async function listFlat(bucket: R2Bucket, store: Store, folder: string, cursor: string | null,
+  limit: number = LIST_LIMIT, askedLimit: number | null = null): Promise<FlatListing> {
+  if (folder === '') throw new ListRefused('recursive_root', 'the bucket root is not listed recursively; ask for one prefix (/gazetteer/, /indicators/, ...)')
+  let page: R2Objects
+  try {
+    page = await bucket.list({ prefix: folder, limit, ...(cursor ? { cursor } : {}) })
+  } catch (e) {
+    if (cursor) throw new BadCursor(String(e))
+    throw e
+  }
+  const urlBase = store === 'unlisted' ? 'unlisted/' : ''
+  const objects = page.objects
+    .filter(o => !o.key.endsWith('/'))
+    .map(o => ({ key: urlBase + o.key, size: o.size, uploaded: o.uploaded.toISOString(), etag: o.etag }))
+  const next = page.truncated ? page.cursor : null
+  return { prefix: urlBase + folder, recursive: true, folders: [], objects, cursor: next, truncated: page.truncated,
+    next: next === null ? null : nextPath(urlBase + folder, next, askedLimit) }
+}
+
 /** JSON when asked by `?format=json` or by an Accept that names application/json and not text/html (a browser's
  *  Accept names text/html, so it gets the page); `?format=html` forces the page */
 export function wantsJson(request: Request, url: URL): boolean {

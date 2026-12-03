@@ -94,6 +94,30 @@ Since 2026-11-13 (Ben, Marine Sensitivity R2 migration) directory listings come 
   so `https://storage.oceanmetrics.io/<key>` reads the object; `folders` are names relative to `prefix`; `cursor` is the
   next page's `?cursor=`, `null` on the last page.
 - **Paging**: `?cursor=` is R2's `cursor` (given while `truncated`); a cursor R2 refuses is a 400 `bad_cursor`.
+- **Recursive** (since 2026-12-03, `listFlat`): a JSON request with `?recursive=1` (or `true`) lists **every object under
+  the prefix at any depth**, flat and paged, for a client that must see a whole tree (the msens stale-partition check,
+  `msens::storage_list(recursive = TRUE)`) without walking it folder by folder or asking S3:
+  `{ "prefix": "marine-atlas/v11/tables/", "recursive": true, "folders": [], "objects": [{ "key", "size", "uploaded", "etag" }], "cursor": "<cursor>" | null, "truncated": true | false, "next": "/marine-atlas/v11/tables/?format=json&recursive=1&cursor=<cursor>" | null }`.
+  The rows are the folder listing's rows (`key` a request path without the leading `/`), `folders` is always empty,
+  and the objects come in R2's key order, never re-sorted, so the pages join into one ordered list.
+  - **Pages**: one page is one R2 `list` call without a delimiter (one subrequest, a few ms of CPU), so at most 1000
+    keys, R2's limit; `?limit=<n>` asks for fewer (a whole number from 1; more than 1000 is capped at 1000; anything
+    else is a 400 `bad_limit`). `truncated` says more follow; `next` is the next page's path and query, ready to
+    append to the host, and `cursor` the same cursor alone. `next` carries only `format`, `recursive`, `cursor` and a
+    `limit` the request named, never `?key=`: a keyed client adds its own. A folder marker object (a key ending in `/`)
+    is not a row but takes a slot of its R2 page, so **a page may hold fewer rows than its limit, even none, and still
+    be `truncated`**: page by `truncated` / `cursor`, never by the row count.
+  - **Access, exactly the folder listing's**: the same tiers, limiter, keys and metering (class `listing`, `unlisted`
+    under the two key-only prefixes; every page is one request through `ANON_LIMITER` or the key's budget).
+    `/atlas-restricted/...` and `/unlisted/gazetteer/...` are 403 `key_required` without a key, before any R2 call;
+    `backups/` and every unserved path are 404. **The bucket root is refused** (400 `recursive_root`, before any R2
+    call): the root's folder listing shows only the served prefixes and root files, and a flat listing of the whole
+    bucket would walk `backups/` and `atlas-restricted/`. Under a served prefix a recursive listing holds exactly the
+    objects a walk of the folder listings reaches (a test walks every prefix and compares).
+  - **Not recursive**: HTML. `?recursive=1` is read only for a JSON listing; without `?format=json` or the JSON Accept
+    the request is answered as before (the stored `index.html`, or the page of one folder). Nothing under the prefix
+    is a 404, as for a folder; HEAD answers the GET's headers; `Cache-Control` is the folder listing's `public,
+    max-age=60`, and no listing enters the edge cache.
 - **Headers**: `Cache-Control: public, max-age=60`, `Vary: Accept`, `Content-Length`, CORS as on objects; HEAD answers the
   same headers with no body.
 - **Tiers, as an object read**: under `/unlisted/gazetteer/` and `/atlas-restricted/` a listing needs a valid key (403
@@ -108,6 +132,8 @@ Since 2026-11-13 (Ben, Marine Sensitivity R2 migration) directory listings come 
 curl -s https://storage.oceanmetrics.io/marine-atlas/v11/tables/                                    # HTML
 curl -s -H 'Accept: application/json' https://storage.oceanmetrics.io/marine-atlas/v11/tables/      # JSON
 curl -s 'https://storage.oceanmetrics.io/marine-atlas/v11/tables/?format=json&cursor=<cursor>'      # next page
+curl -s 'https://storage.oceanmetrics.io/marine-atlas/v11/tables/?format=json&recursive=1'          # every object below, flat
+curl -s 'https://storage.oceanmetrics.io<next>'                                                     # its next page (add &key= if keyed)
 ```
 
 ## Edge cache
@@ -182,13 +208,14 @@ Consequence: a cap is enforced with up to ~15 minutes of lag, and it is a billin
 ```sh
 cd worker
 npm install
-npm test            # vitest + @cloudflare/vitest-plugin (workerd via miniflare), 256 tests
+npm test            # vitest + @cloudflare/vitest-plugin (workerd via miniflare), 272 tests
 npm run typecheck
 ```
 
 Tests use the real local R2 and KV from `wrangler.toml` with fake Analytics Engine and rate-limit bindings.
 `test/prefixes.test.ts` is the table per prefix and type (keyless metadata, public data keyed and anonymous, restricted
-keyed, `backups/` 404, the root files, the folder index rewrite); `test/listing.test.ts` the folder listings. In a sandbox
+keyed, `backups/` 404, the root files, the folder index rewrite); `test/listing.test.ts` the folder listings and the
+recursive ones (paging, the cursor, 2,500 objects over three pages, the refused root, the key-only prefixes). In a sandbox
 where the default temp dir is read-only, run with `TMPDIR=<writable dir> npm test`. The tests need no Cloudflare login.
 (`@cloudflare/vitest-pool-workers` is deprecated and renamed `@cloudflare/vitest-plugin`; this uses the new one.)
 
