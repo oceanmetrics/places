@@ -2,8 +2,8 @@
 
 /** metric class (blob3): `stac` any json; `parquet`, `pmtiles`, `tif` by extension; `data` other data files
  *  (duckdb, zip, gz, fgb, unknown extensions); `other` keyless metadata (md, html, images, txt, csv, `credits`);
- *  `unlisted` the unlisted bucket and `atlas-restricted/` (their folder listings included); `listing` a generated
- *  folder listing of a public prefix */
+ *  `unlisted` the unlisted bucket and `atlas-restricted/` (their folder listings and the keyless capability paths
+ *  included); `listing` a generated folder listing of a public prefix */
 export type PathClass = 'stac' | 'parquet' | 'pmtiles' | 'tif' | 'data' | 'other' | 'unlisted' | 'listing'
 
 /** which R2 bucket a path reads: `BUCKET` (the public catalog) or `UNLISTED` (copies kept out of the catalog) */
@@ -20,15 +20,43 @@ export const UNLISTED_PREFIX = 'unlisted/'
 /** first path segments served from the public bucket (keyless metadata, data through the key tiers) */
 export const PUBLIC_PREFIXES: readonly string[] = ['gazetteer', 'indicators', 'atlas', 'obis-h3', 'basemap', 'marine-atlas', 'issues']
 
-/** first path segments in the public bucket that need a key for every file (served like `/unlisted/`, class `unlisted`) */
+/** first path segments in the public bucket that are never listed without a key and are metered as class `unlisted`:
+ *  a folder URL, a listing and every file need a key, except a file on a capability path (`isCapabilityPath`) */
 export const RESTRICTED_PREFIXES: readonly string[] = ['atlas-restricted']
+
+/** a well-formed ULID: 26 characters of Crockford base32 (the digits and the letters without I, L, O, U), any case */
+const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/i
+
+/** is this object key a capability path: `<restricted prefix>/<ULID>/<at least one more segment>`, a FILE (never a
+ *  folder key). The unguessable ULID folder is the secret of a share link (`?collection=<url of collection.json>`, the
+ *  Atlas review links), so a file below it is served without a key, gated by its type like a public file. Knowing a
+ *  path is the only way in: nothing keyless lists a restricted prefix, the ULID folder or any folder below it
+ *  (`handle()` keeps every folder URL there key-only), so neither a ULID nor a file name can be enumerated. Anything
+ *  else under a restricted prefix (`atlas-restricted/_history/...`, `atlas-restricted/x`, a second segment that is
+ *  not a ULID, the ULID alone) is not a capability path and keeps the key. */
+export function isCapabilityPath(key: string): boolean {
+  if (key.endsWith('/')) return false
+  const segs = key.split('/')
+  if (segs.length < 3 || segs.some(seg => seg === '')) return false
+  return RESTRICTED_PREFIXES.includes(segs[0].toLowerCase()) && ULID.test(segs[1])
+}
+
+/** does the first segment of a (decoded, slash-trimmed) request path name a restricted prefix? Every response under
+ *  one carries `X-Robots-Tag: noindex, nofollow` */
+export function isRestricted(first: string): boolean {
+  return RESTRICTED_PREFIXES.includes(first)
+}
+
+/** the robots header of every response under a restricted prefix: a share link that leaks into a page is not indexed */
+export const ROBOTS_NOINDEX = 'noindex, nofollow'
 
 /** objects at the bucket root that are served; every other root object (and `backups/`) is a 404 */
 export const ROOT_FILES: readonly string[] = ['index.html', 'README.md']
 
 /** the 404 message for a path outside the served prefixes */
 export const SERVED_MESSAGE = 'served prefixes: ' +
-  [...PUBLIC_PREFIXES.map(p => `/${p}/`), '/unlisted/gazetteer/ (key)', ...RESTRICTED_PREFIXES.map(p => `/${p}/ (key)`),
+  [...PUBLIC_PREFIXES.map(p => `/${p}/`), '/unlisted/gazetteer/ (key)',
+    ...RESTRICTED_PREFIXES.map(p => `/${p}/ (key, or the exact path of a file in a shared folder)`),
     ...ROOT_FILES.map(f => `/${f}`)].join(', ')
 
 /** a resolved request path: bucket, R2 object key and the metric prefix (first segment, `root` for root files).
@@ -81,19 +109,27 @@ export function extOf(key: string): string {
   return i > 0 ? base.slice(i + 1) : ''
 }
 
-/** path class and gate. Public: by type, not prefix: json/md/html/png/jpg/txt/csv/svg/atom/xml (and an extensionless `credits`)
- *  are open; parquet/pmtiles/tif/duckdb/zip/gz/fgb and unknown extensions are data, which falls to the anonymous tier
- *  without a key, except under `gazetteer/index/` (open). `atlas-restricted/...`: class `unlisted`, every file needs a key.
- *  Unlisted bucket: class `unlisted`, every path needs a key except `gazetteer/index/` (the `unlisted.json` listing). */
-export function classify(key: string, store: Store = 'public'): { cls: PathClass, gate: Gate } {
-  const lower = key.toLowerCase()
-  const index = lower.startsWith('gazetteer/index/')
-  if (store === 'unlisted') return { cls: 'unlisted', gate: index ? 'open' : 'key' }
-  if (RESTRICTED_PREFIXES.some(p => lower.startsWith(`${p}/`))) return { cls: 'unlisted', gate: 'key' }
+/** class and gate of a public FILE by its type (`lower`: the lower-cased key) */
+function byType(lower: string): { cls: PathClass, gate: Gate } {
   const ext = extOf(lower)
   if (ext === 'json') return { cls: 'stac', gate: 'open' }
   if (KEYLESS_EXT.has(ext) || lower.endsWith('/credits')) return { cls: 'other', gate: 'open' }
-  return { cls: DATA_EXT[ext] ?? 'data', gate: index ? 'open' : 'anonymous' }
+  return { cls: DATA_EXT[ext] ?? 'data', gate: lower.startsWith('gazetteer/index/') ? 'open' : 'anonymous' }
+}
+
+/** path class and gate of an object key (a FILE: `handle()` gates a folder URL itself). Public: by type, not prefix:
+ *  json/md/html/png/jpg/txt/csv/svg/atom/xml (and an extensionless `credits`) are open; parquet/pmtiles/tif/duckdb/zip/gz/fgb
+ *  and unknown extensions are data, which falls to the anonymous tier without a key, except under `gazetteer/index/` (open).
+ *  `atlas-restricted/...`: class `unlisted` always; a capability path (`isCapabilityPath`: `atlas-restricted/<ULID>/<file path>`)
+ *  takes the gate of its type exactly as a public file does, every other key there needs a key.
+ *  Unlisted bucket: class `unlisted`, every path needs a key except `gazetteer/index/` (the `unlisted.json` listing). */
+export function classify(key: string, store: Store = 'public'): { cls: PathClass, gate: Gate } {
+  const lower = key.toLowerCase()
+  if (store === 'unlisted') return { cls: 'unlisted', gate: lower.startsWith('gazetteer/index/') ? 'open' : 'key' }
+  if (RESTRICTED_PREFIXES.some(p => lower.startsWith(`${p}/`))) {
+    return { cls: 'unlisted', gate: isCapabilityPath(key) ? byType(lower).gate : 'key' }
+  }
+  return byType(lower)
 }
 
 /** object key of the licence/credits page whose existence turns on the `Link` header for a prefix other than gazetteer */

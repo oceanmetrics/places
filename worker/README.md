@@ -2,8 +2,8 @@
 
 Cloudflare Worker that fronts `https://storage.oceanmetrics.io/*` from an R2 bucket (same key layout as the S3 bucket
 `oceanmetrics.io-public` today): every published prefix (`gazetteer`, `indicators`, `atlas`, `obis-h3`, `basemap`,
-`marine-atlas`, `issues`, the root `index.html` and `README.md`), the key-only `atlas-restricted/` and the unlisted bucket at
-`/unlisted/gazetteer/`. `backups/` and everything else is a 404. It adds `?key=` access keys with Origin allow-lists, correct Range/HEAD/ETag/CORS behaviour for
+`marine-atlas`, `issues`, the root `index.html` and `README.md`), `atlas-restricted/` (key-only, except a file read by its
+exact path below a share-link folder, see "Share links") and the key-only unlisted bucket at `/unlisted/gazetteer/`. `backups/` and everything else is a 404. It adds `?key=` access keys with Origin allow-lists, correct Range/HEAD/ETag/CORS behaviour for
 DuckDB-WASM and pmtiles-js, per-request metering and monthly byte caps. Design: project plan section 9, decisions D7 and
 D8; client behaviour: `notes/om/plans_todo/2026-10-08_duckdb-wasm-key-spike.md`.
 
@@ -23,7 +23,8 @@ Which paths are served (`target()` in `src/paths.ts`):
 | `/gazetteer/...`, `/indicators/...`, `/atlas/...`, `/obis-h3/...`, `/basemap/...`, `/marine-atlas/...`, `/issues/...` | served from `BUCKET` (`oceanmetrics-io-public-enam`), gated by type (next table) |
 | `/index.html`, `/README.md` (and `/`, which reads `index.html`) | served, keyless; every other root object (`nc.parquet`, `indicators.pmtiles`) is a 404 |
 | a folder URL ending in `/` (`/marine-atlas/`, `/marine-atlas/cog/`) | serves `index.html` under it when that object exists (the old Caddy's `/marine-atlas/` rewrite), else a generated listing of the folder (see Listings), or 404 when nothing is under it |
-| `/atlas-restricted/...` (restricted atlas collections, not linked from `catalog.json`) | served from `BUCKET` like `/unlisted/`: every file (json included) needs a valid key, **no anonymous tier**, metric class `unlisted`; keyless is 403 `key_required` |
+| `/atlas-restricted/<ULID>/<file path>` (a file of a restricted atlas collection, not linked from `catalog.json`; `<ULID>` 26 characters of Crockford base32, any case) | a **capability path** (see "Share links"): served from `BUCKET` without a key, gated by its type exactly as a public file (next table), metric class `unlisted`, `X-Robots-Tag: noindex, nofollow` |
+| everything else under `/atlas-restricted/`: any folder URL or listing at any depth (the prefix, the folder of a ULID, a collection folder; HTML, JSON, recursive, a stored `index.html`), `/atlas-restricted/<not a ULID>/...` (`_history/...`), the ULID alone | served from `BUCKET` like `/unlisted/`: a valid key or 403 `key_required`, **no anonymous tier**, metric class `unlisted`, the same robots header |
 | `/unlisted/gazetteer/...` | served from `UNLISTED` (below) |
 | `/backups/...` and anything else | 404 JSON `{error:"not_found", message:"served prefixes: ..."}`, key or not (the multi-GB database dump must never be reachable: this is the old Caddy's allow-list) |
 
@@ -68,6 +69,41 @@ and S3 serve it. Tests: `test/encoding.test.ts`, through the real entrypoint (`S
 
 Keys are low-grade, rotatable attribution keys, not secrets: they sit in URLs, history and logs.
 
+## Share links (capability paths under `atlas-restricted/`)
+
+Since the `worker-capability` change (2026-12-03, the move of the unlisted Atlas collections off S3). A collection under
+review is published at `atlas-restricted/<ULID>/<name>/...` and opened by a link that carries the URL of its
+`collection.json` (`https://oceanmetrics.io/atlas/?collection=<url>`). The unguessable ULID folder is the whole secret,
+as it was on S3 (any object readable by its exact path, no listing): no login, no key. `isCapabilityPath()` and
+`classify()` in `src/paths.ts`, the folder rule in `handle()`; tests `test/capability.test.ts`.
+
+- **Served without a key**: a FILE at `atlas-restricted/<ULID>/<at least one more segment>`, where the second segment
+  is a well-formed ULID (26 characters of `0-9 A-H J K M N P-T V-Z`, any case). It is gated by type exactly as a public
+  file: json, md, html, png, jpg, txt, csv, svg, xml are open (a wrong key is ignored); parquet, pmtiles, tif and every
+  other type go through `ANON_LIMITER` (and an un-ranged parquet over `FULLFILE_BYTES` through `ANON_FULLFILE_LIMITER`);
+  a key still works and still gets its tier, Origin check, rate and cap. Range, HEAD, ETag, `If-Range` and CORS are the
+  public ones. A missing file is a 404 `{"error":"not_found"}`.
+- **Still key-only** (403 `key_required` without a key, before any R2 call, so the answer never depends on what is
+  stored): every folder URL under the prefix at any depth, whatever it would answer (the HTML listing, `?format=json`,
+  `?format=json&recursive=1`, or a stored `index.html`): `/atlas-restricted/`, `/atlas-restricted/<ULID>/`,
+  `/atlas-restricted/<ULID>/<name>/`, `.../items/`. So no keyless request can enumerate the ULID folders or the files
+  below one; a reader needs each file's exact path, which the collection's own JSON gives. Also key-only: a second
+  segment that is not a ULID (`atlas-restricted/_history/...`, which holds old copies below their ULID), the ULID
+  alone without a further segment, and the whole `/unlisted/` bucket (unchanged: it has no capability paths).
+  The bucket root's listing never shows `atlas-restricted/`, and the root is not listed recursively.
+- **Headers**: every response under `/atlas-restricted/` (200, 206, 304, 403, 404, 405, 416, 429, a preflight)
+  carries `X-Robots-Tag: noindex, nofollow`. `Cache-Control` is a mutable public file's (60 s json and html, 300 s
+  otherwise); nothing under the prefix is immutable, so nothing enters the edge cache, a `v<digits>/` folder included.
+- **What is recorded**: one Analytics Engine row per request, the same columns as before: class `unlisted`, the tier
+  (`open` for metadata, `anonymous` for keyless data, else the key's), the Origin, and in `blob7` the object path, **ULID
+  included** (as the keyless 403 and every keyed read of that path already wrote it). The dataset is readable only
+  with the Cloudflare account. Nothing else keeps the path: the Worker logs nothing on a request (`console.log` only
+  for an edge-cache fill, which never happens here, and the cron rollup), Workers Logs are not enabled in
+  `wrangler.toml`, and no error body names the path, the ULID or a file.
+- **Revoking a link**: move the collection to a new ULID folder (publish under the new one, then delete the old
+  one). A ULID that leaked cannot be turned off any other way; the keyed tier is still there for a collection that
+  must not rest on a link.
+
 ## Listings
 
 Since 2026-11-13 (Ben, Marine Sensitivity R2 migration) directory listings come from the Worker, not from static
@@ -109,7 +145,8 @@ Since 2026-11-13 (Ben, Marine Sensitivity R2 migration) directory listings come 
     be `truncated`**: page by `truncated` / `cursor`, never by the row count.
   - **Access, exactly the folder listing's**: the same tiers, limiter, keys and metering (class `listing`, `unlisted`
     under the two key-only prefixes; every page is one request through `ANON_LIMITER` or the key's budget).
-    `/atlas-restricted/...` and `/unlisted/gazetteer/...` are 403 `key_required` without a key, before any R2 call;
+    `/atlas-restricted/...` (a ULID folder and everything below it included) and `/unlisted/gazetteer/...` are 403
+    `key_required` without a key, before any R2 call;
     `backups/` and every unserved path are 404. **The bucket root is refused** (400 `recursive_root`, before any R2
     call): the root's folder listing shows only the served prefixes and root files, and a flat listing of the whole
     bucket would walk `backups/` and `atlas-restricted/`. Under a served prefix a recursive listing holds exactly the
@@ -120,8 +157,9 @@ Since 2026-11-13 (Ben, Marine Sensitivity R2 migration) directory listings come 
     max-age=60`, and no listing enters the edge cache.
 - **Headers**: `Cache-Control: public, max-age=60`, `Vary: Accept`, `Content-Length`, CORS as on objects; HEAD answers the
   same headers with no body.
-- **Tiers, as an object read**: under `/unlisted/gazetteer/` and `/atlas-restricted/` a listing needs a valid key (403
-  `key_required` without, `invalid_key` / `origin_not_allowed` as usual); elsewhere it is the anonymous tier through
+- **Tiers**: under `/unlisted/gazetteer/` and `/atlas-restricted/` a listing needs a valid key (403
+  `key_required` without, `invalid_key` / `origin_not_allowed` as usual), at every depth, below a share link's ULID
+  folder too, where files are keyless but folders never are (see "Share links"); elsewhere it is the anonymous tier through
   `ANON_LIMITER` (429 over the limit) or a key. `backups/` and every unserved path stay 404. `?key=` is never echoed into
   the page, its links or the JSON (so a next-page link from a keyed listing drops the key).
 - **Metering**: one data point like a read: class `listing` (`unlisted` under the two key-only prefixes), the folder path
@@ -208,14 +246,16 @@ Consequence: a cap is enforced with up to ~15 minutes of lag, and it is a billin
 ```sh
 cd worker
 npm install
-npm test            # vitest + @cloudflare/vitest-plugin (workerd via miniflare), 272 tests
+npm test            # vitest + @cloudflare/vitest-plugin (workerd via miniflare), 356 tests
 npm run typecheck
 ```
 
 Tests use the real local R2 and KV from `wrangler.toml` with fake Analytics Engine and rate-limit bindings.
 `test/prefixes.test.ts` is the table per prefix and type (keyless metadata, public data keyed and anonymous, restricted
 keyed, `backups/` 404, the root files, the folder index rewrite); `test/listing.test.ts` the folder listings and the
-recursive ones (paging, the cursor, 2,500 objects over three pages, the refused root, the key-only prefixes). In a sandbox
+recursive ones (paging, the cursor, 2,500 objects over three pages, the refused root, the key-only prefixes);
+`test/capability.test.ts` the share links (the ULID rule, keyless files by type, every folder form still 403, the
+stored `index.html`, `_history/`, the unlisted bucket, the robots header, the metric row), with made-up ULIDs. In a sandbox
 where the default temp dir is read-only, run with `TMPDIR=<writable dir> npm test`. The tests need no Cloudflare login.
 (`@cloudflare/vitest-pool-workers` is deprecated and renamed `@cloudflare/vitest-plugin`; this uses the new one.)
 
@@ -254,7 +294,20 @@ where the default temp dir is read-only, run with `TMPDIR=<writable dir> npm tes
     is `206`, and `403` (`key_required`) without the key. Other prefixes:
     `curl -sI -H 'Range: bytes=0-16383' <url>/basemap/gebco/far.pmtiles` is `206` `application/vnd.pmtiles`;
     `<url>/atlas/aquamaps_eov/collection.json` and `<url>/obis-h3/latest.json` `200`; `<url>/marine-atlas/` `200` html;
-    `<url>/atlas-restricted/x` `403` `key_required`; `<url>/backups/` and `<url>/backups/anything` `404`. Client reminder from the spike: duckdb-wasm >= 1.30 must open with
+    `<url>/atlas-restricted/x` `403` `key_required`; `<url>/backups/` and `<url>/backups/anything` `404`.
+    Share links (take `<ULID>/<name>` from a link in hand, never write one down here):
+
+    | request | expect |
+    |---|---|
+    | `curl -sI <url>/atlas-restricted/<ULID>/<name>/collection.json` | `200` `application/json`, `x-robots-tag: noindex, nofollow` |
+    | `curl -sI -H 'Range: bytes=0-99' <url>/atlas-restricted/<ULID>/<name>/<a .parquet, .pmtiles or .tif of it>` | `206` with `Content-Range` |
+    | `curl -sI <url>/atlas-restricted/<ULID>/<name>/`, the same with `?format=json` and `?format=json&recursive=1` | `403` (`key_required`) |
+    | `curl -sI <url>/atlas-restricted/<ULID>/` and `<url>/atlas-restricted/` | `403` |
+    | `curl -sI <url>/atlas-restricted/_history/` and any file below it | `403` |
+    | `curl -sI '<url>/atlas-restricted/<ULID>/<name>/?format=json&key=<id>'` | `200`, the listing |
+    | `curl -sI <url>/atlas-restricted/0123456789ABCDEFGHJKMNPQRS/x.json` (a made-up ULID, no secret needed) | `404`: the capability rule is live (`403` from a Worker deployed before it) |
+
+    Client reminder from the spike: duckdb-wasm >= 1.30 must open with
     `db.open({filesystem:{forceFullHTTPReads:false}})` or it downloads whole files (these show up as `fullfile`).
 
 ## Minting keys

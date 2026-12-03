@@ -1,7 +1,7 @@
 // storage front: keys, CORS, ranges, metering over the R2 buckets ----
 import type { Env, KeyConfig } from './env'
 import { applyCors, originAllowed } from './cors'
-import { classify, creditsKey, GENERIC_TYPES, guessContentType, isImmutable, LICENSE_LINK, SERVED_MESSAGE, target } from './paths'
+import { classify, creditsKey, GENERIC_TYPES, guessContentType, isImmutable, isRestricted, LICENSE_LINK, ROBOTS_NOINDEX, SERVED_MESSAGE, target } from './paths'
 import { conditionalStatus, ifRangeAllows, parseRange, preconditionStatus, resolveRange, type ByteRange } from './range'
 import { CACHE_STATUS_HEADER, EDGE_CACHE_MAX_BYTES, IMMUTABLE_CACHE_CONTROL, lookup, objectResponse, SIZE_HEADER, storeCopy, type Edge } from './edge'
 import { evaluateCap, getUsage, rollupUsage, secondsToNextMonth, writeMetric, type Metric } from './meter'
@@ -63,11 +63,14 @@ export async function handle(request: Request, env: Env, now: Date = new Date(),
   const m: Metric = { key: '', app: '', cls: 'other', origin, tier: 'open', method: request.method, path: url.pathname, status: 0, bytes: 0,
     prefix: firstSegment(url.pathname) }
   let allowOrigin = '*'
+  // every response under a restricted prefix (errors, preflights and unresolved paths too) asks not to be indexed
+  const restricted = isRestricted(m.prefix)
 
   // finish a response: CORS on every response, one metric row
   const finish = (res: Response, bytes = 0): Response => {
     const r = objectResponse(res.body, { status: res.status, statusText: res.statusText, headers: res.headers })
     applyCors(r.headers, allowOrigin)
+    if (restricted) r.headers.set('x-robots-tag', ROBOTS_NOINDEX)
     m.status = r.status
     m.bytes  = bytes
     writeMetric(env, m)
@@ -93,20 +96,33 @@ export async function handle(request: Request, env: Env, now: Date = new Date(),
   const linkP  = licenseLink(env, t.store, t.prefix, now.getTime())   // cached; runs alongside the key lookup
   if (!bucket) return err(404, { error: 'not_found' })
 
+  const keyId = url.searchParams.get('key') ?? ''
+
+  // a folder URL under a restricted prefix is key-only at every depth, whatever it would answer: a listing (HTML, JSON,
+  // recursive) or a stored index.html. The capability of `atlas-restricted/<ULID>/...` is the exact path of a FILE
+  // (`isCapabilityPath`), so no keyless request can enumerate the ULID folders or the files below one. Refused before
+  // any R2 call: the answer never depends on what is stored there
+  const keyedFolder = t.folder !== undefined && t.store === 'public' && isRestricted(t.prefix)
+  if (keyedFolder && !keyId) {
+    m.cls  = 'unlisted'
+    m.path = t.folder!
+    return err(403, { error: 'key_required',
+      message: 'this path needs ?key=<your key> (see https://storage.oceanmetrics.io/gazetteer/credits)' })
+  }
+
   // a folder URL is a listing when JSON is asked for explicitly (`wantsJson`: Accept: application/json or ?format=json),
   // or when no index.html is stored there; a stored one still wins for HTML requests and is served below as before.
-  // A listing is gated like a data read: key-only under `unlisted/` and `atlas-restricted/` (exactly as an object read
-  // there), elsewhere the anonymous tier through the limiter, or a key
+  // A listing is gated like a data read: key-only under `unlisted/` and `atlas-restricted/` (above), elsewhere the
+  // anonymous tier through the limiter, or a key
   let listing = false
   if (t.folder !== undefined) listing = wantsJson(request, url) || (await bucket.head(objKey)) === null
   const c = classify(objKey, t.store)
   const cls  = listing ? (c.cls === 'unlisted' ? 'unlisted' : 'listing') : c.cls
-  const gate = listing ? (c.gate === 'key' ? 'key' : 'anonymous') : c.gate
+  const gate = keyedFolder ? 'key' : listing ? (c.gate === 'key' ? 'key' : 'anonymous') : c.gate
   m.cls = cls
   if (listing) m.path = (t.store === 'unlisted' ? 'unlisted/' : '') + t.folder
 
   // key resolution ----
-  const keyId = url.searchParams.get('key') ?? ''
   let cfg: KeyConfig | null = null
   if (keyId && KEY_RE.test(keyId)) {
     cfg = await env.KEYS.get<KeyConfig>(`key:${keyId}`, { type: 'json', cacheTtl: 60 })
@@ -121,7 +137,7 @@ export async function handle(request: Request, env: Env, now: Date = new Date(),
       if (origin && originAllowed(origin, cfg!.origins)) allowOrigin = origin
     }
   } else if (!keyId && gate === 'key') {
-    // unlisted copies: no anonymous tier
+    // unlisted copies and restricted paths that are not a capability path: no anonymous tier
     return err(403, { error: 'key_required',
       message: 'this path needs ?key=<your key> (see https://storage.oceanmetrics.io/gazetteer/credits)' })
   } else if (!keyId) {
@@ -173,7 +189,8 @@ export async function handle(request: Request, env: Env, now: Date = new Date(),
   const immutable = isImmutable(objKey, t.store)
   const served = await serve(request, bucket, objKey, m, env, await linkP, immutable, immutable ? edgeFor(url, opts) : null)
   // anonymous full-file reads (flagged by serve) draw on their own, lower budget on top of the general one
-  if (m.tier === 'anonymous' && (m.cls as string) === 'fullfile' && env.ANON_FULLFILE_LIMITER) {
+  // (a capability path's too: its class stays `unlisted`, so the flag is `served.full`, not the class)
+  if (m.tier === 'anonymous' && served.full && env.ANON_FULLFILE_LIMITER) {
     const ip = request.headers.get('cf-connecting-ip') ?? 'unknown'
     const { success } = await env.ANON_FULLFILE_LIMITER.limit({ key: ip })
     if (!success) {
@@ -188,7 +205,8 @@ export async function handle(request: Request, env: Env, now: Date = new Date(),
 
 }
 
-interface Served { res: Response, bytes: number }
+/** `full`: an un-ranged parquet read over FULLFILE_BYTES (`flagFullFile`) */
+interface Served { res: Response, bytes: number, full?: boolean }
 
 /** a listing the Worker refuses with a 400 (`recursive_root`, `bad_limit`) */
 interface Refused { refused: string, message: string }
@@ -254,12 +272,14 @@ function unsatisfiable(size: number): Served {
 
 /** the un-ranged duckdb-wasm >= 1.30 whole-file signature is observable, not blocked
  *  (an unlisted parquet keeps its `unlisted` class but gets the same warning) */
-function flagFullFile(m: Metric, env: Env, objKey: string, size: number, h: Headers): void {
+function flagFullFile(m: Metric, env: Env, objKey: string, size: number, h: Headers): boolean {
   const limit = Number(env.FULLFILE_BYTES ?? FULLFILE_DEFAULT)
   if ((m.cls === 'parquet' || (m.cls === 'unlisted' && objKey.toLowerCase().endsWith('.parquet'))) && size > limit) {
     if (m.cls === 'parquet') m.cls = 'fullfile'
     h.set('x-om-warn', 'full-file-read; send a Range header (duckdb-wasm >=1.30: db.open({filesystem:{forceFullHTTPReads:false}}))')
+    return true
   }
+  return false
 }
 
 /** a GET or HEAD answered from the edge copy: the same preconditions, If-Range, Range and headers as from R2 */
@@ -293,8 +313,8 @@ async function fromCopy(request: Request, copy: Response, objKey: string, m: Met
   }
   h.set('content-length', String(size))
   if (isHead) { await drop(); return { res: objectResponse(null, { status: 200, headers: h }), bytes: 0 } }
-  flagFullFile(m, env, objKey, size, h)
-  return { res: objectResponse(copy.body, { status: 200, headers: h }), bytes: size }
+  const full = flagFullFile(m, env, objKey, size, h)
+  return { res: objectResponse(copy.body, { status: 200, headers: h }), bytes: size, full }
 }
 
 async function serve(request: Request, bucket: R2Bucket, objKey: string, m: Metric, env: Env, link: string | null,
@@ -375,7 +395,7 @@ async function serve(request: Request, bucket: R2Bucket, objKey: string, m: Metr
   }
 
   h.set('content-length', String(obj.size))
-  flagFullFile(m, env, objKey, obj.size, h)
+  const full = flagFullFile(m, env, objKey, obj.size, h)
   let body: ReadableStream = obj.body
   if (immutable && edge && obj.size <= EDGE_CACHE_MAX_BYTES) {
     // the whole object is already on its way: one branch to the client, one into the cache
@@ -383,7 +403,7 @@ async function serve(request: Request, bucket: R2Bucket, objKey: string, m: Metr
     body = toClient
     storeCopy(edge, objKey, h, obj.size, toCache)
   }
-  return { res: objectResponse(body, { status: 200, headers: h }), bytes: obj.size }
+  return { res: objectResponse(body, { status: 200, headers: h }), bytes: obj.size, full }
 }
 
 export default {
