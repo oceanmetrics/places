@@ -155,7 +155,7 @@ def ls(prefix: str, recursive: bool = False, run: Callable = subprocess.run, pub
 
 
 def excluded(rel: str, patterns) -> bool:
-  """whether a path below the prefix matches an exclude glob, as `aws s3 sync --exclude` read them: `*` crosses `/`
+  """whether a path below the prefix matches an exclude glob, as the sync of the old bucket's client read its `--exclude`: `*` crosses `/`
   (`stats/*` is everything under stats/, `*/h3/*` every h3 folder at any depth, `*.parquet` every parquet)"""
   return any(fnmatch.fnmatchcase(rel, p) for p in patterns)
 
