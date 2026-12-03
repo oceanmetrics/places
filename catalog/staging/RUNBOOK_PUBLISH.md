@@ -4,7 +4,14 @@
 > never deletes), which `scripts/publish_collections.sh` and `build_h3_membership.py --upload` call. The `aws s3 sync|cp`
 > lines below that write to the bucket are the history of the first publishes: by hand, run
 > `../platform/scripts/om-publish.sh --really <local> gazetteer/<...>` instead (dry run without `--really`), or the S3-only
-> copy is up to an hour stale on the storage host until the mirror catches up. The `aws s3 sync s3://... catalog/pub/` reads stay.
+> copy is up to an hour stale on the storage host until the mirror catches up.
+>
+> **Since 2026-12 the reads go through om-publish too** (the S3 bucket is frozen, then deleted; R2 is the only store).
+> Wherever a line below pulls the published tree with `aws s3 sync s3://... catalog/pub/`, run instead
+> `uv run python -m gazetteer.store pull gazetteer catalog/pub --exclude '*.parquet' --exclude '*.pmtiles' --exclude '*.tif'
+> --exclude '*.nc' --exclude '_history/*'` (one listing of the store, one `om-publish.sh get` per metadata file;
+> `_history/` holds the store's own copies of replaced files and is no part of the tree). One file:
+> `uv run python -m gazetteer.store get gazetteer/versions.json <file>` (exit 4 when it is not published).
 
 Merges the per-agent runbooks: `RUNBOOK_mr.md`, `RUNBOOK_mc15.md`, `RUNBOOK_mpa_gebco.md`, `RUNBOOK_calcofi.md`, plus
 the BOEM/NOAA-AOA six (already published at 1.0.0, commit 28eb877 in the erddap-places pipeline) and the proven

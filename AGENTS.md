@@ -62,8 +62,13 @@ Rules for anyone (human or agent) changing this repo. Each rule is guarded by a 
 ## Publishing
 
 - `rashid check` must pass before every publish (the sync workflow runs it; run it locally before any manual push).
-- Publish with `portolan add` then sync to `s3://oceanmetrics.io-public/gazetteer/` (served as
+- Publish with `portolan add` then upload to `gazetteer/` of the public bucket through om-publish.sh (served as
   https://storage.oceanmetrics.io/gazetteer/). Never `--delete` outside the collection being published.
+- **Read what is published from the store, not from a host, when the build diffs or merges against it** (detect,
+  next-version, the pulled metadata tree, the live root files, the index, layers.json, the H3 membership check):
+  `gazetteer/store.py` (`om-publish.sh get` / `ls`). Not published (exit 4) is the caller's to decide; any other failure
+  stops the build, and nothing falls back to another copy. No code names the old S3 bucket or calls `aws s3`
+  (`tests/test_no_s3.py`, with its allow-list).
 - Built artifacts (`*.parquet`, `*.pmtiles`, `*.thumb.jpg`, `collection.json`) are git-ignored.
 
 ## Code conventions

@@ -294,10 +294,55 @@ def test_crossing_extent_is_unwrapped_for_fit_bounds():
   assert bl.layer_row({**COLL, "extent": {}})["bbox"] is None
 
 
-def test_reads_go_to_the_s3_origin_not_the_cdn():
-  """regression: the CDN caches versions.json for a day, so a build right after a publish read the old versions."""
-  assert bl.origin(bl.BASE + "versions.json") == "https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/versions.json"
-  assert bl.origin("file:///tmp/layers.json") == "file:///tmp/layers.json"
+def test_reads_of_the_published_catalog_go_to_the_store_not_a_host(fake_store, tmp_path, monkeypatch):
+  """regression: a host served versions.json a day old, so a build right after a publish read the old versions; the
+  published catalog is read by key from the store itself (om-publish get), the S3 bucket's own host no longer."""
+  fake_store.put("gazetteer/versions.json", {"collections": {"places": {"current_version": "2.0.0"}}})
+  assert bl.get_json(bl.BASE + "versions.json") == {"collections": {"places": {"current_version": "2.0.0"}}}
+  assert fake_store.reads() == ["gazetteer/versions.json"]
+  f = tmp_path / "layers.json"
+  f.write_text('{"layers": []}')
+  assert bl.get_json(f.as_uri()) == {"layers": []} and fake_store.reads() == ["gazetteer/versions.json"]   # file:// as given
+  assert not hasattr(bl, "READ_ORIGIN") and not hasattr(bl, "origin")
+
+
+def published_layer(fs) -> None:
+  fs.put("gazetteer/catalog.json", {"links": [{"rel": "child", "href": "./toy/collection.json"}]})
+  fs.put("gazetteer/versions.json", {"collections": {"toy": {"current_version": "1.0.2"}}})
+  fs.put("gazetteer/toy/collection.json", {**COLL, "id": "toy"})
+
+
+def test_remote_rows_are_built_from_what_the_store_holds_and_what_is_not_published_is_left_out(fake_store):
+  published_layer(fake_store)
+  rows = bl.remote_rows(bl.BASE)
+  assert [r["slug"] for r in rows] == ["toy"]
+  # the ledger (toy/versions.json) is not published: the row is made without it; so is the h3 membership
+  assert "gazetteer/toy/versions.json" in fake_store.reads()
+  assert bl.h3_manifests(["toy"], None, bl.BASE, bl.get_json) == {}
+  fake_store.put("gazetteer/toy/h3/membership.json", {"places_sha256": "a" * 64})
+  assert bl.h3_manifests(["toy"], None, bl.BASE, bl.get_json) == {"toy": {"places_sha256": "a" * 64}}
+
+
+def test_a_store_that_cannot_be_read_never_makes_an_empty_or_partial_manifest(fake_store, tmp_path, monkeypatch):
+  # regression guard: `published catalog unreachable ... remote layers skipped` wrote a layers.json without the
+  # published layers; from the store a failed read stops the build before anything is written
+  published_layer(fake_store)
+  out = tmp_path / "layers.json"
+  monkeypatch.setenv("FAKE_FAIL", "1")
+  with pytest.raises(bl.store.StoreError, match="gazetteer/catalog.json"):
+    bl.main(["--no-local", "--out", str(out), "--h3", str(tmp_path / "h3")])
+  assert not out.exists()
+  monkeypatch.delenv("FAKE_FAIL")
+  monkeypatch.setenv("FAKE_FAIL_KEY", "gazetteer/toy/collection.json")
+  with pytest.raises(bl.store.StoreError, match="gazetteer/toy/collection.json"):
+    bl.main(["--no-local", "--out", str(out), "--h3", str(tmp_path / "h3")])
+  monkeypatch.setenv("FAKE_FAIL_KEY", "gazetteer/toy/h3/membership.json")
+  with pytest.raises(bl.store.StoreError, match="gazetteer/toy/h3/membership.json"):
+    bl.main(["--no-local", "--out", str(out), "--h3", str(tmp_path / "h3")])
+  assert not out.exists()
+  monkeypatch.delenv("FAKE_FAIL_KEY")
+  assert bl.main(["--no-local", "--out", str(out), "--h3", str(tmp_path / "h3")]) == 0
+  assert [r["slug"] for r in json.loads(out.read_text())["layers"]] == ["toy"]
 
 
 def test_raster_row_carries_the_identify_template():

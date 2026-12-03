@@ -9,7 +9,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import requests
 
-from . import calcofi, fetch, stac, tiles
+from . import calcofi, fetch, stac, store, tiles
 from .fetch import SourceResult
 from .table import build_rows, to_table, write_geoparquet
 from .validate import check_parquet, check_pmtiles
@@ -149,14 +149,27 @@ class _SchemaRows:
     self.schema, self.num_rows = pf.schema_arrow, pf.metadata.num_rows
 
 
-def published_provenance(base_url: str, slug: str, s=None) -> dict | None:
-  """the provenance.json published for a collection, or None when it is not published (yet)."""
+def published_json(base_url: str, rel: str, s=None) -> dict | None:
+  """a JSON file of the published catalog, or None when it is not published (yet). `base_url` is the catalog's URL, read
+  over https (403 / 404 is "not published"), or `store:<prefix>` (e.g. `store:gazetteer`, what the sync workflow
+  passes): the store itself through om-publish.sh (gazetteer/store.py), where "not published" is the store saying so
+  and any other failure raises store.StoreError, which stops the run (it is not one collection's failed probe)."""
+  if base_url.startswith(store.SCHEME):
+    try:
+      return store.get_json(f"{store.key_of(base_url.rstrip('/'))}/{rel}")
+    except store.NotPublished:
+      return None
   s = s or fetch.session()
-  r = s.get(f"{base_url.rstrip('/')}/{slug}/provenance.json", timeout=60)
+  r = s.get(f"{base_url.rstrip('/')}/{rel}", timeout=60)
   if r.status_code in (403, 404):
     return None
   r.raise_for_status()
   return r.json()
+
+
+def published_provenance(base_url: str, slug: str, s=None) -> dict | None:
+  """the provenance.json published for a collection, or None when it is not published (yet)."""
+  return published_json(base_url, f"{slug}/provenance.json", s)
 
 
 def changed_sources(cfg: dict, published: dict | None, probes: list[dict]) -> str | None:
@@ -239,10 +252,8 @@ def bump_patch(version: str) -> str:
 def next_version(cfg: dict, base_url: str, s=None) -> str:
   """the published current_version of the collection with its patch number bumped, or the config's version when
   the collection is not in the published versions.json yet."""
-  s = s or fetch.session()
-  r = s.get(f"{base_url.rstrip('/')}/versions.json", timeout=60)
-  if r.status_code in (403, 404):
+  root = published_json(base_url, "versions.json", s)
+  if root is None:
     return cfg["version"]
-  r.raise_for_status()
-  cur = (r.json().get("collections", {}).get(cfg["slug"]) or {}).get("current_version")
+  cur = (root.get("collections", {}).get(cfg["slug"]) or {}).get("current_version")
   return bump_patch(cur) if cur else cfg["version"]

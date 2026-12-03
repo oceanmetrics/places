@@ -286,10 +286,58 @@ def test_remote_children_without_a_places_parquet_are_skipped(tmp_path):
   assert got == ["https://example.test/g/places/places.parquet"]
 
 
-def test_reads_go_to_the_s3_origin_not_the_cdn():
-  """regression: the CDN caches versions.json for a day, so a build right after a publish read the old versions."""
-  assert bi.origin(bi.BASE + "places/versions.json") == bi.BASE_DIRECT + "places/versions.json"
-  assert bi.origin("https://example.org/x.json") == "https://example.org/x.json"
+def test_reads_of_the_published_catalog_go_to_the_store_not_a_host(fake_store, tmp_path, monkeypatch):
+  """regression: a host served versions.json a day old, so a build right after a publish read the old versions; the
+  published catalog is read by key from the store itself (om-publish get), the S3 bucket's own host no longer."""
+  fake_store.put("gazetteer/places/versions.json", {"current_version": "2.0.0"})
+  fake_store.put("gazetteer/places/places.parquet", b"PAR1")
+  monkeypatch.setattr(bi.urllib.request, "urlopen", lambda *a, **k: pytest.fail("a storage-host URL is not fetched over http"))
+  assert bi.get_json(bi.BASE + "places/versions.json") == {"current_version": "2.0.0"}
+  dest = tmp_path / "cache" / "places" / "places.parquet"
+  assert bi.download(bi.BASE + "places/places.parquet", dest) == dest and dest.read_bytes() == b"PAR1"
+  assert fake_store.reads() == ["gazetteer/places/versions.json", "gazetteer/places/places.parquet"]
+
+
+def test_a_url_on_another_host_is_read_as_given(fake_store, monkeypatch):
+  import io
+  asked = []
+  monkeypatch.setattr(bi.urllib.request, "urlopen", lambda req, timeout=None: asked.append(req.full_url) or io.BytesIO(b'{"a": 1}'))
+  assert bi.get_json("https://example.org/g/catalog.json") == {"a": 1}
+  assert asked == ["https://example.org/g/catalog.json"] and fake_store.log() == []
+
+
+def published_places(fs) -> None:
+  fs.put("gazetteer/catalog.json", {"links": [{"rel": "child", "href": "./places/collection.json"},
+                                              {"rel": "child", "href": "./stats/collection.json"}]})
+  fs.put("gazetteer/versions.json", {"collections": {"places": {"current_version": "1.2.0"}}})
+  fs.put("gazetteer/places/collection.json", {"id": "places", "assets": {"places": {"href": "./places.parquet"}}})
+  fs.put("gazetteer/places/places.parquet", b"PAR1")
+  fs.put("gazetteer/stats/collection.json", {"id": "stats", "assets": {}})       # no places.parquet: skipped
+
+
+def test_remote_sources_are_built_from_what_the_store_holds(fake_store, tmp_path):
+  published_places(fake_store)
+  srcs = bi.remote_sources(bi.BASE, tmp_path / "cache")
+  assert [(s.slug, s.version, s.origin) for s in srcs] == [("places", "1.2.0", "published")]
+  assert (tmp_path / "cache" / "places" / "places.parquet").read_bytes() == b"PAR1"
+  assert sorted(fake_store.reads()) == ["gazetteer/catalog.json", "gazetteer/places/collection.json",
+                                        "gazetteer/places/places.parquet", "gazetteer/stats/collection.json",
+                                        "gazetteer/versions.json"]
+
+
+def test_a_child_that_is_not_published_is_skipped_but_a_store_that_cannot_be_read_stops_the_build(fake_store, tmp_path, monkeypatch, capsys):
+  published_places(fake_store)
+  (fake_store.dir / "gazetteer" / "stats" / "collection.json").unlink()           # linked, not published: a warning
+  assert [s.slug for s in bi.remote_sources(bi.BASE, tmp_path / "cache")] == ["places"]
+  assert "stats/collection.json" in capsys.readouterr().err
+  # regression guard: a failed download used to drop the collection from the index with a warning; from the store it
+  # stops the build, so an index is never published without a collection the store still holds
+  monkeypatch.setenv("FAKE_FAIL_KEY", "gazetteer/places/places.parquet")
+  with pytest.raises(bi.store.StoreError, match="gazetteer/places/places.parquet"):
+    bi.remote_sources(bi.BASE, tmp_path / "cache2")
+  monkeypatch.setenv("FAKE_FAIL", "1")
+  with pytest.raises(bi.store.StoreError, match="gazetteer/catalog.json"):
+    bi.remote_sources(bi.BASE, tmp_path / "cache3")
 
 
 def test_place_url_area_field_and_source_id_link_back_to_the_source(tmp_path):

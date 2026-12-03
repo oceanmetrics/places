@@ -56,15 +56,13 @@ from urllib.parse import urljoin
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from gazetteer import store  # noqa: E402
 from gazetteer.dedup import search_rank  # noqa: E402
 from gazetteer.legacy import legacy_title  # noqa: E402
 
 BASE = "https://storage.oceanmetrics.io/gazetteer/"
 # the redirect-free host written as `base_direct`: the storage host itself since the cutover of 2026-10-23 (was path-style S3)
 BASE_DIRECT = BASE
-# where the build READS the published catalog: the S3 origin, written first by every publisher until the freeze (path-style:
-# the dotted bucket name breaks tls on the virtual-hosted form)
-READ_ORIGIN = "https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/"
 SCHEMA = 1
 
 # default paint per geometry kind (MapLibre paint properties), overridden by a collection's styles/default.json ----
@@ -367,15 +365,18 @@ def local_rows(staging: Path, base: str = BASE, fetch=None) -> list[dict]:
   return rows
 
 
-# reads go to the S3 origin, not the storage host: storage.oceanmetrics.io cached the catalog's JSON for a day
-# (max-age=86400), so right after a publish it still served the old versions.json and ledgers (2026-10-16); after the
-# cutover R2 trails an S3-only write by the mirror's 6 hours. URLs written out keep `base`
-def origin(url: str) -> str:
-  return READ_ORIGIN + url[len(BASE):] if url.startswith(BASE) else url
-
-
+# reads of the published catalog go to the store itself, not a host in front of it: a URL on the storage host is read by
+# its key through om-publish.sh (gazetteer/store.py), so the manifest is built from the versions.json and ledgers the
+# store holds right after a publish (a host once served them a day old, 2026-10-16; these reads then went to the S3
+# bucket's own host until it was retired). a key that is not published is a FileNotFoundError, which the callers skip
+# as they skipped a 403/404; a store that cannot be read raises store.StoreError and stops the build, so an empty or
+# partial manifest is never written from a failed read. any other URL (--base on another host, file://) is read as
+# given. URLs written out keep `base`
 def get_json(url: str, timeout: int = 60):
-  req = urllib.request.Request(origin(url), headers={"User-Agent": "oceanmetrics-places/layers-json"})
+  key = store.key_of(url)
+  if key is not None:
+    return store.get_json(key)
+  req = urllib.request.Request(url, headers={"User-Agent": "oceanmetrics-places/layers-json"})
   with urllib.request.urlopen(req, timeout=timeout) as r:
     return json.load(r)
 

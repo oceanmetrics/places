@@ -13,7 +13,7 @@
 """build the "Erin's layers" gazetteer collections: BOEM wind leases / planning areas / oil and gas, NOAA SoCal AOAs.
 
   uv run build.py build  [--slug boem_wind_leases ...] [--version 1.0.0]
-  uv run build.py detect [--published-base https://storage.oceanmetrics.io/gazetteer]
+  uv run build.py detect [--published-base https://storage.oceanmetrics.io/gazetteer | store:gazetteer]
   uv run build.py check
 
 fetch -> normalise -> GeoParquet 1.1 (EPSG:4326, WKB, bbox struct, antimeridian split) -> PMTiles (tippecanoe)
