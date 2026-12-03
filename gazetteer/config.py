@@ -22,6 +22,7 @@ PLACE_TYPES |= {"internal_waters", "archipelagic_waters", "sea_area", "marine_re
 KINDS |= {"navigator_export"}                # ProtectedSeas Navigator Direct Data Export (gazetteer/navigator.py)
 PLACE_TYPES |= {"disposal_site", "military_area"}   # MarineCadastre scan 2026-10-20: EPA ocean disposal sites; Navy OPAREAs, SUA
 PLACE_TYPES |= {"statistical_area", "high_seas_area"}   # fao_major_areas; fao_high_seas (the high seas cut by FAO area), 2026-10-20
+PLACE_TYPES |= {"biogeographic_realm"}       # costello_marine_realms (Costello et al. 2017), 2026-12-03
 KINDS |= {"derive"}                          # computed from other collections' built parquet (gazetteer/derive.py)
 FILTER_KINDS = {"arcgis", "navigator_export"}   # source kinds that take `exclude` / `include` ({native field: [values]})
 ACCESS = ("public", "unlisted")             # config `access`: public (default) is listed and searched; unlisted is reachable by link only

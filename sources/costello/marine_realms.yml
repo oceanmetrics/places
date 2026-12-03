@@ -1,0 +1,95 @@
+# costello_marine_realms: the 30 marine biogeographic realms of Costello et al. 2017 (Nature Communications 8, 1057),
+# from the authors' GIS files on the University of Auckland figshare, CC BY 4.0 (Tier 1)
+slug: costello_marine_realms
+title: Marine Biogeographic Realms (Costello et al. 2017)
+description: >-
+  The 30 marine biogeographic realms of Costello et al. (2017), found by clustering the distributions of 65,000
+  marine species (OBIS, 5-degree cells) and mapped with smoothed boundaries: 23 coastal and shelf realms and 7
+  offshore ones. Species distribution models use them to limit where background points are drawn and where a
+  prediction is kept (STAC `sdm:areas`, scheme `marine_realms`). One multi-part polygon per realm, keyed by the
+  realm number of the paper (`Realm`, 1 to 30: the numbers of its Figures 1 and 2). The shapefile carries the
+  number only; the names are the classification labels of the paper's Figure 1, written as printed there (N, S,
+  E, W for north, south, east, west). Figure 1 also gives a "seas' group" name for some realms (3 NE Atlantic, 11
+  Caribbean & Gulf of Mexico, 12 Gulf of California, 14 Gulfs of Aqaba, Aden, Suez, Red Sea, 23 Gulf of Guinea,
+  24 Rio de La Plata). The boundaries are generalised: they are not clipped to the coastline (small islands and
+  coastal land lie inside a realm, the continents outside), neighbouring realms overlap a little (47 square
+  degrees in all, the largest between realms 13 and 19), and the map stops at 89 N and 86.2 S. The source cut at
+  the antimeridian falls 0.00001 degree short of +/-180 and is closed here; nothing else is changed. Source:
+  MarineRealmsShapeFile.zip (EPSG:4326, 2017-11-13), https://doi.org/10.17608/k6.auckland.5596840.v1.
+authority: COSTELLO2017
+place_type: biogeographic_realm
+version: 1.0.0
+cadence: yearly
+license: CC-BY-4.0
+license_url: https://creativecommons.org/licenses/by/4.0/
+license_note: >-
+  CC BY 4.0 on the dataset record itself, not only on the paper: the figshare record "GIS shape files of realm
+  maps" (https://auckland.figshare.com/articles/dataset/GIS_shape_files_of_realm_maps/5596840, read through
+  https://api.figshare.com/v2/articles/5596840 on 2026-12-03) gives license "CC BY 4.0"
+  (https://creativecommons.org/licenses/by/4.0/), and its DataCite record
+  (https://api.datacite.org/dois/10.17608/k6.auckland.5596840.v1, same day) gives rights "Creative Commons
+  Attribution 4.0 International" (SPDX cc-by-4.0). The record's own citation is "Costello, Mark (2017). GIS shape
+  files of realm maps. The University of Auckland. Dataset." and its description asks nothing more than naming the
+  paper the maps were published in. The paper (https://doi.org/10.1038/s41467-017-01121-2) is open access, also
+  "licensed under a Creative Commons Attribution 4.0 International License"; its data availability statement names
+  the species-by-cell matrix (10.17608/k6.auckland.5086654), not the GIS files, which were posted on 2017-11-14.
+  Download checked the same day: https://ndownloader.figshare.com/files/9737926, 18,200,938 bytes, MD5
+  61402e9aa9c58d0c1a4afcc4146bb094 (the record's `supplied_md5`).
+attribution: >-
+  Costello, Mark (2017). GIS shape files of realm maps. The University of Auckland. Dataset.
+  https://doi.org/10.17608/k6.auckland.5596840.v1. CC BY 4.0. Realms of Costello, M.J., Tsai, P., Wong, P.S.,
+  Cheung, A.K.L., Basher, Z., Chaudhary, C. (2017). Marine biogeographic realms and species endemicity. Nature
+  Communications 8, 1057. https://doi.org/10.1038/s41467-017-01121-2. Processed by Ocean Metrics.
+providers:
+  - {name: "Mark J. Costello and co-authors, The University of Auckland", roles: [producer, licensor], url: "https://doi.org/10.17608/k6.auckland.5596840.v1"}
+source_page: https://doi.org/10.17608/k6.auckland.5596840.v1
+source_title: Costello et al. 2017 (The University of Auckland, figshare)
+place_id: {template: "COSTELLO2017:{Realm}", pattern: '^COSTELLO2017:([1-9]|[12]\d|30)$'}
+name: "{Realm|map:realm_names}"
+source_id: "{Realm}"
+status:
+  value: current
+  source: https://doi.org/10.17608/k6.auckland.5596840.v1
+  date: data_last_edit
+# the shapefile has one attribute (`Realm`); the names are read from Figure 1 of the paper (the classification
+# column of each realm's row, as printed), https://www.nature.com/articles/s41467-017-01121-2/figures/1
+maps:
+  realm_names:
+    "1": Inner Baltic Sea
+    "2": Black Sea
+    "3": NE Atlantic
+    "4": Arctic Europe
+    "5": Mediterranean
+    "6": Arctic
+    "7": North Pacific
+    "8": N Atlantic boreal & sub-Arctic from Canada to Greenland Sea
+    "9": Mid-tropical North Pacific Ocean
+    "10": South-east Pacific
+    "11": Tropical W Atlantic
+    "12": Tropical E Pacific
+    "13": Tropical Indo-Pacific (East Indies) & coastal Indian Ocean
+    "14": Red Sea
+    "15": Tasman Sea to SW Pacific
+    "16": Tropical Australia & Coral Sea
+    "17": Mid South Tropical Pacific
+    "18": Offshore & NW North Atlantic
+    "19": Offshore Indian Ocean
+    "20": Offshore W Pacific
+    "21": Offshore S Atlantic
+    "22": Offshore mid-E Pacific
+    "23": Tropical E Atlantic
+    "24": Argentina
+    "25": Chile
+    "26": S Australia
+    "27": S Africa
+    "28": New Zealand
+    "29": North West Pacific
+    "30": Southern Ocean
+column_docs:
+  Realm: realm number of Costello et al. 2017 (1 to 30, as in the paper's Figures 1 and 2); the place_id is COSTELLO2017:<Realm>
+sources:
+  - kind: shapefile_zip
+    url: https://ndownloader.figshare.com/files/9737926
+    item_id: "10.17608/k6.auckland.5596840.v1"
+    member_stem: MarineRealms
+    expected_count: 30
