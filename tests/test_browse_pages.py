@@ -13,7 +13,8 @@ bp = importlib.util.module_from_spec(_spec)
 sys.modules["build_browse_pages"] = bp  # dataclasses resolves annotations via sys.modules
 _spec.loader.exec_module(bp)
 
-SITE, FILES = "https://storage.oceanmetrics.io", "https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public"
+# dirs and files are both served by the storage host (until 2026-12 files linked to the S3 bucket's own host)
+SITE = FILES = "https://storage.oceanmetrics.io"
 
 README_TOP = """# Ocean Metrics gazetteer
 
@@ -191,10 +192,33 @@ def test_root_page_lists_only_the_allowlisted_prefixes():
     assert "<div class='crumb'>root</div>" in h
 
 
-def test_parse_list_objects_json():
-    doc = {"Contents": [{"Key": "gazetteer/a.json", "Size": 5, "LastModified": "2026-10-08T13:11:08+00:00"}]}
-    assert bp.parse_listing(doc) == [bp.Obj("gazetteer/a.json", 5, "2026-10-08T13:11:08+00:00")]
-    assert bp.parse_listing({}) == []  # an empty prefix has no Contents
+def test_parse_the_store_s_listing_without_folders_and_history_copies():
+    E = bp.store.Entry
+    entries = [E("gazetteer/a.json", 5, "2026-10-08T13:11:08Z"), E("gazetteer/toy/", None, None),
+               E("gazetteer/_history/2026-12-01/versions.json", 9, "2026-12-01T07:50:00Z"),
+               E("gazetteer/toy/_history/x.json", 1, "2026-12-01T07:50:00Z")]
+    assert bp.parse_listing(entries) == [bp.Obj("gazetteer/a.json", 5, "2026-10-08T13:11:08Z")]
+    assert bp.parse_listing([]) == []  # an empty prefix
+    assert bp.fmt_time("2026-10-08T13:11:08Z") == "2026-10-08 13:11Z"
+
+
+def test_the_listing_is_the_store_s_own_one_recursive_ls_and_a_failed_one_writes_nothing(fake_store, tmp_path, monkeypatch):
+    fake_store.put("gazetteer/catalog.json", "{}")
+    fake_store.put("gazetteer/toy/collection.json", "{..}")
+    fake_store.put("gazetteer/_history/2026-12-01/catalog.json", "{}")
+    assert [(o.key, o.size) for o in bp.list_bucket("gazetteer/")] == [("gazetteer/catalog.json", 2), ("gazetteer/toy/collection.json", 4)]
+    assert fake_store.log() == [["ls", "--recursive", "gazetteer"]]
+    monkeypatch.setenv("FAKE_FAIL", "1")
+    out = tmp_path / "pages"
+    with pytest.raises(bp.store.StoreError, match="cannot list gazetteer"):
+        bp.main(["--prefix", "gazetteer/", "--out", str(out)])
+    assert not out.exists()
+
+
+def test_file_links_default_to_the_storage_host():
+    assert bp.FILE_BASE == bp.SITE_URL == "https://storage.oceanmetrics.io"
+    h = bp.build_pages([bp.Obj("gazetteer/catalog.json", 2, "2026-10-08T13:11:08Z")], {}, ["gazetteer/"])["gazetteer/index.html"]
+    assert "<a href='https://storage.oceanmetrics.io/gazetteer/catalog.json'>catalog.json</a>" in h and "amazonaws" not in h
 
 
 def test_local_mode_cli(tmp_path):

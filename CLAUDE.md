@@ -10,7 +10,7 @@ AGENTS.md and apply here in full:
 ## What this repo is
 
 The Ocean Metrics marine gazetteer: one STAC catalog of place layers (sanctuaries, MPAs, EEZs, leases, AOAs,
-stations ...) published to `s3://oceanmetrics.io-public/gazetteer/` (https://storage.oceanmetrics.io/gazetteer/).
+stations ...) published to `gazetteer/` of the public bucket (https://storage.oceanmetrics.io/gazetteer/; R2, through om-publish.sh).
 Each collection = `places.parquet` (GeoParquet 1.1) + `places.pmtiles` + `collection.json`, `provenance.json`,
 `README.md`, `AGENTS.md`, `styles/default.json`. Four independent parts live side by side:
 
@@ -111,7 +111,7 @@ the `rashid check` gate. Read `catalog/staging/RUNBOOK_PUBLISH.md` first: it has
 must not be published yet (e.g. `noaa_esa_critical_habitat`) and the reference collections (`mr_*`, metadata only). `.github/workflows/sync.yml` is the weekly detect ->
 rebuild -> publish (through `publish_collections.sh --republish`) -> H3 / index / layers.json job on the self-hosted
 `macmini` runner (Mondays 07:43 UTC; this repo is the only publisher of the place collections since 2026-10-16, when the
-BOEM / NOAA AOA ones moved here from erddap-places); it reads the published catalog from the S3 origin, not the CDN; `pages.yml` deploys `web/` on pushes touching `web/` (npm ci, check, test, build, the size budget `npm run size`); `validate-contribution.yml` checks PRs adding `contrib/OM-<ulid>/` (see CONTRIBUTING.md).
+BOEM / NOAA AOA ones moved here from erddap-places); it reads the published catalog straight from the store through the same om-publish.sh (`get` and `ls`, `gazetteer/store.py`: exit 4 is "not published yet", any other failure stops the job), never from a host in front of it and no longer from the S3 bucket, which is retired; `pages.yml` deploys `web/` on pushes touching `web/` (npm ci, check, test, build, the size budget `npm run size`); `validate-contribution.yml` checks PRs adding `contrib/OM-<ulid>/` (see CONTRIBUTING.md).
 
 The client's own `CHANGELOG.md` and version are in oceanmetrics/platform `packages/places` (moved there 2026-10-22, on npm);
 add an entry there with any user-facing change. The client's test fixtures (oceanmetrics/platform

@@ -6,6 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createClient } from '@oceanmetrics/places'
+import { resolveStorageHost, storageUrl } from '@oceanmetrics/catalog/storage'
 import {
   baseOfIndex, chooseIds, layerDescription, layerJsonLd, layerPageTitle, pageUrl, placeDescription, placeJsonLd, placeTitle,
   renderShell, shellFolder, splitIds, SITE_NAME, SITE_ORIGIN,
@@ -15,7 +16,9 @@ const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.le
 if (process.env.PRERENDER_SKIP === '1') { console.log('prerender-shells: skipped (PRERENDER_SKIP=1)'); process.exit(0) }
 
 const DIST   = resolve(arg('dist') ?? new URL('../dist', import.meta.url).pathname)
-const BASE   = arg('data') ?? process.env.PRERENDER_BASE ?? 'https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/'
+// the gazetteer as the app reads it: the storage host over https (a public read, nothing is diffed against it; the build
+// runs on a GitHub runner without the publisher's credentials), VITE_OM_STORAGE choosing the host as in src/lib/storage.ts
+const BASE   = arg('data') ?? process.env.PRERENDER_BASE ?? storageUrl('gazetteer/', { host: resolveStorageHost(process.env.VITE_OM_STORAGE) })
 const ORIGIN = arg('origin') ?? process.env.PRERENDER_ORIGIN ?? SITE_ORIGIN
 const LIMIT  = Number(arg('limit') ?? process.env.PRERENDER_LIMIT ?? 100)
 const EXTRA  = [...splitIds(arg('ids')), ...splitIds(process.env.PRERENDER_IDS)]

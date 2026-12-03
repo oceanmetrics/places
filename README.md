@@ -5,13 +5,19 @@ stations ...). Each layer is a collection with a **GeoParquet** file and a **PMT
 carries its own **licence** and **attribution**. Places are identified by `place_id = <authority>:<source_id>`
 (for example `BOEM:OCS-P 0561`), ids never change; geometry versions do.
 
-- Catalog: https://storage.oceanmetrics.io/gazetteer/ (S3 bucket `oceanmetrics.io-public`, prefix `gazetteer/`)
+- Catalog: https://storage.oceanmetrics.io/gazetteer/ (the public bucket's prefix `gazetteer/`, on R2)
 - Publishing: every upload (`scripts/publish_collections.sh`, `scripts/build_h3_membership.py --upload`, the index step
   of `sync.yml`) goes through oceanmetrics/platform `scripts/om-publish.sh`, the one publisher of the bucket: both stores
   (R2 `oceanmetrics-io-public-enam`, which the storage host serves, then S3), content types by extension, never a
   delete; the root `versions.json`, `catalog.json` and `index/layers.json` keep the R2 copy they replace under
   `gazetteer/_history/<date>/`. `sync.yml` checks platform out at `main` and sets `OM_PUBLISH`; by hand a platform
   checkout beside this repo is found (`scripts/om_publish_path.sh`). Tested against fakes in `tests/test_publish.py`.
+- Reading what is published: a build that diffs or merges against the published catalog (`build.py detect` and
+  `next-version` with `--published-base store:gazetteer`, the metadata tree `sync.yml` pulls, the live root files, the
+  index, `layers.json`, the H3 membership check) reads the store itself through the same script (`om-publish.sh get`
+  and `ls`; `gazetteer/store.py`, `python -m gazetteer.store get|ls|pull`): exit 4 is "not published yet", any other
+  failure stops the build, nothing falls back to another copy. Tested against a fake om-publish in
+  `tests/test_store.py`; `tests/test_no_s3.py` fails when code names the old S3 bucket or calls `aws s3`.
 - Each collection: `places.parquet` (GeoParquet 1.1, WKB, `bbox` struct, EPSG:4326, split at +/-180; the file
   bbox and STAC extent cross +/-180 with west > east, per RFC 7946, when a place is cut there),
   `places.pmtiles` (layer name = collection slug, attribution in the metadata), `style.json`, `README.md`,

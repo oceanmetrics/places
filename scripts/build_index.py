@@ -34,6 +34,7 @@ from pyproj import Geod
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from gazetteer import store  # noqa: E402
 from gazetteer.bbox import union_bbox, wrap_bbox  # noqa: E402
 from gazetteer.config import load_all  # noqa: E402
 from gazetteer.dedup import same_place_groups  # noqa: E402
@@ -212,24 +213,27 @@ def place_links(template: str | None, batch: pa.RecordBatch, cols: dict[str, str
   return out
 
 
-# reads go to the S3 origin, not the CDN: storage.oceanmetrics.io caches the catalog's JSON for a day (max-age=86400), so
-# right after a publish it still serves the old versions.json and ledgers (2026-10-16). URLs written out keep BASE
-BASE_DIRECT = "https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer/"
-
-
-def origin(url: str) -> str:
-  return BASE_DIRECT + url[len(BASE):] if url.startswith(BASE) else url
-
-
+# reads of the published catalog go to the store itself, not a host in front of it: a URL on the storage host is read by
+# its key through om-publish.sh (gazetteer/store.py), so the index is built from what the store holds right after a
+# publish (a host once served day-old JSON, 2026-10-16; these reads then went to the S3 bucket's own host until it was
+# retired). a key that is not published is a FileNotFoundError, which the callers below skip as they skipped a 403/404;
+# a store that cannot be read raises store.StoreError and stops the build. any other URL (--base on another host) is
+# read over https as given. URLs written out keep BASE
 def get_json(url: str, timeout: int = 60):
-  req = urllib.request.Request(origin(url), headers={"User-Agent": "oceanmetrics-places/build-index"})
+  key = store.key_of(url)
+  if key is not None:
+    return store.get_json(key)
+  req = urllib.request.Request(url, headers={"User-Agent": "oceanmetrics-places/build-index"})
   with urllib.request.urlopen(req, timeout=timeout) as r:
     return json.load(r)
 
 
 def download(url: str, dest: Path, timeout: int = 300) -> Path:
+  key = store.key_of(url)
+  if key is not None:
+    return store.get(key, dest)
   dest.parent.mkdir(parents=True, exist_ok=True)
-  req = urllib.request.Request(origin(url), headers={"User-Agent": "oceanmetrics-places/build-index"})
+  req = urllib.request.Request(url, headers={"User-Agent": "oceanmetrics-places/build-index"})
   with urllib.request.urlopen(req, timeout=timeout) as r, open(dest, "wb") as f:
     while chunk := r.read(1 << 20):
       f.write(chunk)
