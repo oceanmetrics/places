@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """Generate browsable index.html pages for the public bucket (storage.oceanmetrics.io).
 
-S3 serves objects, not directories, and anonymous ListBucket is denied, so a folder URL has
-nothing to show. This writes one real `index.html` per prefix (file table, breadcrumbs, the
-prefix's README.md rendered inline); the Caddy vhost (MarineSensitivity/server caddy/Caddyfile)
-rewrites a folder URL to that object. Same conventions as the sibling generators:
+An object store serves objects, not directories. This writes one real `index.html` per prefix (file
+table, breadcrumbs, the prefix's README.md rendered inline); the storage host serves that object for
+the folder URL. Same conventions as the sibling generators:
   * CalCOFI/workflows scripts/build_storage_index.R   (storage.calcofi.io: name/size/modified, chips)
-  * MarineSensitivity/msens R/storage.R               (same bucket and vhost: look, README block,
-    dirs link to the storage host, files link straight to S3 so no bytes transit the VM)
+  * MarineSensitivity/msens R/storage.R               (same bucket and host: look, README block)
+Dirs and files both link to the storage host (the Worker over R2; until 2026-12 files linked to the
+S3 bucket's own host, which is retired). The listing is the store's own, through om-publish.sh
+(`ls --recursive <prefix>`, gazetteer/store.py), with the publisher's credentials.
 
 It writes local files. Uploading is a separate, deliberate step (see docs/vhost_gazetteer_browse.diff for the root/vhost
 side): `--publish` sends the pages through oceanmetrics/platform scripts/om-publish.sh (OM_PUBLISH, else a platform
 checkout beside this repo): one call per generated prefix (`--include '*index.html' --cache-control no-cache OUT/<prefix>
 <prefix>`) and, with --root, one for the root page (`--include index.html ... OUT /`: om-publish takes the exact key
-index.html at the bucket root and nothing else there). Both stores, R2 then S3; never a delete (a page the new listing no
+index.html at the bucket root and nothing else there). Never a delete (a page the new listing no
 longer needs is removed from OUT, not from the bucket). A dry run (listings only) unless --really is also given:
     scripts/build_browse_pages.py --prefix gazetteer/ --root --out OUT --publish            # dry run
     scripts/build_browse_pages.py --prefix gazetteer/ --root --out OUT --publish --really   # upload
@@ -30,7 +31,6 @@ from __future__ import annotations
 
 import argparse
 import html
-import json
 import os
 import posixpath
 import re
@@ -43,9 +43,11 @@ from pathlib import Path
 from urllib.parse import quote
 from urllib.request import urlopen
 
-BUCKET = "oceanmetrics.io-public"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from gazetteer import store  # noqa: E402
+
 SITE_URL = "https://storage.oceanmetrics.io"
-FILE_BASE = f"https://s3.us-east-1.amazonaws.com/{BUCKET}"
+FILE_BASE = SITE_URL   # files are served by the storage host too
 GA4_ID = "G-9HW6L751XG"  # the property every page on this host already reports to
 # prefixes the Caddy vhost serves (@atlas); the root page lists exactly these, never backups/ etc.
 ROOT_PREFIXES = ("marine-atlas", "gazetteer")
@@ -62,17 +64,17 @@ class Obj:
 # ---- listing ----------------------------------------------------------------------------------
 
 
-def list_bucket(bucket: str, prefix: str, region: str = "us-east-1") -> list[Obj]:
-    """All objects under prefix (aws cli follows pagination)."""
-    out = subprocess.run(
-        ["aws", "s3api", "list-objects-v2", "--bucket", bucket, "--prefix", prefix,
-         "--region", region, "--output", "json"],
-        check=True, capture_output=True, text=True).stdout
-    return parse_listing(json.loads(out) if out.strip() else {})
+def list_bucket(prefix: str, ls=store.ls) -> list[Obj]:
+    """All objects under prefix, as the store lists them now (om-publish.sh `ls --recursive`, one listing); the store's
+    own copies of replaced files (`<top>/_history/`) are no part of the published tree. A listing that fails raises
+    store.StoreError: pages are never written from a partial one."""
+    return parse_listing(ls(prefix.strip("/"), recursive=True))
 
 
-def parse_listing(doc: dict) -> list[Obj]:
-    return [Obj(c["Key"], int(c["Size"]), c["LastModified"]) for c in doc.get("Contents") or []]
+def parse_listing(entries: list) -> list[Obj]:
+    """om-publish ls entries (key, size, modified: RFC 3339 UTC) as objects, without anything under a `_history/` folder."""
+    return [Obj(e.key, int(e.size), e.modified) for e in entries
+            if e.size is not None and "_history" not in e.key.split("/")]
 
 
 def list_local(root: Path, prefix: str) -> list[Obj]:
@@ -469,10 +471,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--prefix", action="append", help="bucket prefix to generate pages for (repeatable); default gazetteer/")
     ap.add_argument("--out", required=True, type=Path, help="local output dir (mirrors the bucket layout)")
-    ap.add_argument("--bucket", default=BUCKET)
     ap.add_argument("--local", type=Path, help="a local mirror of the single --prefix (e.g. catalog/pub) instead of the bucket listing")
     ap.add_argument("--site-url", default=SITE_URL, help="host that serves the folder pages")
-    ap.add_argument("--file-base", default=FILE_BASE, help="where file links point (default: the S3 endpoint)")
+    ap.add_argument("--file-base", default=FILE_BASE, help="where file links point (default: the storage host)")
     ap.add_argument("--ga4-id", default=GA4_ID, help="GA4 measurement id ('' for none)")
     ap.add_argument("--root", action="store_true", help="also write the root index.html (marine-atlas/ and gazetteer/ only)")
     ap.add_argument("--publish", action="store_true", help="send the pages through om-publish.sh after writing them (a dry run unless --really)")
@@ -484,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
     prefixes = [p if p.endswith("/") else p + "/" for p in (a.prefix or ["gazetteer/"])]
     if a.local and len(prefixes) != 1:
         ap.error("--local mirrors exactly one --prefix")
-    objs = [o for p in prefixes for o in (list_local(a.local, p) if a.local else list_bucket(a.bucket, p))]
+    objs = [o for p in prefixes for o in (list_local(a.local, p) if a.local else list_bucket(p))]
     readmes = fetch_readmes(objs, a.file_base, a.local, prefixes[0])
     if a.root:  # the root README sits beside the pages; not part of any prefix listing
         try:

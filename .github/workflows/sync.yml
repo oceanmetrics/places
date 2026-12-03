@@ -1,7 +1,7 @@
 # weekly refresh of the published gazetteer collections built from sources/ (BOEM, NOAA, USACE, FWS, GEBCO, CalCOFI):
-# re-fetch only what changed upstream, rebuild those collections, publish them to
-# s3://oceanmetrics.io-public/gazetteer/ = https://storage.oceanmetrics.io/gazetteer/, then refresh what is derived
-# from them (place x H3 membership, index/, layers.json).
+# re-fetch only what changed upstream, rebuild those collections, publish them to gazetteer/ of the public bucket
+# (https://storage.oceanmetrics.io/gazetteer/), then refresh what is derived from them (place x H3 membership, index/,
+# layers.json).
 #
 # change detection (gazetteer/pipeline.py `detect`): per source, the ArcGIS layer's `editingInfo.dataLastEditDate` and
 # record count (two tiny requests) are compared with the provenance.json published next to the collection; a layer
@@ -12,14 +12,18 @@
 #
 # runs on the Mac mini (`macmini` runner, shared with oceanmetrics/erddap-places stats.yml and obis-h3.yml: one job at a
 # time). moved from oceanmetrics/erddap-places gazetteer-sync.yml on 2026-10-16, when this repo became the only
-# publisher of the place collections. host tools come from Homebrew (uv, tippecanoe, aws, rclone, python3); portolan and
-# rashid are uv tools. the writes go through oceanmetrics/platform scripts/om-publish.sh (R2 through the host's rclone
-# wrapper, S3 through the host's AWS profile); the repository holds no secrets, and if AWS_ACCESS_KEY_ID /
-# AWS_SECRET_ACCESS_KEY are ever added they take precedence for S3.
+# publisher of the place collections. host tools come from Homebrew (uv, tippecanoe, rclone, python3); portolan and
+# rashid are uv tools. every write and every read of the published catalog goes through oceanmetrics/platform
+# scripts/om-publish.sh with the host's own credentials (~/.config/oceanmetrics/rclone-r2.sh); which store it uses is the
+# runner's OM_STORE, set on the host and never here; the repository holds no secrets.
 #
 # publishing goes through scripts/publish_collections.sh --republish (the portolan 0.8.0 guards, the rashid gate, the
-# root versions.json / catalog.json merged into the live ones). reads of the published catalog go to the S3 origin: the
-# CDN caches its JSON for a day, so it would hide a publish of the last 24 h from detect and next-version.
+# root versions.json / catalog.json merged into the live ones). reads of the published catalog go to the store itself
+# (`om-publish.sh get` and `ls`, through gazetteer/store.py), not to a host in front of it: detect, next-version, the
+# pulled metadata tree, the index and layers.json are all diffed against or merged into what the store holds now (a
+# host once served the catalog's JSON a day old, which hid a publish of the last 24 h; until 2026-12 these reads went
+# to the S3 bucket's own host, which is retired). a store that cannot be read fails the job; it is never read as
+# "nothing published".
 name: gazetteer-sync
 
 on:
@@ -37,7 +41,7 @@ on:
         required: false
         default: false
       publish:
-        description: 'publish to S3 when done (off = build and check only)'
+        description: 'publish when done (off = build and check only)'
         type: boolean
         required: false
         default: true
@@ -60,10 +64,10 @@ jobs:
     runs-on: [self-hosted, macmini]
     timeout-minutes: 180
     env:
-      AWS_DEFAULT_REGION: us-east-1
-      ORIGIN: https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/gazetteer
-      # every upload goes through oceanmetrics/platform scripts/om-publish.sh (both stores, R2 then S3; never deletes),
-      # checked out below; the R2 keys stay on the host like the AWS profile (~/.config/oceanmetrics/rclone-r2.sh)
+      # the published catalog as detect and next-version read it: the store itself, through om-publish.sh get
+      ORIGIN: store:gazetteer
+      # every upload and every store read goes through oceanmetrics/platform scripts/om-publish.sh (never deletes),
+      # checked out below; its keys stay on the host (~/.config/oceanmetrics/rclone-r2.sh)
       OM_PUBLISH: ${{ github.workspace }}/.om-platform/scripts/om-publish.sh
       # the Python uv fetches: left to itself it took 3.15.0, which has no pyarrow wheel (erddap-places, 2026-10-13)
       UV_PYTHON: '3.13'
@@ -76,16 +80,16 @@ jobs:
           sparse-checkout: scripts/om-publish.sh
           sparse-checkout-cone-mode: false
 
-      # Homebrew's uv, tippecanoe and aws; uv tools (portolan, rashid) land in ~/.local/bin
+      # Homebrew's uv and tippecanoe; uv tools (portolan, rashid) land in ~/.local/bin
       - name: host tools
         run: |
           echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin"  >> "$GITHUB_PATH"
           export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
-          for t in python3 aws uv tippecanoe; do
+          for t in python3 uv tippecanoe; do
             command -v "$t" >/dev/null || { echo "::error::$t is not on the runner host (brew install $t)"; exit 1; }
           done
-          python3 --version; aws --version; uv --version; tippecanoe --version
+          python3 --version; uv --version; tippecanoe --version
 
       - name: install portolan and rashid
         run: |
@@ -145,18 +149,15 @@ jobs:
           uv run build.py check $(for b in ${{ steps.build.outputs.built }}; do echo "--slug ${b%%:*}"; done)
           uv run --group dev pytest -q -m "not network" tests/test_staged.py
 
-      # catalog/pub/ is the published metadata tree (no data files); actions/checkout cleans it, so each run pulls afresh
+      # catalog/pub/ is the published metadata tree (no data files); actions/checkout cleans it, so each run pulls afresh,
+      # straight from the store: one recursive listing of gazetteer/, then one `om-publish.sh get` per metadata file
+      # (gazetteer/store.py `pull`; _history/ holds the store's own copies of replaced files and is no part of the tree)
       - name: publish the rebuilt collections
         if: ${{ steps.build.outputs.built != '' && (github.event_name == 'schedule' || inputs.publish) }}
-        env:
-          AWS_ACCESS_KEY_ID    : ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: |
-          if [ -z "$AWS_ACCESS_KEY_ID" ]; then unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; fi
-          aws sts get-caller-identity
-          aws s3 sync s3://oceanmetrics.io-public/gazetteer/ catalog/pub/ --only-show-errors \
+          uv run python -m gazetteer.store pull gazetteer catalog/pub \
             --exclude '*.parquet' --exclude '*.pmtiles' --exclude '*.tif' --exclude '*.nc' --exclude '*/h3/*' \
-            --exclude 'stats/*' --exclude 'rasters/*' --exclude 'climatology/*' --exclude 'series/*'
+            --exclude 'stats/*' --exclude 'rasters/*' --exclude 'climatology/*' --exclude 'series/*' --exclude '_history/*'
           for b in ${{ steps.build.outputs.built }}; do
             slug=${b%%:*}; want=${b##*:}
             reason=$(python3 -c "import json,sys; print(next(r['reason'] for r in json.load(open('changed.json')) if r['slug'] == sys.argv[1]))" "$slug")
@@ -168,11 +169,7 @@ jobs:
       # `refresh` (manual runs) rebuilds index/ and layers.json alone when nothing changed, e.g. after a builder change
       - name: refresh H3 membership, index/ and layers.json
         if: ${{ (steps.build.outputs.built != '' && (github.event_name == 'schedule' || inputs.publish)) || inputs.refresh }}
-        env:
-          AWS_ACCESS_KEY_ID    : ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: |
-          if [ -z "$AWS_ACCESS_KEY_ID" ]; then unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; fi
           # reference collections (mr_*: no public parquet) have no membership yet; their index rows come from the
           # private copies publish_collections.sh keeps in ~/data/oceanmetrics/places-internal (build_index.py --internal)
           isref() { python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("gazetteer:reference") else 1)' "catalog/staging/$1/collection.json"; }
@@ -184,7 +181,7 @@ jobs:
           uv run scripts/build_h3_membership.py $slugs --missing --layers "file://$lj" --out "$RUNNER_TEMP/h3" --upload
           uv run scripts/build_layers_json.py --no-local --out "$lj"
           uv run scripts/build_index.py --no-local --out "$RUNNER_TEMP/index"
-          # om-publish.sh, both stores: index/ first, then layers.json (its previous R2 copy under gazetteer/_history/)
+          # om-publish.sh: index/ first, then layers.json (its previous R2 copy under gazetteer/_history/)
           "$OM_PUBLISH" --really --exclude '.portolan/*' "$RUNNER_TEMP/index" gazetteer/index
           "$OM_PUBLISH" --really --keep-history "$lj" gazetteer/index --as layers.json
           "$OM_PUBLISH" --really "$lj" gazetteer --as layers.json

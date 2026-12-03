@@ -49,7 +49,7 @@ def test_a_polygon_row_without_a_parquet_is_not_selected():
   assert bh.missing_slugs({"layers": [r]}, {}) == []
 
 
-def test_published_membership_reads_the_bucket_host_and_treats_403_404_as_absent():
+def test_published_membership_treats_403_404_as_absent_on_another_host():
   seen = []
 
   def fetch(url):
@@ -62,11 +62,37 @@ def test_published_membership_reads_the_bucket_host_and_treats_403_404_as_absent
       raise urllib.error.HTTPError(url, 500, "err", {}, io.BytesIO(b""))
     return json.dumps({"places_sha256": A}).encode()
 
-  base, direct = "https://storage.test/g/", "https://bucket.test/g/"
-  assert bh.published_membership({"slug": "ok"}, base, direct, fetch) == {"places_sha256": A}
-  assert seen == ["https://bucket.test/g/ok/h3/membership.json"]
-  assert bh.published_membership({"slug": "gone"}, base, direct, fetch) is None
-  assert bh.published_membership({"slug": "denied"}, base, direct, fetch) is None
+  base = "https://storage.test/g/"
+  assert bh.published_membership({"slug": "ok"}, base, fetch) == {"places_sha256": A}
+  assert seen == ["https://storage.test/g/ok/h3/membership.json"]
+  assert bh.published_membership({"slug": "gone"}, base, fetch) is None
+  assert bh.published_membership({"slug": "denied"}, base, fetch) is None
   import pytest
   with pytest.raises(urllib.error.HTTPError):
-    bh.published_membership({"slug": "broken"}, base, direct, fetch)
+    bh.published_membership({"slug": "broken"}, base, fetch)
+
+
+def test_published_membership_is_read_from_the_store_and_a_store_error_is_never_absent(fake_store, monkeypatch):
+  import pytest
+  fake_store.put("gazetteer/current/h3/membership.json", {"places_sha256": A})
+  assert bh.published_membership({"slug": "current"}, bh.BASE) == {"places_sha256": A}
+  assert bh.published_membership({"slug": "never_built"}, bh.BASE) is None            # not published: to build
+  assert fake_store.reads() == ["gazetteer/current/h3/membership.json", "gazetteer/never_built/h3/membership.json"]
+  # regression guard: an unreadable store read as "absent" would rebuild and re-upload every membership
+  monkeypatch.setenv("FAKE_FAIL", "1")
+  with pytest.raises(bh.store.StoreError):
+    bh.published_membership({"slug": "current"}, bh.BASE)
+
+
+def test_the_source_parquet_is_read_from_the_store_and_checked_against_the_manifest(fake_store, tmp_path):
+  import hashlib
+  import pytest
+  data = b"PAR1 the published parquet"
+  sha = hashlib.sha256(data).hexdigest()
+  fake_store.put("gazetteer/toy/places.parquet", data)
+  r = {"slug": "toy", "parquet": bh.BASE + "toy/places.parquet", "parquet_sha256": sha}
+  f = bh.source_parquet(r, tmp_path / "cache")
+  assert f.read_bytes() == data and f.name == f"toy-{sha[:16]}.parquet"
+  assert bh.source_parquet(r, tmp_path / "cache") == f and fake_store.reads() == ["gazetteer/toy/places.parquet"]   # cached
+  with pytest.raises(SystemExit, match="sha256"):
+    bh.source_parquet({**r, "parquet_sha256": "0" * 64}, tmp_path / "cache")

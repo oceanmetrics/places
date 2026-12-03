@@ -30,7 +30,9 @@ def main(argv: list[str] | None = None) -> int:
       p.add_argument("--version", help="release version written into every row (default: the config's)")
       p.add_argument("--delay", type=float, default=0.5, help="seconds between page requests")
     if name in ("detect", "next-version"):
-      p.add_argument("--published-base", default=PUBLISHED)
+      p.add_argument("--published-base", default=PUBLISHED,
+                     help="the published catalog: its URL (read over https), or store:gazetteer for the store itself "
+                          "through om-publish.sh (what the sync workflow passes: the read it diffs against)")
     if name == "detect":
       p.add_argument("--json-out", type=Path, help="write [{slug, changed, reason}] here")
   a = ap.parse_args(argv)

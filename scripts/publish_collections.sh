@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # publish staged collections into the live gazetteer catalog:
 # copy -> portolan add -> restore shared files -> fix sizes/checksums/roles -> rashid gate -> upload -> verify
-# the upload goes through oceanmetrics/platform scripts/om-publish.sh (both stores, R2 then S3; never deletes): OM_PUBLISH,
-# else a platform checkout beside this repo (scripts/om_publish_path.sh). the live root files are read from S3.
+# the upload goes through oceanmetrics/platform scripts/om-publish.sh (never deletes): OM_PUBLISH, else a platform
+# checkout beside this repo (scripts/om_publish_path.sh). the live root files are read straight from the store through
+# the same script (`om-publish.sh get`, gazetteer/store.py), never from a host in front of it.
 #
 # usage: scripts/publish_collections.sh [--no-upload] [--republish [--version V] [--note TEXT]] <slug> [<slug> ...]
 #
@@ -23,9 +24,9 @@
 #
 # prerequisites (see catalog/staging/RUNBOOK_PUBLISH.md):
 #   - catalog/staging/<slug>/ built and green (uv run build.py check)
-#   - catalog/pub/ holds the published metadata tree:
-#     aws s3 sync s3://oceanmetrics.io-public/gazetteer/ catalog/pub/ \
-#       --exclude '*.parquet' --exclude '*.pmtiles' --exclude '*.tif' --exclude '*.nc'
+#   - catalog/pub/ holds the published metadata tree, pulled from the store (one listing, one get per file):
+#     uv run python -m gazetteer.store pull gazetteer catalog/pub \
+#       --exclude '*.parquet' --exclude '*.pmtiles' --exclude '*.tif' --exclude '*.nc' --exclude '_history/*'
 #
 # guards the portolan 0.8.0 quirks (collateral rewrites, stale checksums, pmtiles role flip,
 # root versions.json), per erddap-places/catalog/publish_places.sh and integrate_erin_layers.sh:
@@ -64,7 +65,6 @@ dir_pub="${PLACES_PUB:-$dir_repo/catalog/pub}"
 dir_staging="${PLACES_STAGING:-$dir_repo/catalog/staging}"
 dir_internal="${PLACES_INTERNAL:-$HOME/data/oceanmetrics/places-internal}"
 is_reference() { python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("gazetteer:reference") else 1)' "$1/collection.json"; }
-s3_dest="s3://oceanmetrics.io-public/gazetteer"
 
 # 0. a freshly pulled tree has no .portolan/ (every upload excludes it) and portolan add refuses to run outside a
 #    catalog: recreate the marker the local tree has (first seen on the macmini runner, 2026-10-16) ----
@@ -232,12 +232,15 @@ if [[ $do_upload -eq 1 ]]; then
   for s in $slugs; do
     "$P" --really --exclude '.portolan/*' --last collection.json "$dir_pub/$s" "gazetteer/$s"
   done
-  # the root files: the bucket has other publishers (erddap-places places/, erddap/, stats/ ...) and `aws s3 sync` keeps a
-  # same-size local copy, so the pulled ones can be stale (on 2026-10-16 an upload of them put places back to 1.2.0).
-  # fetch the live ones now and change only the publish set's entries and child links
+  # the root files: the bucket has other publishers (erddap-places places/, erddap/, stats/ ...), so the pulled ones can
+  # be stale by now (on 2026-10-16 an upload of them put places back to 1.2.0). fetch the live ones now, straight from
+  # the store (gazetteer/store.py -> om-publish.sh get: what the store holds, not a host's copy), and change only the
+  # publish set's entries and child links. a root file that cannot be read, or that the store does not hold (exit 4),
+  # stops the publish here: merging into an empty one would drop every other collection from the catalog
   root_v="$(mktemp)"; root_c="$(mktemp)"
-  aws s3 cp "$s3_dest/versions.json" "$root_v" --only-show-errors
-  aws s3 cp "$s3_dest/catalog.json"  "$root_c" --only-show-errors
+  live() { OM_PUBLISH="$P" PYTHONPATH="$dir_repo" python3 -m gazetteer.store get "gazetteer/$1" "$2"; }
+  live versions.json "$root_v"
+  live catalog.json  "$root_c"
   python3 - "$root_v" "$root_c" "$dir_pub" "$slugs" <<'PYEOF'
 import json, os, sys
 root_v, root_c, d, slugs = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4].split()

@@ -62,9 +62,8 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    `setupMapLibre`, once a page (`src/lib/map/setup.ts`; the worker chunk is `.mjs`, `vite.config.ts` `worker`), the style
    `composeStyle` builds (`src/lib/map/basemap.ts`): CARTO's positron or dark-matter with the GEBCO 2025 sea floor,
    isobaths, the OSM land mask and the GEBCO undersea names, both themes. It boots on CARTO's own style and turns the
-   tiers on at `load`; the tiers are read from the bucket's path-style url `BASEMAP_BUCKET`
-   (`https://s3.us-east-1.amazonaws.com/oceanmetrics.io-public/basemap/`) because `storage.oceanmetrics.io/basemap/`
-   answers 404 until the DNS cutover: set `BASEMAP_BUCKET` to the package's `BASEMAP_URL` then. A theme flip is
+   tiers on at `load`; the tiers are read from `BASEMAP_BUCKET`, the storage host's `basemap/`
+   (`store('basemap/')`, `https://storage.oceanmetrics.io/basemap/` since the DNS cutover of 2026-10-23). A theme flip is
    `setStyle(..., { diff: true, transformStyle: carryLayers(id => !basemap.has(id)) })` with `basemapLayerIds` of the style
    set; the place layers go back under the names (`placesBeforeId`), the highlight is redrawn, and the layer under the map
    stays under the land mask (`seaSurfaceId`).
@@ -260,8 +259,8 @@ The home page is `index.html` itself. The pure parts (titles, descriptions, esca
 To add places: `PRERENDER_IDS="MPAINV:NMS9 <more ids>" npm run build`, or `node scripts/prerender-shells.mjs --ids=MPAINV:NMS9,<more ids>`
 on a built `dist/`; for a standing addition put the id in the `pages.yml` build step's `env: PRERENDER_IDS`. An id that is not
 in the index is skipped with a warning; the build fails if the set is over `--limit` (default 100, raise it on purpose) or the
-index has no `NMS:` place. Other flags and env: `--data` / `PRERENDER_BASE` (the gazetteer url; default the S3 path-style url, as the
-Place page's basemap), `--origin` / `PRERENDER_ORIGIN` (default `https://oceanmetrics.io`), `--dist`, `PRERENDER_SKIP=1` to build
+index has no `NMS:` place. Other flags and env: `--data` / `PRERENDER_BASE` (the gazetteer url; default the storage host,
+`https://storage.oceanmetrics.io/gazetteer/`, as the app reads it), `--origin` / `PRERENDER_ORIGIN` (default `https://oceanmetrics.io`), `--dist`, `PRERENDER_SKIP=1` to build
 offline with no shells. The shells are written at build time, so a renamed place shows its old name until the next deploy.
 
 ## Size budget
