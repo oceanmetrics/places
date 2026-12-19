@@ -2,8 +2,9 @@
 <script lang="ts">
   // the indicators slot of the place page: the cards of the place from the indicators catalog, or which absence applies.
   // the rules are @oceanmetrics/catalog's cards (wired in indicators.ts, tested); this only draws them.
-  import { computedTwin, coverageFor, type CoverageRow, footerLine, readCatalog, slotFor, type Slot } from './indicators'
+  import { coverageFor, type CoverageRow, footerLine, type IndicatorsManifest, readCatalog, slotFor, twinLead, twinWithMore, type Slot } from './indicators'
   import { placeRollup, summaryLine } from './reports'
+  import { byPreference } from './searchRank'
   import { GLYPH_PATHS } from './glyphs'
   import { BASE } from './data.svelte'
   import { placePath, withBase } from './helpers'
@@ -17,7 +18,7 @@
   let slot = $state<Slot | null>(null)
   let summary = $state<string | null>(null)
   let expanded = $state(false)
-  let rowsOf = $state<CoverageRow[]>([])
+  let catalog = $state.raw<[IndicatorsManifest, CoverageRow[]] | null>(null)
 
   $effect(() => {
     const id = placeId, l = layer
@@ -26,7 +27,7 @@
       .then(([m, rows]) => {
         if (id !== placeId) return
         const mine = coverageFor(rows, id)
-        rowsOf = rows
+        catalog = [m, rows]
         slot = slotFor(mine, m, id, l)
         summary = summaryLine(placeRollup(mine, id))
         phase = 'ok'
@@ -34,8 +35,9 @@
       .catch((e: unknown) => { phase = 'error'; message = String((e as Error)?.message ?? e) })
   })
 
-  // a place with nothing computed whose twin (same group_id) has the indicators says so and links to it
-  const twin = $derived(slot?.absence?.kind === 'notcomputed' ? computedTwin(rowsOf, copies) : null)
+  // a twin (same dedup group) that holds indicators this place lacks is named and linked: all of them when the place has
+  // none of its own, the rest when it has some (ONMS:<CODE> beside NMS:<CODE>, while both are published)
+  const twin = $derived(catalog && phase === 'ok' ? twinWithMore(catalog[1], catalog[0], placeId, byPreference(copies)) : null)
   const shown = $derived(slot ? (expanded ? slot.cards : slot.cards.slice(0, slot.first)) : [])
 </script>
 
@@ -51,7 +53,7 @@
       <p class="notice">{slot.absence.text}{#if slot.absence.href}{' '}<a href={slot.absence.href} target="_blank" rel="noopener noreferrer">{slot.absence.linkText} ↗</a>{#each slot.absence.more ?? [] as l}{' · '}<a href={l.href} target="_blank" rel="noopener noreferrer">{l.linkText} ↗</a>{/each}{/if}</p>
     {/if}
     {#if twin}
-      <p class="notice twin">Indicators for this place are computed for <a href={withBase(placePath(twin.place_id), BASE)}>{twin.name} ({twin.place_id})</a>, the same place in another layer.</p>
+      <p class="notice twin">{twinLead(twin)} <a href={withBase(placePath(twin.twin.place_id), BASE)}>{twin.twin.name} ({twin.twin.place_id})</a>, the same place in another layer.</p>
     {/if}
     {#if shown.length}
       <div class="row cards">

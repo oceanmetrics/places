@@ -4,9 +4,14 @@
 // place's indicators, and the summary line of the Indicators section from `rollups`.
 import { INDICATORS_APP, rollups, valuesUrl } from '@oceanmetrics/catalog/indicators'
 import type { CoverageRow, IndicatorsManifest, Rollup } from '@oceanmetrics/catalog/indicators'
+import { LEGACY_SANCTUARIES_COLL, sameColl } from './alias.mjs'
+import { isSanctuaryId } from './sanctuaries.mjs'
 
-/** the values collection of the indicators app's default selection (`coll:places`, the sanctuaries) */
-export const DEFAULT_SELECTION_COLL = 'places'
+/**
+ * the values collection of the indicators app's default selection, the sanctuaries: `coll:places` today. the sanctuaries'
+ * values under `noaa_sanctuaries` are the same selection (one collection under two slugs: `sameColl`)
+ */
+export const DEFAULT_SELECTION_COLL = LEGACY_SANCTUARIES_COLL
 
 const enc = (s: string) => encodeURIComponent(s).replace(/%3A/gi, ':')
 
@@ -17,15 +22,15 @@ export interface ReportPreset { title: string; note: string; href: string }
 
 /**
  * the report presets that include the place: the place alone (whenever the catalog computed it), the default selection when
- * its values are in `coll:places` (the sanctuaries), and each manifest place set whose groups hold one of the place's
- * gazetteer collections (`political`: mr_eez and fao_high_seas)
+ * its values are in the sanctuaries' collection (`places`, or `noaa_sanctuaries`), and each manifest place set whose groups
+ * hold one of the place's gazetteer collections (`political`: mr_eez and fao_high_seas)
  */
 export function reportPresets(placeId: string, name: string, rows: readonly Pick<CoverageRow, 'place_id' | 'coll'>[],
   manifest: Pick<IndicatorsManifest, 'place_sets'>, placeColls: readonly string[], app = INDICATORS_APP): ReportPreset[] {
   const mine = rows.filter((r) => r.place_id === placeId)
   if (!mine.length) return []
   const out: ReportPreset[] = [{ title: `${name} alone`, note: 'every indicator of this place, as cards', href: reportHref(placeId, app) }]
-  if (mine.some((r) => r.coll === DEFAULT_SELECTION_COLL)) {
+  if (mine.some((r) => sameColl(r.coll, DEFAULT_SELECTION_COLL))) {
     out.push({ title: 'The sanctuaries', note: 'the indicators app\'s default selection, which holds this place', href: reportHref(null, app) })
   }
   for (const s of manifest.place_sets ?? []) {
@@ -34,8 +39,11 @@ export function reportPresets(placeId: string, name: string, rows: readonly Pick
   return out
 }
 
-/** a sanctuary (`NMS:*`) has a SanctuaryWatch bundle: the Report view of the place builds it (Export, "SanctuaryWatch bundle (zip)") */
-export const swBundleHref = (placeId: string, app = INDICATORS_APP): string | null => (/^NMS:/.test(placeId) ? reportHref(placeId, app) : null)
+/**
+ * a sanctuary (`ONMS:<CODE>`, or the legacy `NMS:<CODE>`: sanctuaries.mjs) has a SanctuaryWatch bundle: the Report view of
+ * the place builds it (Export, "SanctuaryWatch bundle (zip)"), under the id the page is on
+ */
+export const swBundleHref = (placeId: string, app = INDICATORS_APP): string | null => (isSanctuaryId(placeId) ? reportHref(placeId, app) : null)
 
 // ---- the values files ----
 

@@ -36,10 +36,23 @@ describe('the report presets that include the place', () => {
     expect(reportPresets('NMS:NONE', 'N', await load(), MANIFEST, ['noaa_sanctuaries'])).toEqual([])
   })
 
-  it('a SanctuaryWatch bundle for NMS:* places only, through the Report view', () => {
+  it('a SanctuaryWatch bundle for a sanctuary under either id form, through the Report view of the id the page is on', () => {
     expect(swBundleHref('NMS:CINMS')).toBe(`${APP}#view=report&pi=NMS:CINMS`)
+    expect(swBundleHref('ONMS:CINMS')).toBe(`${APP}#view=report&pi=ONMS:CINMS`)
     expect(swBundleHref('MRGID:8439')).toBeNull()
     expect(reportHref('A B:1')).toBe(`${APP}#view=report&pi=A%20B:1`)
+  })
+
+  it('regression: a long id of noaa_sanctuaries 1.x is no sanctuary with a bundle (nothing was computed for it)', () => {
+    expect(swBundleHref('ONMS:channel-islands-national-marine-sanctuary:santa-barbara-section')).toBeNull()
+  })
+
+  it('the default selection holds a sanctuary whose values are written under noaa_sanctuaries, as under places', () => {
+    const rows = [{ place_id: 'ONMS:A', coll: 'noaa_sanctuaries' }, { place_id: 'NMS:A', coll: 'places' }, { place_id: 'MRGID:1', coll: 'mr_eez' }]
+    const titles = (id: string) => reportPresets(id, 'A', rows, { place_sets: [] }, []).map((x) => x.title)
+    expect(titles('ONMS:A')).toEqual(['A alone', 'The sanctuaries'])
+    expect(titles('NMS:A')).toEqual(['A alone', 'The sanctuaries'])
+    expect(titles('MRGID:1')).toEqual(['A alone'])
   })
 })
 

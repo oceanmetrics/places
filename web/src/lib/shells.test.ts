@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   authorityName, baseOfIndex, chooseIds, creditOf, esc, geoBox, jsonScript, layerDescription, layerJsonLd, pageUrl, placeDescription,
-  placeJsonLd, placeTitle, renderShell, shellFolder, splitIds,
+  placeJsonLd, placeTitle, renderShell, requireSanctuaries, shellFolder, splitIds,
 } from '../../scripts/shell-lib.mjs'
 import { matchRoute } from './helpers'
 
@@ -121,8 +121,26 @@ describe('the shell', () => {
 
 describe('which places', () => {
   const ix = ['NMS:A', 'MPAINV:1', 'NMS:B', 'NMS:A']
+  // the index in the three states of the rollout: the long ids of noaa_sanctuaries 1.x, then both code forms, then ONMS alone
+  const LONG = ['ONMS:a-national-marine-sanctuary', 'ONMS:b-national-marine-sanctuary:unit-1']
+  const TODAY = [...LONG, 'NMS:A', 'NMS:B', 'MPAINV:1'], STAGE1 = ['ONMS:A', 'ONMS:B', 'NMS:A', 'NMS:B', 'MPAINV:1'], CUT = ['ONMS:A', 'ONMS:B', 'MPAINV:1']
+
   it('takes the NMS: sanctuaries, then the extra ids, once each', () => {
     expect(chooseIds(ix, ['MPAINV:1', 'NMS:B'])).toEqual(['NMS:A', 'NMS:B', 'MPAINV:1'])
+  })
+  it('today: the NMS:<CODE> pages; the long ids of noaa_sanctuaries are not prerendered', () => {
+    expect(chooseIds(TODAY, [])).toEqual(['NMS:A', 'NMS:B'])
+  })
+  it('stage 1: the ONMS:<CODE> pages and the NMS:<CODE> pages, each because the index holds it', () => {
+    expect(chooseIds(STAGE1, [])).toEqual(['ONMS:A', 'ONMS:B', 'NMS:A', 'NMS:B'])
+  })
+  it('after the cut: the ONMS:<CODE> pages alone', () => {
+    expect(chooseIds(CUT, ['MPAINV:1'])).toEqual(['ONMS:A', 'ONMS:B', 'MPAINV:1'])
+  })
+  it('the guard accepts either set of sanctuaries and refuses an index with neither', () => {
+    for (const ok of [TODAY, STAGE1, CUT]) expect(() => requireSanctuaries(ok, 'https://g/')).not.toThrow()
+    expect(() => requireSanctuaries([...LONG, 'MPAINV:1'], 'https://g/')).toThrow('no sanctuary (ONMS:<CODE> or NMS:<CODE>) in the index at https://g/: refusing to publish without the sanctuaries')
+    expect(() => requireSanctuaries([], 'https://g/')).toThrow(/refusing to publish/)
   })
   it('refuses a list over the limit rather than cutting it', () => {
     expect(() => chooseIds(ix, ['X:1'], { limit: 2 })).toThrow(/--limit 2/)

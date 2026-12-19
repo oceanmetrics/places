@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parseView } from './grammar'
 import { matchRoute } from './helpers'
-import { ATLAS_OBIS_GLOBE, TRY_THESE } from './tryThese'
+import { isSanctuaryId } from './sanctuaries.mjs'
+import { ATLAS_OBIS_GLOBE, EXAMPLE_COLL, TRY_THESE } from './tryThese'
 import { DEFAULT_LAYER } from './thenNow'
 
 const get = (id: string) => TRY_THESE.find((t) => t.id === id)!
@@ -22,6 +23,16 @@ describe('Try these', () => {
       expect(r, id).toMatchObject({ name: 'place' })
       expect(decodeURIComponent(path.replace('/p/', '')), id).toBe(place)
     }
+  })
+
+  it('the sanctuary examples are in one id form with its own collection: NMS:<CODE> of places, which the gazetteer holds today', () => {
+    const shown = ['cinms-sst', 'fgbnms'].map((id) => decodeURIComponent(get(id).to.split('?')[0].replace('/p/', '')))
+    for (const id of shown) expect(isSanctuaryId(id), id).toBe(true)
+    expect(shown).toEqual(['NMS:CINMS', 'NMS:FGBNMS'])
+    expect(EXAMPLE_COLL).toBe('places')
+    // Then vs Now opens over the sanctuaries of the same collection, at the same id: the two never part
+    expect(get('then-now').to).toContain(`&pi=coll:${EXAMPLE_COLL}&`)
+    expect(get('then-now').to).toContain(`&place=${shown[0]}`)
   })
 
   it('Channel Islands has the SST layer under the map, in the grammar that reads it; the others carry no layer', () => {

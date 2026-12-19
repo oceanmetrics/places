@@ -1,5 +1,6 @@
 // the pure parts of the link-preview shells (scripts/prerender-shells.mjs): titles, descriptions, JSON-LD, the head rewrite.
 // no I/O here, so src/lib/shells.test.ts can assert them on synthetic rows. README "Deep links and link previews".
+import { isSanctuaryId } from '../src/lib/sanctuaries.mjs'
 
 export const SITE_NAME = 'Ocean Metrics'
 export const SITE_ORIGIN = 'https://oceanmetrics.io'
@@ -128,11 +129,25 @@ export function baseOfIndex(html) {
   return m ? m[1] : null
 }
 
-/** the ids to render: the sanctuaries (`NMS:` rows of the index), then --ids / PRERENDER_IDS; a guard against a runaway list. */
-export function chooseIds(indexIds, extra, { prefix = 'NMS:', limit = 100 } = {}) {
-  const all = [...new Set([...indexIds.filter((i) => i.startsWith(prefix)), ...extra])]
+/**
+ * the ids to render: the sanctuaries the index holds (`ONMS:<CODE>` and the legacy `NMS:<CODE>`, each only if it is
+ * there: sanctuaries.mjs; never the long ids of noaa_sanctuaries 1.x), then --ids / PRERENDER_IDS; a guard against a
+ * runaway list.
+ */
+export function chooseIds(indexIds, extra, { limit = 100 } = {}) {
+  const all = [...new Set([...indexIds.filter((i) => isSanctuaryId(i)), ...extra])]
   if (all.length > limit) throw new Error(`${all.length} places to render is more than --limit ${limit}: raise --limit on purpose`)
   return all
+}
+
+/**
+ * the guard of a publish: the index must hold the sanctuaries, as `ONMS:<CODE>`, as `NMS:<CODE>` or as both; an index
+ * with neither (a wrong --data url, a half-published catalog, only the long ids) throws, naming where it was read.
+ */
+export function requireSanctuaries(indexIds, base) {
+  if (!indexIds.some((i) => isSanctuaryId(i))) {
+    throw new Error(`no sanctuary (ONMS:<CODE> or NMS:<CODE>) in the index at ${base}: refusing to publish without the sanctuaries`)
+  }
 }
 
 /** "a,b c" -> ['a', 'b', 'c'] */

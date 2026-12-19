@@ -31,7 +31,7 @@ npm test             # vitest: URL grammar, helpers, the indicators slot, the ma
 npm run check        # svelte-check
 npm run build        # dist/
 npm run size         # the size budget over dist/ (below); pages.yml runs it after the build
-node scripts/shoot.mjs [--url http://localhost:5180/] [--only NMS:CINMS | home]   # home and place page screenshots -> docs/shots/; look at them
+node scripts/shoot.mjs [--url http://localhost:5180/] [--only NMS:CINMS | ONMS:CINMS | home]   # home and place page screenshots -> docs/shots/; look at them
 ```
 
 `scripts/shoot.mjs` (Playwright, headless Google Chrome through `channel: "chrome"`, else Playwright's chromium after
@@ -41,6 +41,8 @@ task force's two sanctuaries, `/p/NMS:CINMS?layer=grid:jplMURSST41mday:sst&t=202
 `om-theme` before load), waits until no section is loading and the slice is in, and saves two parts (the home page too: `docs/shots/home_<width>_<theme>.png`, and at 390 px `..._menu.png` with the bar's menu open):
 `docs/shots/place_<id>_<width>_<theme>.png` (the top: title, map, layer, the first indicator cards) and
 `..._sections.png` (Species, Layers, Reports). It reads the live catalogs and warns when a page is wider than the window.
+`--only` takes either id form of a sanctuary (`NMS:CINMS`, `ONMS:CINMS`) and shoots the page of the id as given
+(`scripts/shoot-lib.mjs` `shotPlaces`), so both pages of a sanctuary can be shot while both are published.
 The committed shots were made small with a palette (sharp `png({ palette: true, quality: 80 })`, run from a scratch
 folder, about a quarter of the size).
 
@@ -82,9 +84,10 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    layer chosen, the map of a polygon place says "Add a layer under the map: sea surface temperature, chlorophyll, …" over
    its top left, with one click to MUR SST at the latest month (`DEFAULT_LAYER`, `grid:jplMURSST41mday:sst`, no `t`) and a
    Then vs Now link. Beside the month picker, **Then vs Now ↗** opens the indicators Map at the place with compare on
-   (`compareHref`: `#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=coll:places&grain=month&t=<now>&t2=<now - 8 years>&layer=<the
-   layer>&place=<id>`; Now is the picker's month, else the layer's latest; a place outside the sanctuaries opens over itself,
-   `pi=<id>`). The swipe, the difference and the year-range Then live there, not here.
+   (`compareHref`: `#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=coll:<the sanctuary's collection>&grain=month&t=<now>&t2=<now - 8
+   years>&layer=<the layer>&place=<id>`: `coll:places` for `NMS:<CODE>`, `coll:noaa_sanctuaries` for `ONMS:<CODE>`; Now is the
+   picker's month, else the layer's latest; a place that is not a computed sanctuary opens over itself, `pi=<id>`). The swipe,
+   the difference and the year-range Then live there, not here.
    **Try these** (Ben 2026-10-23; `src/lib/tryThese.ts`, drawn by `TryThese.svelte`): the home page under the search (until a
    search or a place replaces it) and the Data page (`/docs`) list five examples: three Place pages (Channel Islands with
    `?layer=grid:jplMURSST41mday:sst` under the map, Flower Garden Banks, the Senegalese EEZ `MRGID:8371`) and two ways out, in a
@@ -185,14 +188,47 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    `docs/gazetteer-places.md`, escaped once more for the atlas's `URLSearchParams`); gridded ERDDAP layers open under this
    page's map.
 6. **Reports** (`src/lib/reports.ts`): the indicators app's Report view (`#view=report&pi=<id>`) for the place alone, the
-   default selection (`coll:places`, the sanctuaries) when the place's values are there, each manifest `place_sets` entry
-   whose groups hold one of the place's collections (`set:political` for an EEZ or a high-seas area), and for an `NMS:*`
-   place the SanctuaryWatch bundle, which the Report view builds (Export, "SanctuaryWatch bundle (zip)").
+   default selection (the sanctuaries) when the place's values are in the sanctuaries' collection (`places`, or
+   `noaa_sanctuaries`), each manifest `place_sets` entry whose groups hold one of the place's collections (`set:political`
+   for an EEZ or a high-seas area), and for a sanctuary (`ONMS:<CODE>` or `NMS:<CODE>`) the SanctuaryWatch bundle, which the
+   Report view builds (Export, "SanctuaryWatch bundle (zip)").
 7. **Same place in other layers**, **Metadata**, **Licence, attribution and citation**, **Use in**.
 8. **Downloads**: *Values of this place's indicators* as CSV or Parquet (`src/lib/downloads.ts` `downloadValues`, a lazy
    chunk: every values file the place's coverage rows list, read whole with one fetch each, filtered to the place,
    concatenated with a `source` column; Parquet by hyparquet-writer with `time` as an ISO date string; FGBNMS: 13,458 values
    from 80 files), then the boundary as before (the collection's GeoParquet, the place's GeoJSON, the DuckDB SQL).
+
+## The sanctuaries under two ids
+
+The 18 national marine sanctuaries are computed (statistics, indicators, prerendered pages) under `NMS:<CODE>` of the
+legacy collection `places`, and move to `ONMS:<CODE>` of `noaa_sanctuaries` (the same 18 codes) when that collection's
+2.0.0 is published beside `places`; later `places` leaves the catalog. The rules are written once and hold in all three
+states of the index (`src/lib/searchRank.ts`, one test per state in `searchRank.test.ts`):
+
+| index | search (`searchComputedFirst`) | the pages |
+|---|---|---|
+| today: `noaa_sanctuaries` 1.x (47 long ids, nothing computed) and `places` (18 `NMS:<CODE>`) | the NMS place leads; the long-id row is one of its copies | a long-id page names its NMS twin in Indicators |
+| stage 1: `noaa_sanctuaries` 2.0.0 (18 `ONMS:<CODE>`) beside `places` | the ONMS place leads, its NMS twin first among the copies | the NMS page says it has been replaced and links to the ONMS page; the ONMS page names the indicators still under its NMS twin |
+| the cut: `noaa_sanctuaries` alone | the ONMS place leads | no twin is left to say anything |
+
+- **Computed** (`isComputedPlace`): a place counts as computed when its collection is one of `COMPUTED_COLLECTIONS`
+  (`noaa_sanctuaries`, then `places`: the order of preference) and its id is a sanctuary's code id (`isSanctuaryId`,
+  `src/lib/sanctuaries.mjs`: `ONMS:<CODE>` or `NMS:<CODE>`, capitals only). The collection alone is not enough: the 47
+  long-id rows of `noaa_sanctuaries` 1.x (`ONMS:florida-keys-national-marine-sanctuary`) are in a listed collection and
+  have nothing computed. The index has no "computed" column and the indicators catalog is not read to rank a search, so
+  the id form is what the rule reads. The search prefers, when it groups the copies of one place, only the computed
+  collections the index holds a computed place of (`computedPrefer`).
+- **The twin notice** (`replacedBy`, drawn by `Place.svelte` under the title): of two places of one dedup group (the
+  index's `group_id`), the page of the one in the less preferred computed collection says "This place has been replaced by
+  ..." and links to the preferred one. A place that is not computed itself (a long-id row, a copy in the MPA Inventory) is
+  not replaced; its Indicators section names the twin that holds the indicators.
+- **Indicators of a twin** (`src/lib/indicators.ts` `twinWithMore`, drawn by `Indicators.svelte`): the first copy, the
+  preferred first, with a value for an indicator the place has none for: "Indicators for this place are computed for
+  ..." when the place has none of its own, "N more indicators of this place are computed for ..." when it has some
+  (stage 1: `ONMS:<CODE>` has its own values for some indicators and its `NMS:<CODE>` twin has the rest).
+- `src/lib/alias.mjs` is a **local stand-in** for `@oceanmetrics/places/alias` (0.6.0, not on npm yet): the two slugs, the
+  two prefixes, `canonicalPlaceId`, `canonicalColl`, `samePlaceId`, `sameColl`. It is replaced by the package when 0.6.0
+  is released; nothing else in the app spells the slugs or the prefixes out.
 
 ## Indicators on the place page
 
@@ -249,7 +285,7 @@ the script is the next step. The app sets the same title once it has mounted (`P
 
 | shell | pages | from |
 |---|---|---|
-| `/p/<id>/` | the 18 `NMS:*` sanctuaries (`NMSAS`, `HIHWNMS`, `FGBNMS`, `OCNMS`, `MBNMS`, `CBNMS`, `GFNMS`, `CHNMS`, `CINMS`, `MNMS`, `MBPR`, `SBNMS`, `LONMS`, `WSCNMS`, `TBNMS`, `PMNM`, `GRNMS`, `FKNMS`), plus any you add | the published index (`places_index.parquet`) read with the `@oceanmetrics/places` client |
+| `/p/<id>/` | the 18 sanctuaries (`NMSAS`, `HIHWNMS`, `FGBNMS`, `OCNMS`, `MBNMS`, `CBNMS`, `GFNMS`, `CHNMS`, `CINMS`, `MNMS`, `MBPR`, `SBNMS`, `LONMS`, `WSCNMS`, `TBNMS`, `PMNM`, `GRNMS`, `FKNMS`) under each id form the index holds: `ONMS:<CODE>` and `NMS:<CODE>` (18 pages today, 36 while both collections are published; the long ids of `noaa_sanctuaries` 1.x are never prerendered), plus any you add | the published index (`places_index.parquet`) read with the `@oceanmetrics/places` client |
 | `/l/<slug>/` | every public layer (52 on 2026-10-23); JSON-LD `Dataset` | `layers.json` |
 | `/credits/`, `/docs/` | the two static pages | the script |
 
@@ -259,7 +295,7 @@ The home page is `index.html` itself. The pure parts (titles, descriptions, esca
 To add places: `PRERENDER_IDS="MPAINV:NMS9 <more ids>" npm run build`, or `node scripts/prerender-shells.mjs --ids=MPAINV:NMS9,<more ids>`
 on a built `dist/`; for a standing addition put the id in the `pages.yml` build step's `env: PRERENDER_IDS`. An id that is not
 in the index is skipped with a warning; the build fails if the set is over `--limit` (default 100, raise it on purpose) or the
-index has no `NMS:` place. Other flags and env: `--data` / `PRERENDER_BASE` (the gazetteer url; default the storage host,
+index holds no sanctuary under either id form (`requireSanctuaries`: `ONMS:<CODE>` or `NMS:<CODE>`; either set is enough). Other flags and env: `--data` / `PRERENDER_BASE` (the gazetteer url; default the storage host,
 `https://storage.oceanmetrics.io/gazetteer/`, as the app reads it), `--origin` / `PRERENDER_ORIGIN` (default `https://oceanmetrics.io`), `--dist`, `PRERENDER_SKIP=1` to build
 offline with no shells. The shells are written at build time, so a renamed place shows its old name until the next deploy.
 
