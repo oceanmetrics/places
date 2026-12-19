@@ -435,18 +435,26 @@ type Geom = { type: string; coordinates: any }
 /**
  * the grid cells whose centre falls inside the place's polygon, each once, by cell id -> tile; longitudes past ±180 (an
  * unwrapped place) wrap onto the grid. a part too small to hold a cell centre (a bank of Flower Garden Banks) counts the
- * cell under its box's centre, so no part of the place is lost. at most `max` cells (a larger place is `null`: not listed)
+ * cell under its box's centre, so no part of the place is lost. at most `max` cells (a larger place is `null`: not listed).
+ *
+ * the outline is read once into plain numbers and each grid row is answered by one pass over its edges (the longitudes
+ * where the row's latitude crosses the outline, sorted): rows × vertices, never cells × vertices. cell by cell, the
+ * Florida Keys outline of 2025 (about 110,000 vertices, handed over as a reactive object) held the page for minutes.
+ * the answer is `inRings`' for every cell: the same crossings, counted to the east of the centre.
  */
 export function placeCells(geometry: Geom | null | undefined, grid: CellGrid, tileDeg: number, max = 200_000): Map<number, number> | null {
   const polys: number[][][][] = geometry?.type === 'Polygon' ? [geometry.coordinates] : geometry?.type === 'MultiPolygon' ? geometry.coordinates : []
   const out = new Map<number, number>()
   for (const rings of polys) {
+    const outer = ringEdges(rings[0] ?? [])
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-    for (const [x, y] of rings[0] ?? []) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) }
+    for (let k = 0; k < outer.length; k += 4) { const x = outer[k], y = outer[k + 1]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) }
     if (!Number.isFinite(x0)) continue
     const r0 = Math.max(0, Math.floor((grid.y0 - y1) / grid.res + EPS)), r1 = Math.min(grid.nrow - 1, Math.floor((grid.y0 - y0) / grid.res + EPS))
     const c0 = Math.floor((x0 - grid.x0) / grid.res + EPS), c1 = Math.floor((x1 - grid.x0) / grid.res + EPS)
     if ((r1 - r0 + 1) * (c1 - c0 + 1) > max * 4) return null
+    const edges = [outer, ...rings.slice(1).map(ringEdges)]
+    const xs = new Float64Array(edges.reduce((n, e) => n + e.length / 4, 0))
     let found = false
     const add = (r: number, c: number) => {
       const { cellId, tile } = cellAt(r, ((c % grid.ncol) + grid.ncol) % grid.ncol, grid, tileDeg)
@@ -455,9 +463,24 @@ export function placeCells(geometry: Geom | null | undefined, grid: CellGrid, ti
     }
     for (let r = r0; r <= r1; r++) {
       const lat = grid.y0 - (r + 0.5) * grid.res
+      // where this latitude crosses the outline, west to east (inRings' own test and crossing, edge by edge)
+      let n = 0
+      for (const e of edges) {
+        for (let k = 0; k < e.length; k += 4) {
+          const xi = e[k], yi = e[k + 1], xj = e[k + 2], yj = e[k + 3]
+          if ((yi > lat) === (yj > lat)) continue
+          const x = ((xj - xi) * (lat - yi)) / (yj - yi) + xi
+          if (x === x) xs[n++] = x
+        }
+      }
+      if (!n) continue
+      const row = xs.subarray(0, n).sort()
+      // a centre is inside when an odd number of crossings lie to its east; `p` counts those at or west of it
+      let p = 0
       for (let c = c0; c <= c1; c++) {
         const lon = grid.x0 + (c + 0.5) * grid.res
-        if (!inRings(lon, lat, rings)) continue
+        while (p < n && row[p] <= lon) p++
+        if ((n - p) % 2 === 0) continue
         add(r, c)
         if (out.size > max) return null
       }
@@ -465,6 +488,14 @@ export function placeCells(geometry: Geom | null | undefined, grid: CellGrid, ti
     if (!found) add(Math.floor((grid.y0 - (y0 + y1) / 2) / grid.res + EPS), Math.floor(((x0 + x1) / 2 - grid.x0) / grid.res + EPS))
   }
   return out
+}
+
+/** a ring's edges as plain numbers, `xi, yi, xj, yj` each (a vertex and the one before it, as `inRings` pairs them); every vertex is read once */
+function ringEdges(ring: readonly (readonly number[])[]): Float64Array {
+  const m = ring.length, xy = new Float64Array(m * 2), e = new Float64Array(m * 4)
+  for (let i = 0; i < m; i++) { const [x, y] = ring[i]; xy[2 * i] = x; xy[2 * i + 1] = y }
+  for (let i = 0, j = m - 1; i < m; j = i++) { e[4 * i] = xy[2 * i]; e[4 * i + 1] = xy[2 * i + 1]; e[4 * i + 2] = xy[2 * j]; e[4 * i + 3] = xy[2 * j + 1] }
+  return e
 }
 
 /** the tiles that hold the cells, ascending, each with its cell ids ascending */

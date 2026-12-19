@@ -4,14 +4,14 @@
 // place's indicators, and the summary line of the Indicators section from `rollups`.
 import { INDICATORS_APP, rollups, valuesUrl } from '@oceanmetrics/catalog/indicators'
 import type { CoverageRow, IndicatorsManifest, Rollup } from '@oceanmetrics/catalog/indicators'
-import { LEGACY_SANCTUARIES_COLL, sameColl } from './alias.mjs'
+import { SANCTUARIES_COLL, sameColl } from '@oceanmetrics/places/alias'
 import { isSanctuaryId } from './sanctuaries.mjs'
 
 /**
- * the values collection of the indicators app's default selection, the sanctuaries: `coll:places` today. the sanctuaries'
- * values under `noaa_sanctuaries` are the same selection (one collection under two slugs: `sameColl`)
+ * the values collection of the indicators app's default selection, the sanctuaries (`coll:noaa_sanctuaries`). values
+ * still written under the legacy slug are the same selection (one collection under two slugs: `sameColl`)
  */
-export const DEFAULT_SELECTION_COLL = LEGACY_SANCTUARIES_COLL
+export const DEFAULT_SELECTION_COLL = SANCTUARIES_COLL
 
 const enc = (s: string) => encodeURIComponent(s).replace(/%3A/gi, ':')
 
@@ -22,7 +22,7 @@ export interface ReportPreset { title: string; note: string; href: string }
 
 /**
  * the report presets that include the place: the place alone (whenever the catalog computed it), the default selection when
- * its values are in the sanctuaries' collection (`places`, or `noaa_sanctuaries`), and each manifest place set whose groups
+ * its values are in the sanctuaries' collection (`noaa_sanctuaries`, or its legacy slug), and each manifest place set whose groups
  * hold one of the place's gazetteer collections (`political`: mr_eez and fao_high_seas)
  */
 export function reportPresets(placeId: string, name: string, rows: readonly Pick<CoverageRow, 'place_id' | 'coll'>[],

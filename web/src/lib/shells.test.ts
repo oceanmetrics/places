@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   authorityName, baseOfIndex, chooseIds, creditOf, esc, geoBox, jsonScript, layerDescription, layerJsonLd, pageUrl, placeDescription,
-  placeJsonLd, placeTitle, renderShell, requireSanctuaries, shellFolder, splitIds,
+  layerShells, legacyIdOf, placeJsonLd, placeTitle, renderShell, requireSanctuaries, shellFolder, shellPages, splitIds,
 } from '../../scripts/shell-lib.mjs'
 import { matchRoute } from './helpers'
 
@@ -141,6 +141,49 @@ describe('which places', () => {
     for (const ok of [TODAY, STAGE1, CUT]) expect(() => requireSanctuaries(ok, 'https://g/')).not.toThrow()
     expect(() => requireSanctuaries([...LONG, 'MPAINV:1'], 'https://g/')).toThrow('no sanctuary (ONMS:<CODE> or NMS:<CODE>) in the index at https://g/: refusing to publish without the sanctuaries')
     expect(() => requireSanctuaries([], 'https://g/')).toThrow(/refusing to publish/)
+  })
+  it('the old id of a sanctuary is its code under the old prefix; no other id has one', () => {
+    expect(legacyIdOf('ONMS:FKNMS')).toBe('NMS:FKNMS')
+    for (const id of ['NMS:FKNMS', 'ONMS:florida-keys-national-marine-sanctuary', 'MPAINV:1', '']) expect(legacyIdOf(id), id).toBeNull()
+  })
+  it('today: each NMS:<CODE> folder is its own page', () => {
+    expect(shellPages(chooseIds(TODAY, []), TODAY)).toEqual([{ folder: 'NMS:A', id: 'NMS:A' }, { folder: 'NMS:B', id: 'NMS:B' }])
+  })
+  it('stage 1: the old path of a sanctuary is the shell of its new page, the canonical of both', () => {
+    expect(shellPages(chooseIds(STAGE1, []), STAGE1)).toEqual([
+      { folder: 'ONMS:A', id: 'ONMS:A' }, { folder: 'NMS:A', id: 'ONMS:A' }, { folder: 'ONMS:B', id: 'ONMS:B' }, { folder: 'NMS:B', id: 'ONMS:B' },
+    ])
+  })
+  it('after the cut: the 18 old paths are still written, from the new places alone', () => {
+    expect(shellPages(chooseIds(CUT, ['MPAINV:1']), CUT)).toEqual([
+      { folder: 'ONMS:A', id: 'ONMS:A' }, { folder: 'NMS:A', id: 'ONMS:A' }, { folder: 'ONMS:B', id: 'ONMS:B' }, { folder: 'NMS:B', id: 'ONMS:B' },
+      { folder: 'MPAINV:1', id: 'MPAINV:1' },
+    ])
+  })
+  it('an old id asked for with --ids is the shell of its new page; an id the index does not hold stays itself, to be skipped with a warning', () => {
+    expect(shellPages(['NMS:A', 'X:9'], CUT)).toEqual([{ folder: 'NMS:A', id: 'ONMS:A' }, { folder: 'X:9', id: 'X:9' }])
+  })
+  it('regression: a long id of noaa_sanctuaries 1.x gets no old path and no page of its own', () => {
+    expect(shellPages(chooseIds(TODAY, []), TODAY).some((p) => /national-marine-sanctuary/.test(p.folder + p.id))).toBe(false)
+    expect(shellPages([LONG[0]], TODAY)).toEqual([{ folder: LONG[0], id: LONG[0] }])   // only when asked for by --ids
+  })
+  it('the old path of a shell carries the canonical, og:url and JSON-LD url of the new page', () => {
+    const [, old] = shellPages(['ONMS:A'], CUT)
+    const url = pageUrl('https://oceanmetrics.io', '/places/', `p/${old.id}/`)
+    const out = renderShell(INDEX, { title: placeTitle('A'), description: 'd', url, image: 'i', jsonld: placeJsonLd({ place_id: old.id, name: 'A', bbox: null }, url) })
+    expect(old.folder).toBe('NMS:A')
+    expect(out).toContain('<link rel="canonical" href="https://oceanmetrics.io/places/p/ONMS:A/" />')
+    expect(out).toContain('<meta property="og:url" content="https://oceanmetrics.io/places/p/ONMS:A/" />')
+    expect(out).not.toContain('p/NMS:A')
+    expect(out).toContain('<script type="module"')   // it loads the app, which opens the canonical place
+  })
+  it('the layer shells: one per layer, and the old slug of the sanctuaries once the manifest lists the new one alone', () => {
+    expect(layerShells(['places', 'mr_eez'])).toEqual([{ folder: 'places', slug: 'places' }, { folder: 'mr_eez', slug: 'mr_eez' }])
+    expect(layerShells(['noaa_sanctuaries', 'places']).map((s) => s.folder)).toEqual(['noaa_sanctuaries', 'places'])
+    expect(layerShells(['noaa_sanctuaries', 'places']).every((s) => s.folder === s.slug)).toBe(true)
+    expect(layerShells(['noaa_sanctuaries', 'mr_eez'])).toEqual([
+      { folder: 'noaa_sanctuaries', slug: 'noaa_sanctuaries' }, { folder: 'mr_eez', slug: 'mr_eez' }, { folder: 'places', slug: 'noaa_sanctuaries' },
+    ])
   })
   it('refuses a list over the limit rather than cutting it', () => {
     expect(() => chooseIds(ix, ['X:1'], { limit: 2 })).toThrow(/--limit 2/)

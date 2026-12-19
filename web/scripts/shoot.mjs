@@ -4,7 +4,7 @@
 // and the sections after Indicators (Species, Layers, Reports) -> place_<id>_<width>_<theme>_sections.png. look at them.
 // the Species section alone is shot too (`_species.png`), and for CINMS again with the marine mammals chip and the taxon
 // Cetacea applied through the page's own controls (`_species_filtered.png`).
-//   node scripts/shoot.mjs [--url http://localhost:5180/] [--only NMS:CINMS | --only ONMS:CINMS | --only home] [--out docs/shots] [--resolve storage.oceanmetrics.io=188.114.96.7]
+//   node scripts/shoot.mjs [--url http://localhost:5180/] [--only ONMS:CINMS | --only NMS:CINMS | --only home] [--out docs/shots] [--resolve storage.oceanmetrics.io=188.114.96.7]
 // --only takes either id form of a sanctuary and shoots the page of the id as given (scripts/shoot-lib.mjs).
 // --resolve (or SHOOT_RESOLVE) pins a host to an address in the browser, for a machine whose resolver still returns an old record.
 // without --url it serves dist/ with `vite preview` (run `npm run build` first). headless Chrome through Playwright: the

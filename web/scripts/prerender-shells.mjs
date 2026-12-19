@@ -1,6 +1,8 @@
 // writes a shell per deep link into dist/ after `vite build`: the built index.html with the page's own <title>, description,
 // Open Graph / Twitter tags, canonical and JSON-LD, so GitHub Pages answers 200 (not the 404.html fallback) and crawlers and chat
 // link previews read something. The app mounts as usual over the shell. README "Deep links and link previews".
+// the old path of a sanctuary (p/NMS:<CODE>/) and of its layer (l/places/) get the shell of the new page: an old link
+// answers 200, the app opens the canonical place, and the shell's canonical is the new url (shell-lib.mjs `shellPages`).
 //   node scripts/prerender-shells.mjs [--ids=MPAINV:X,MRGID:Y] [--limit=100] [--data=<gazetteer url>] [--origin=https://oceanmetrics.io] [--dist=dist]
 //   env: PRERENDER_IDS (more ids, comma or space separated), PRERENDER_BASE, PRERENDER_ORIGIN, PRERENDER_SKIP=1 (build offline, no shells)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -8,8 +10,8 @@ import { join, resolve } from 'node:path'
 import { createClient } from '@oceanmetrics/places'
 import { resolveStorageHost, storageUrl } from '@oceanmetrics/catalog/storage'
 import {
-  baseOfIndex, chooseIds, layerDescription, layerJsonLd, layerPageTitle, pageUrl, placeDescription, placeJsonLd, placeTitle,
-  renderShell, requireSanctuaries, shellFolder, splitIds, SITE_NAME, SITE_ORIGIN,
+  baseOfIndex, chooseIds, layerDescription, layerJsonLd, layerPageTitle, layerShells, pageUrl, placeDescription, placeJsonLd, placeTitle,
+  renderShell, requireSanctuaries, shellFolder, shellPages, splitIds, SITE_NAME, SITE_ORIGIN,
 } from './shell-lib.mjs'
 
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3)
@@ -44,24 +46,26 @@ for (const p of index) if (!byId.has(p.place_id)) byId.set(p.place_id, p)   // t
 requireSanctuaries([...byId.keys()], BASE)
 const ids = chooseIds([...byId.keys()], EXTRA, { limit: LIMIT })
 
-let nPlaces = 0
-for (const id of ids) {
-  const place = byId.get(id), folder = shellFolder(id)
-  if (!place || !folder) { console.warn(`prerender-shells: skipped ${id} (${place ? 'not a usable folder name' : 'not in the index'})`); continue }
-  const url = pageUrl(ORIGIN, appBase, `p/${folder}/`)
+// each shell is the head of the page of `id`, written at p/<at>/: a place's own folder, or the old path of its page
+let nPlaces = 0, nOld = 0
+for (const { folder: at, id } of shellPages(ids, [...byId.keys()])) {
+  const place = byId.get(id), folder = shellFolder(at), page = shellFolder(id)
+  if (!place || !folder || !page) { console.warn(`prerender-shells: skipped ${at} (${place ? 'not a usable folder name' : 'not in the index'})`); continue }
+  const url = pageUrl(ORIGIN, appBase, `p/${page}/`)
   write(`p/${folder}`, renderShell(html, {
     title: placeTitle(place.name), description: placeDescription(place, byCollection.get(place.collection)), url, image, jsonld: placeJsonLd(place, url),
   }))
-  nPlaces++
+  if (at === id) nPlaces++; else nOld++
 }
 
 let nLayers = 0
-for (const l of layers) {
-  const folder = shellFolder(l.slug)
-  if (!folder) continue
-  const url = pageUrl(ORIGIN, appBase, `l/${folder}/`)
+const bySlug = new Map(layers.map((l) => [l.slug, l]))
+for (const { folder: at, slug } of layerShells(layers.map((l) => l.slug))) {
+  const l = bySlug.get(slug), folder = shellFolder(at), page = shellFolder(slug)
+  if (!l || !folder || !page) continue
+  const url = pageUrl(ORIGIN, appBase, `l/${page}/`)
   write(`l/${folder}`, renderShell(html, { title: layerPageTitle(l.title), description: layerDescription(l), url, image, jsonld: layerJsonLd(l, url) }))
-  nLayers++
+  if (at === slug) nLayers++; else nOld++
 }
 
 for (const [path, name, text] of [
@@ -71,4 +75,4 @@ for (const [path, name, text] of [
   write(path, renderShell(html, { title: `${name} · ${SITE_NAME} marine gazetteer`, description: `${text}`, url: pageUrl(ORIGIN, appBase, `${path}/`), image }))
 }
 
-console.log(`prerender-shells: ${nPlaces} places, ${nLayers} layers, credits and docs under ${DIST} (app base ${appBase}, data ${BASE})`)
+console.log(`prerender-shells: ${nPlaces} places, ${nLayers} layers, ${nOld} old paths, credits and docs under ${DIST} (app base ${appBase}, data ${BASE})`)

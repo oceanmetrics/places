@@ -16,6 +16,7 @@
   import type { ErddapLayer } from '../lib/map/gridLayer'
   import { buildSearch, parseView } from '../lib/grammar'
   import { compareHref, DEFAULT_LAYER, EMPTY_LAYER_LINE, nowMonth, PAGE_ANCHORS } from '../lib/thenNow'
+  import { handOver, movedPlace, movedUrl, readAliased, takeOver } from '../lib/oldLinks'
   import { loc, navigate } from '../lib/router.svelte'
   import { replacedBy } from '../lib/searchRank'
   import { placeTitle } from '../../scripts/shell-lib.mjs'
@@ -42,7 +43,13 @@
     loadErddapLayers().then((ls) => { erddap = ls }).catch(() => { erddap = [] })
     await loadManifest()
     try {
-      const [f, hits] = await Promise.all([getPlace(id, { unwrap: true }), search(id, { limit: 20 }).catch(() => [])])
+      type Read = [PlaceFeature | null, IndexPlace[]]
+      const read = (i: string): Promise<Read> => Promise.all([getPlace(i, { unwrap: true }), search(i, { limit: 20 }).catch(() => [] as IndexPlace[])])
+      const [f, hits] = takeOver<Read>(`p/${id}`) ?? await readAliased(id, read, (r) => r[0]?.id)
+      // an old link (/p/NMS:<CODE> once the gazetteer holds ONMS:<CODE>): the canonical place was read, so the
+      // address takes its id without a history entry and what was read goes with it (oldLinks.ts)
+      const to = movedPlace(id, f?.id)
+      if (to) { handOver(`p/${to}`, [f, hits] satisfies Read); navigate(movedUrl(placePath(to), location), { replace: true }); return }
       row = (f ? hits.find((h) => h.place_id === id && h.collection === f.collection) : hits.find((h) => h.place_id === id)) ?? null
       const refOnly = !f && row && manifest.layers.some((l) => l.slug === row!.collection && keepsGeometry(l))
       if (f || refOnly) {
