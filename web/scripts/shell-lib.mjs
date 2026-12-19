@@ -1,5 +1,6 @@
 // the pure parts of the link-preview shells (scripts/prerender-shells.mjs): titles, descriptions, JSON-LD, the head rewrite.
 // no I/O here, so src/lib/shells.test.ts can assert them on synthetic rows. README "Deep links and link previews".
+import { canonicalColl, canonicalPlaceId, LEGACY_SANCTUARIES_COLL, LEGACY_SANCTUARIES_PREFIX, SANCTUARIES_COLL, SANCTUARIES_PREFIX } from '@oceanmetrics/places/alias'
 import { isSanctuaryId } from '../src/lib/sanctuaries.mjs'
 
 export const SITE_NAME = 'Ocean Metrics'
@@ -148,6 +149,53 @@ export function requireSanctuaries(indexIds, base) {
   if (!indexIds.some((i) => isSanctuaryId(i))) {
     throw new Error(`no sanctuary (ONMS:<CODE> or NMS:<CODE>) in the index at ${base}: refusing to publish without the sanctuaries`)
   }
+}
+
+/**
+ * the old id of a sanctuary's page, `NMS:<CODE>` for `ONMS:<CODE>`: the id links written before the one sanctuary
+ * collection carry (@oceanmetrics/places' alias reads it as the new one). null for every other id, the old one included.
+ * @param {string} id
+ * @returns {string | null}
+ */
+export function legacyIdOf(id) {
+  if (!isSanctuaryId(id) || !String(id).startsWith(SANCTUARIES_PREFIX)) return null
+  const old = LEGACY_SANCTUARIES_PREFIX + String(id).slice(SANCTUARIES_PREFIX.length)
+  return canonicalPlaceId(old) === id ? old : null
+}
+
+/**
+ * the place shells to write, as { folder, id }: the shell at p/<folder>/ carries the head of the page of `id` (title,
+ * description, canonical, JSON-LD). a place's own folder is its own page. the old path of a sanctuary (p/NMS:<CODE>/)
+ * is a shell of its new page (ONMS:<CODE>) as soon as the index holds the new id, whether or not it still holds the
+ * old one: an old link is answered 200, loads the app, and its canonical is the new page. before that the old id is
+ * its own page.
+ * @param {string[]} ids
+ * @param {string[]} indexIds
+ * @returns {{ folder: string, id: string }[]}
+ */
+export function shellPages(ids, indexIds) {
+  const have = new Set(indexIds), /** @type {Map<string, string>} */ pages = new Map()
+  for (const id of ids) {
+    const now = canonicalPlaceId(id)
+    pages.set(id, have.has(now) ? now : id)
+    const old = legacyIdOf(id)
+    if (old && have.has(id)) pages.set(old, id)
+  }
+  return [...pages].map(([folder, id]) => ({ folder, id }))
+}
+
+/**
+ * the layer shells to write, as { folder, slug }: one per layer of the manifest, and the old slug of the sanctuaries'
+ * layer (l/places/) as a shell of the new layer's page once the manifest lists the new one alone.
+ * @param {string[]} slugs
+ * @returns {{ folder: string, slug: string }[]}
+ */
+export function layerShells(slugs) {
+  const out = slugs.map((slug) => ({ folder: slug, slug }))
+  if (slugs.includes(SANCTUARIES_COLL) && !slugs.includes(LEGACY_SANCTUARIES_COLL) && canonicalColl(LEGACY_SANCTUARIES_COLL) === SANCTUARIES_COLL) {
+    out.push({ folder: LEGACY_SANCTUARIES_COLL, slug: SANCTUARIES_COLL })
+  }
+  return out
 }
 
 /** "a,b c" -> ['a', 'b', 'c'] */

@@ -1,7 +1,8 @@
 // which ids are a sanctuary's, for every rule that needs to know without reading a catalog: the search rank and the
 // twin notice (searchRank.ts), the prerendered pages (scripts/shell-lib.mjs), the SanctuaryWatch bundle (reports.ts) and
-// Then vs Now (thenNow.ts). plain .mjs: the prerender script reads it in Node.
-import { canonicalPlaceId, SANCTUARIES_PREFIX } from './alias.mjs'
+// Then vs Now (thenNow.ts). plain .mjs: the prerender script reads it in Node. the two prefixes and their alias are
+// @oceanmetrics/places' (its `alias` module has no imports, so no parquet client comes with it)
+import { canonicalPlaceId, SANCTUARIES_PREFIX } from '@oceanmetrics/places/alias'
 
 // `ONMS:<CODE>`: NOAA's site code, capitals only (ONMS:FKNMS). the 47 rows of `noaa_sanctuaries` before its 2.0.0 have
 // long lower-case ids (ONMS:florida-keys-national-marine-sanctuary[:<unit>]) that this never matches: nothing was computed

@@ -3,16 +3,19 @@
   import { BASE, index, manifest, searchPlaces } from '../lib/data.svelte'
   import { buildSearch, parseView, type LayerSel } from '../lib/grammar'
   import { collectionDir, defaultColour, derivedLine, drawable, fmtDate, fmtLonLat, fmtN, groupByAuthority, layerPath, placePath, queryOf, sanitizeHtml, withBase } from '../lib/helpers'
+  import { currentLayers, handOver, movedPlace, takeOver } from '../lib/oldLinks'
   import { loc, navigate } from '../lib/router.svelte'
   import TryThese from '../lib/TryThese.svelte'
 
   // the URL is the state: layers=… and place=… are read here and written back with replaceState ----
   const view = $derived(parseView(loc.search))
-  const selected = $derived<LayerSel[]>(view.layers ?? [])
   const known = $derived(new Set(manifest.layers.map((l) => l.slug)))
+  // a slug of an old link (?layers=places) is read as the manifest lists it now, and the address follows (oldLinks.ts)
+  const selected = $derived<LayerSel[]>(currentLayers(view.layers ?? [], manifest.status === 'ok' ? known : null))
   const unknown = $derived(selected.filter((s) => manifest.status === 'ok' && !known.has(s.slug)).map((s) => s.slug))
 
   const write = (v: Parameters<typeof buildSearch>[0]) => navigate(loc.path + buildSearch(v, loc.search), { replace: true })
+  $effect(() => { if (view.layers && selected !== view.layers) write({ layers: selected }) })
   const setLayers = (ls: LayerSel[]) => write({ layers: ls.length ? ls : null })
   const isOn = (slug: string) => selected.some((s) => s.slug === slug)
   const toggle = (slug: string) =>
@@ -83,9 +86,14 @@
     placeNote = ''
     placeLabel = ''
     if (!id) return
+    const given = takeOver<PlaceFeature>(`place=${id}`)
+    if (given) { place = given; return }
     getPlace(id, { unwrap: true })
       .then(async (f) => {
         if (my !== pt) return
+        // an old link (?place=NMS:<CODE> once the index holds only ONMS:<CODE>): the address takes the id that was read
+        const to = movedPlace(id, f?.id)
+        if (to) { handOver(`place=${to}`, f); write({ place: to }); return }
         if (f) { place = f; return }
         // a place of a derived layer has no geometry of ours to draw: say what draws it and go to it
         const row = (await searchPlaces(id, 20)).find((h) => h.place_id === id)

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { loadCoverage, type CoverageRow, type IndicatorsManifest } from './indicators'
-import { placeRollup, reportHref, reportPresets, summaryLine, swBundleHref, valuesFiles } from './reports'
+import { DEFAULT_SELECTION_COLL, placeRollup, reportHref, reportPresets, summaryLine, swBundleHref, valuesFiles } from './reports'
 
 const fx = (name: string) => new URL(`./fixtures/${name}`, import.meta.url)
 const MANIFEST = JSON.parse(readFileSync(fx('indicators.json'), 'utf8')) as IndicatorsManifest
@@ -45,6 +45,10 @@ describe('the report presets that include the place', () => {
 
   it('regression: a long id of noaa_sanctuaries 1.x is no sanctuary with a bundle (nothing was computed for it)', () => {
     expect(swBundleHref('ONMS:channel-islands-national-marine-sanctuary:santa-barbara-section')).toBeNull()
+  })
+
+  it('the default selection is the one sanctuary collection', () => {
+    expect(DEFAULT_SELECTION_COLL).toBe('noaa_sanctuaries')
   })
 
   it('the default selection holds a sanctuary whose values are written under noaa_sanctuaries, as under places', () => {

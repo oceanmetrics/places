@@ -5,9 +5,16 @@
   import { layerLabel } from '@oceanmetrics/places'
   import { layerPageTitle } from '../../scripts/shell-lib.mjs'
   import { calcofiLink, collectionDir, collectionUrl, derivedLine, drawable, fmtDate, fmtN, layerPath, parquetUrl, viaTitle, withBase } from '../lib/helpers'
+  import { currentSlug, movedUrl } from '../lib/oldLinks'
+  import { navigate } from '../lib/router.svelte'
 
-  let { slug }: { slug: string } = $props()
+  let { slug: asked }: { slug: string } = $props()
   onMount(() => { loadManifest() })
+
+  // an old link (/l/places once the manifest lists noaa_sanctuaries alone) is the layer under its canonical slug, and the
+  // address takes it without a history entry (oldLinks.ts)
+  const slug = $derived(currentSlug(asked, manifest.status === 'ok' ? new Set(manifest.layers.map((l) => l.slug)) : null))
+  $effect(() => { if (slug !== asked) navigate(movedUrl(layerPath(slug), location), { replace: true }) })
 
   const layer = $derived(manifest.layers.find((l) => l.slug === slug))
   $effect(() => { document.title = layerPageTitle(layer ? layer.title : slug) })

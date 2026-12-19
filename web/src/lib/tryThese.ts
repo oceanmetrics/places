@@ -3,7 +3,7 @@
 // vs Now at the Channel Islands, the atlas's OBIS species richness on the globe); the same affordance is the indicators
 // viewer's Help -> Try these, the atlas's Help -> Try these and oceanmetrics.io /docs/ "Maps". a plain list: the components
 // (TryThese.svelte) only draw it, and tryThese.test.ts asserts every link against the grammar that reads it.
-import { LEGACY_SANCTUARIES_COLL, LEGACY_SANCTUARIES_PREFIX } from './alias.mjs'
+import { SANCTUARIES_COLL, SANCTUARIES_PREFIX } from '@oceanmetrics/places/alias'
 import { buildSearch } from './grammar'
 import { placePath } from './helpers'
 import { ATLAS_APP } from './layers'
@@ -26,11 +26,10 @@ export const ATLAS_OBIS_GLOBE = `${ATLAS_APP}?c=obis_h3&i=all&dim.indicator=sp&d
 
 /**
  * the sanctuaries of the examples, by NOAA's site code, in the one id form and collection the examples are written in:
- * NMS:<CODE> of `places` until the cut (ONMS:<CODE> answers "no published collection" before `noaa_sanctuaries` 2.0.0
- * is published; the next commit moves the two constants to the new form). the id and its collection change together.
+ * ONMS:<CODE> of `noaa_sanctuaries` (@oceanmetrics/places' alias names both). the id and its collection go together.
  */
-export const EXAMPLE_COLL = LEGACY_SANCTUARIES_COLL
-const sanctuary = (code: string) => LEGACY_SANCTUARIES_PREFIX + code
+export const EXAMPLE_COLL = SANCTUARIES_COLL
+const sanctuary = (code: string) => SANCTUARIES_PREFIX + code
 
 export const TRY_THESE: readonly TryThis[] = [
   {

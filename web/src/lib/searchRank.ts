@@ -1,15 +1,16 @@
 // which copy of a place leads: in search, and on the pages of its twins. the same sanctuary can be in the gazetteer in
 // two computed collections (`noaa_sanctuaries`, ids ONMS:<CODE>, and the legacy `places`, ids NMS:<CODE>) and in layers
 // that re-use its lines (the MPA Inventory ...), and the index orders hits by name match then area. plain rules: no
-// client is imported (the home page's entry chunk), the search takes the client it runs on.
+// client is imported (the home page's entry chunk), the search takes the client it runs on. the two slugs are
+// @oceanmetrics/places' alias (0.6.0), never spelled here.
 //
 // three states of the index, one rule:
-//   today      noaa_sanctuaries 1.x holds 47 long ids (ONMS:florida-keys-national-marine-sanctuary) with nothing computed,
+//   before     noaa_sanctuaries 1.x holds 47 long ids (ONMS:florida-keys-national-marine-sanctuary) with nothing computed,
 //              places holds the 18 NMS:<CODE>: the NMS place leads, its page says nothing
 //   stage 1    noaa_sanctuaries 2.0.0 (18 ONMS:<CODE>) beside places: the ONMS place leads, the NMS page says it is replaced
 //   the cut    noaa_sanctuaries alone: the ONMS place leads, no twin is left to say anything
 import type { IndexPlace, SearchOptions } from '@oceanmetrics/places'
-import { LEGACY_SANCTUARIES_COLL, SANCTUARIES_COLL } from './alias.mjs'
+import { LEGACY_SANCTUARIES_COLL, SANCTUARIES_COLL } from '@oceanmetrics/places/alias'
 import { isSanctuaryId } from './sanctuaries.mjs'
 
 /** the gazetteer collections whose places have computed statistics and indicators, the preferred first */
@@ -33,7 +34,7 @@ export const computedRank = (p: Row, computed: readonly string[] = COMPUTED_COLL
 
 /**
  * the collections to prefer when copies of one place are grouped (the client's `search({ group, prefer })`): the computed
- * collections the index holds a computed place of, the preferred first. today that is `places` alone, so no long-id row
+ * collections the index holds a computed place of, the preferred first. before 2.0.0 that is `places` alone, so no long-id row
  * of `noaa_sanctuaries` is shown ahead of its NMS twin.
  */
 export function computedPrefer(rows: readonly Row[], computed: readonly string[] = COMPUTED_COLLECTIONS): string[] {
