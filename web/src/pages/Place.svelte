@@ -17,6 +17,7 @@
   import { buildSearch, parseView } from '../lib/grammar'
   import { compareHref, DEFAULT_LAYER, EMPTY_LAYER_LINE, nowMonth, PAGE_ANCHORS } from '../lib/thenNow'
   import { loc, navigate } from '../lib/router.svelte'
+  import { replacedBy } from '../lib/searchRank'
   import { placeTitle } from '../../scripts/shell-lib.mjs'
   import { BASE, manifest, loadManifest } from '../lib/data.svelte'
   import {
@@ -69,6 +70,9 @@
   const geojsonHref = $derived(feature && !isRef ? URL.createObjectURL(new Blob([JSON.stringify(feature)], { type: 'application/geo+json' })) : '')
   const fileName = $derived(id.replace(/[^\w.-]+/g, '_') + '.geojson')
   const ownColl = $derived(feature?.collection ?? row?.collection ?? layer?.collection ?? null)
+  // the twin notice (searchRank.ts): a computed place whose copy in a preferred computed collection has replaced it says so
+  const replaced = $derived(ownColl ? replacedBy({ collection: ownColl, place_id: id }, copies) : null)
+  const replacedLayer = $derived(replaced ? manifest.layers.find((l) => l.collection === replaced.collection) : undefined)
   // the gazetteer collections that hold the place (its own, then its copies'): the OBIS files and the report sets are by collection
   const placeColls = $derived(obisColls(ownColl, copies))
   // the layer slot is offered on a polygon place; with none chosen the map says what can go under it, with one click to MUR SST
@@ -85,6 +89,9 @@
   <p class="muted"><a href={withBase('/', BASE)}>Map</a> / place</p>
   <h1>{status === 'ok' ? name : id}</h1>
   <p class="muted">{id}{#if layer}{' '}· layer <a href={withBase(layerPath(layer.slug), BASE)}>{layerLabel(layer)}</a>{/if}</p>
+  {#if status === 'ok' && replaced}
+    <p class="notice replaced">This place has been replaced by <a href={withBase(placePath(replaced.place_id), BASE)}>{replaced.name} ({replaced.place_id})</a>, the same place in the layer {replacedLayer ? layerLabel(replacedLayer) : replaced.collection}.</p>
+  {/if}
   {#if status === 'ok'}
     <nav class="jump" aria-label="On this page">
       {#each PAGE_ANCHORS as a, i (a.id)}{#if i}<span aria-hidden="true">{' · '}</span>{/if}<a href={`#${a.id}`}>{a.label}</a>{/each}
@@ -132,7 +139,7 @@
       <LayerUnder layers={erddap} layerKey={view.layer} t={view.t} {legend} placeId={id} coll={ownColl} />
     {/if}
 
-    <Indicators placeId={id} {layer} />
+    <Indicators placeId={id} {layer} {copies} />
 
     {#if copiesRead}
       <Species placeId={id} {name} eov={view.eov} taxon={view.taxon} onfilter={setSpeciesFilter} geometry={feature && /Polygon$/.test(feature.geometry?.type ?? '') ? feature.geometry as never : null} {bbox} colls={placeColls} />

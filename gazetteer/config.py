@@ -23,6 +23,7 @@ KINDS |= {"navigator_export"}                # ProtectedSeas Navigator Direct Da
 PLACE_TYPES |= {"disposal_site", "military_area"}   # MarineCadastre scan 2026-10-20: EPA ocean disposal sites; Navy OPAREAs, SUA
 PLACE_TYPES |= {"statistical_area", "high_seas_area"}   # fao_major_areas; fao_high_seas (the high seas cut by FAO area), 2026-10-20
 KINDS |= {"derive"}                          # computed from other collections' built parquet (gazetteer/derive.py)
+KINDS |= {"onms_gis_page"}                   # NOAA ONMS GIS data page: one zipped shapefile per sanctuary (gazetteer/onms.py)
 FILTER_KINDS = {"arcgis", "navigator_export"}   # source kinds that take `exclude` / `include` ({native field: [values]})
 ACCESS = ("public", "unlisted")             # config `access`: public (default) is listed and searched; unlisted is reachable by link only
 STYLE_KEYS = {"fill_color", "fill_opacity", "line_color", "line_width"}   # config `style:` (polygon layers)
@@ -82,6 +83,10 @@ def validate_config(cfg: dict, label: str = "config") -> None:
   errs += reference_problems(cfg)
   if cfg.get("access", "public") not in ACCESS:
     errs.append(f"access must be one of {list(ACCESS)} (default public), got {cfg['access']!r}")
+  ch = cfg.get("changes")
+  if ch is not None and not (isinstance(ch, dict) and ch and all(
+      isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v) and isinstance(n, str) and n.strip() for v, n in ch.items())):
+    errs.append("changes must map a version ('2.0.0', quoted) to its note for the README")
   if cfg.get("spatial_sort") and cfg.get("id_sort"):
     errs.append("spatial_sort and id_sort are exclusive (one row order)")
   sf = cfg.get("search_fields")
@@ -100,6 +105,8 @@ def validate_config(cfg: dict, label: str = "config") -> None:
       errs.append(f"sources[{i}].url missing")
     if src.get("kind") == "derive":
       errs += [f"sources[{i}]: {p}" for p in derive_problems(src)]
+    if src.get("kind") == "onms_gis_page":
+      errs += [f"sources[{i}]: {p}" for p in onms_problems(src)]
     for key in ("exclude", "include"):
       rule = src.get(key)
       if rule is None:
@@ -143,6 +150,42 @@ def derive_problems(src: dict) -> list[str]:
   for key in ("min_area_km2", "min_part_km2"):
     if key in src and not (isinstance(src[key], (int, float)) and not isinstance(src[key], bool) and src[key] >= 0):
       errs.append(f"{key} must be a number >= 0")
+  return errs
+
+
+def onms_problems(src: dict) -> list[str]:
+  """checks of a `kind: onms_gis_page` source (gazetteer/onms.py): `sites` maps every zip file name the page links to
+  {code, name}, one code per site; `expected_count`, when set, is the number of sites (the two are edited together when
+  a sanctuary is added); `ignore` lists zip file names on the page that are not site boundaries; `simplify` is
+  {over_vertices, tolerance_deg} (a geometry built from a file of more vertices is simplified by that many degrees);
+  `lock` names the JSON file beside the config that says which earlier geometry each zip was built into."""
+  errs = []
+  sites = src.get("sites")
+  ok = (isinstance(sites, dict) and sites and all(
+    isinstance(f, str) and f.lower().endswith(".zip") and "/" not in f and isinstance(v, dict)
+    and all(isinstance(v.get(k), str) and v[k].strip() for k in ("code", "name")) for f, v in sites.items()))
+  if not ok:
+    return ["sites must map each zip file name to {code, name}"]
+  codes = [v["code"] for v in sites.values()]
+  dup = sorted({c for c in codes if codes.count(c) > 1})
+  if dup:
+    errs.append(f"sites: code(s) listed twice: {dup}")
+  if src.get("expected_count") is not None and src["expected_count"] != len(sites):
+    errs.append(f"expected_count is {src['expected_count']} but sites lists {len(sites)}")
+  ignore = src.get("ignore")
+  if ignore is not None and not (isinstance(ignore, list) and all(isinstance(f, str) and f for f in ignore)):
+    errs.append("ignore must be a list of zip file names")
+  elif ignore and set(ignore) & set(sites):
+    errs.append(f"ignore names file(s) that sites lists: {sorted(set(ignore) & set(sites))}")
+  simp = src.get("simplify")
+  num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+  if simp is not None and not (isinstance(simp, dict) and set(simp) == {"over_vertices", "tolerance_deg"}
+                               and isinstance(simp["over_vertices"], int) and num(simp["over_vertices"])
+                               and num(simp["tolerance_deg"])):
+    errs.append("simplify must be {over_vertices: a whole number > 0, tolerance_deg: degrees > 0}")
+  lock = src.get("lock")
+  if lock is not None and not (isinstance(lock, str) and lock.endswith(".json") and "/" not in lock):
+    errs.append("lock must be the name of a .json file beside the config")
   return errs
 
 

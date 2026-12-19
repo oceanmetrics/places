@@ -141,7 +141,7 @@ def test_area_is_geodesic_for_polygons_and_null_for_lines_and_points_regression(
 
 
 def test_the_same_place_in_two_collections_shares_a_group_id(tmp_path):
-  for slug, pid in (("noaa_sanctuaries", "ONMS:mbnms"), ("mpa_inventory", "MPAINV:NMS11")):
+  for slug, pid in (("noaa_sanctuaries", "ONMS:MBNMS"), ("mpa_inventory", "MPAINV:NMS11")):
     d = tmp_path / "st" / slug
     d.mkdir(parents=True)
     pq.write_table(pa.table({"place_id": [pid, f"{pid}-other"], "name": ["Monterey Bay NMS", "Elsewhere"],
@@ -149,8 +149,8 @@ def test_the_same_place_in_two_collections_shares_a_group_id(tmp_path):
                                                   type=pa.binary())}), d / "places.parquet")
   _, _, rows, _ = run(tmp_path / "st", tmp_path / "out")
   by = {r["place_id"]: r["group_id"] for r in rows}
-  assert by["ONMS:mbnms"] == by["MPAINV:NMS11"] == "mpa_inventory/MPAINV:NMS11"
-  assert by["ONMS:mbnms-other"] is None and by["MPAINV:NMS11-other"] is None
+  assert by["ONMS:MBNMS"] == by["MPAINV:NMS11"] == "mpa_inventory/MPAINV:NMS11"
+  assert by["ONMS:MBNMS-other"] is None and by["MPAINV:NMS11-other"] is None
 
 
 def test_legacy_places_rows_get_a_place_type_from_the_id_prefix_regression(tmp_path):

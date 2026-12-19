@@ -1,7 +1,7 @@
 // writes a shell per deep link into dist/ after `vite build`: the built index.html with the page's own <title>, description,
 // Open Graph / Twitter tags, canonical and JSON-LD, so GitHub Pages answers 200 (not the 404.html fallback) and crawlers and chat
 // link previews read something. The app mounts as usual over the shell. README "Deep links and link previews".
-//   node scripts/prerender-shells.mjs [--ids=NMS:X,MPAINV:Y] [--limit=100] [--data=<gazetteer url>] [--origin=https://oceanmetrics.io] [--dist=dist]
+//   node scripts/prerender-shells.mjs [--ids=MPAINV:X,MRGID:Y] [--limit=100] [--data=<gazetteer url>] [--origin=https://oceanmetrics.io] [--dist=dist]
 //   env: PRERENDER_IDS (more ids, comma or space separated), PRERENDER_BASE, PRERENDER_ORIGIN, PRERENDER_SKIP=1 (build offline, no shells)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -9,7 +9,7 @@ import { createClient } from '@oceanmetrics/places'
 import { resolveStorageHost, storageUrl } from '@oceanmetrics/catalog/storage'
 import {
   baseOfIndex, chooseIds, layerDescription, layerJsonLd, layerPageTitle, pageUrl, placeDescription, placeJsonLd, placeTitle,
-  renderShell, shellFolder, splitIds, SITE_NAME, SITE_ORIGIN,
+  renderShell, requireSanctuaries, shellFolder, splitIds, SITE_NAME, SITE_ORIGIN,
 } from './shell-lib.mjs'
 
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3)
@@ -40,8 +40,9 @@ const byCollection = new Map(layers.map((l) => [l.collection, l]))
 const byId = new Map()
 for (const p of index) if (!byId.has(p.place_id)) byId.set(p.place_id, p)   // the first copy is the agency's own layer
 
+// the sanctuaries under either id form (ONMS:<CODE>, NMS:<CODE>), whichever the index holds; with neither, nothing is written
+requireSanctuaries([...byId.keys()], BASE)
 const ids = chooseIds([...byId.keys()], EXTRA, { limit: LIMIT })
-if (!ids.some((i) => i.startsWith('NMS:'))) throw new Error(`no NMS: places in the index at ${BASE}: refusing to publish without the sanctuaries`)
 
 let nPlaces = 0
 for (const id of ids) {

@@ -1,6 +1,7 @@
 // the gazetteer connection: base url, the layers manifest and the places index, each with a status the pages can show
-import { configure, listLayers, search, type IndexPlace, type Layer } from '@oceanmetrics/places'
+import { configure, listLayers, loadIndex, search, type IndexPlace, type Layer } from '@oceanmetrics/places'
 import { DEFAULT_BASE, slash } from './helpers'
+import { searchComputedFirst } from './searchRank'
 
 function resolveBase(): string {
   const q = new URLSearchParams(location.search).get('base')
@@ -26,11 +27,12 @@ export function loadManifest(): Promise<void> {
 
 /**
  * search the places index, optionally within collections, one hit per place (copies of a place in other layers are in
- * the hit's `also`); on failure (e.g. the index is not published yet) mark it and return [].
+ * the hit's `also`; the computed copy of the preferred collection is the one shown, and computed places lead their
+ * twins: searchRank.ts `searchComputedFirst`); on failure (e.g. the index is not published yet) mark it and return [].
  */
 export async function searchPlaces(q: string, limit = 12, collection?: string[]): Promise<IndexPlace[]> {
   try {
-    const r = await search(q, { limit, collection, group: true })
+    const r = await searchComputedFirst({ loadIndex, search }, q, { limit, collection })
     index.status = 'ok'
     return r
   } catch (e) {

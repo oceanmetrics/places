@@ -1,37 +1,96 @@
-# noaa_sanctuaries: NOAA National Marine Sanctuaries (47), MarineCadastre first-15 layer 1
+# noaa_sanctuaries: the U.S. national marine sanctuaries (18), one row each, from NOAA ONMS's GIS data page
 slug: noaa_sanctuaries
 title: NOAA National Marine Sanctuaries
 description: >-
-  The 18 national marine sanctuaries and marine national monument sanctuary units of the National Marine
-  Sanctuary System (47 polygons: multi-part sites such as Channel Islands and Flower Garden Banks have one
-  polygon per `unitname` section). `cfrsection` and `citation` give the designating regulation.
+  The 18 sites of the U.S. National Marine Sanctuary System that NOAA's Office of National Marine Sanctuaries (ONMS)
+  lists on its GIS data page (17 national marine sanctuaries and Papahānaumokuākea Marine National Monument), one row
+  per site. Each boundary is ONMS's own zipped shapefile from that page, reprojected to EPSG:4326, with all the
+  polygons of a site (zones, islands, units) unioned into one multipolygon. Ids are NOAA's site codes (`ONMS:FKNMS`,
+  `ONMS:MBNMS`): `code` holds the code, `source_url` the zip the row was built from, `source_sha256` that zip's
+  checksum and `source_date` its own date. A site whose zip did not change keeps its geometry byte for byte from one
+  release to the next, so what is computed from an outline (statistics) is not computed again for nothing. A boundary
+  of more than 250,000 vertices (Florida Keys, 2.3 million) is simplified by 0.0001 degrees (about 11 m) with its
+  topology preserved; `source_vertices` and `simplified_deg` record it, and NOAA's file stays the full-resolution
+  boundary. Since 2.0.0 the collection replaces the 47 unit polygons of the MarineCadastre layer (ids
+  `ONMS:<site-name>[:<unit>]`); `NMS:<CODE>` of the retired `places` collection is the same place as `ONMS:<CODE>`,
+  and the 17 sites whose file is the one `places` 2.0.0 was built from have its geometry, byte for byte.
 authority: ONMS
 place_type: protected_area
-version: 1.1.0
+version: 2.0.0
 cadence: monthly
 license: CC-PDDC
 license_url: https://www.copyright.gov/title17/92chap1.html#105
 license_note: >-
-  U.S. federal government work (NOAA); the AGOL item carries NOAA's 17 U.S.C. 403 notice (material 'not subject
-  to copyright protection within the United States'; foreign copyrights may apply). Credit NOAA, do not imply
-  endorsement.
+  U.S. federal government work (NOAA Office of National Marine Sanctuaries), not subject to copyright protection
+  within the United States (17 U.S.C. 105); foreign copyrights may apply. Credit NOAA, do not imply endorsement.
 attribution: >-
-  National Oceanic and Atmospheric Administration (NOAA), Office of National Marine Sanctuaries (ONMS), via
-  MarineCadastre.gov. Public domain. Processed by Ocean Metrics.
+  National Oceanic and Atmospheric Administration (NOAA), Office of National Marine Sanctuaries (ONMS). Public domain.
+  Processed by Ocean Metrics.
 providers:
   - {name: NOAA Office of National Marine Sanctuaries (ONMS), roles: [producer, licensor], url: "https://sanctuaries.noaa.gov"}
-  - {name: NOAA Office for Coastal Management (MarineCadastre.gov), roles: [processor], url: "https://hub.marinecadastre.gov"}
-source_page: https://www.arcgis.com/home/item.html?id=da25ca98e26b495a8a06cb72f120dfa6
-place_id: {template: "ONMS:{sitename|slug}{unitname|slug|prefix::}", pattern: "^ONMS:[a-z0-9-]+(:[a-z0-9-]+)?$"}
-name: "{sitename}{unitname|prefix: - }"
-source_id: "{sitename}{unitname|prefix: / }"
+source_page: https://sanctuaries.noaa.gov/library/imast_gis.html
+place_id: {template: "ONMS:{code}", pattern: "^ONMS:[A-Z]+$"}
+name: "{name}"
+source_id: "{code}"
+id_sort: true
+row_group_size: 1   # one sanctuary per row group: a browser that draws or masks one place reads that place only
+search_fields: [code]
 status:
   value: designated
-  source: https://www.arcgis.com/home/item.html?id=da25ca98e26b495a8a06cb72f120dfa6
-  date: data_last_edit
+  source: https://sanctuaries.noaa.gov/library/imast_gis.html
+  date: data_last_edit   # per row: the date of the site's own zip (gazetteer/onms.py file_date), never the retrieval day
+column_docs:
+  place_id: "ONMS:<code>, NOAA's site code for the sanctuary (e.g. ONMS:FKNMS)"
+  source_id: "NOAA's site code (e.g. FKNMS)"
+  source_url: "the site's zipped shapefile, as NOAA ONMS's GIS data page links it"
+  source_date: "date of that zip: its HTTP Last-Modified, else the newest date inside its shapefile (never the retrieval date)"
+  status_date: "the same date as source_date (when the boundary file was last posted); not the designation date"
+  code: "NOAA's site code (e.g. FKNMS); the place_id is ONMS:<code>"
+  source_file: "file name of the site's zipped shapefile on NOAA ONMS's GIS data page"
+  source_sha256: "sha-256 of that zip; a later build keeps this row's geometry byte for byte while the zip on the page has the same checksum"
+  source_polygons: "number of polygon records in that shapefile, unioned into this row's one multipolygon"
+  source_vertices: "number of vertices in that shapefile (NOAA's own resolution)"
+  simplified_deg: "tolerance in degrees the geometry was simplified by, topology preserved (a file of more than 250,000 vertices); null when the row has the file's own vertices"
+changes:
+  "2.0.0": >-
+    One row per sanctuary, built from the zipped shapefiles on NOAA ONMS's GIS data page
+    (https://sanctuaries.noaa.gov/library/imast_gis.html) instead of the MarineCadastre FeatureServer layer: 18 rows
+    replace the 47 unit polygons, and ids are NOAA's site codes (`ONMS:FKNMS`) instead of
+    `ONMS:<site-name>[:<unit>]`, so every earlier id is gone. New columns `code`, `source_file`, `source_sha256`,
+    `source_polygons`, `source_vertices` and `simplified_deg`; `source_url`, `source_date` and `status_date` are now
+    per row (each site's own file). `NMS:<CODE>` of the retired `places` collection is `ONMS:<CODE>` here: the 17
+    sites whose zip is the file `places` 2.0.0 was built from keep that geometry byte for byte, and Florida Keys is
+    NOAA's current file (the boundary as expanded in 2025), simplified by 0.0001 degrees with its topology preserved
+    (2,293,210 vertices in the file, 105,418 in the row). One row per row group, so one place is one range read.
 sources:
-  - kind: arcgis
-    url: https://coast.noaa.gov/arcgis/rest/services/Hosted/NationalMarineSanctuaries/FeatureServer/0
-    item_id: da25ca98e26b495a8a06cb72f120dfa6
-    expected_count: 47
-    page_size: 200
+  - kind: onms_gis_page
+    url: https://sanctuaries.noaa.gov/library/imast_gis.html
+    expected_count: 18
+    # a geometry built from a file of more than `over_vertices` vertices is simplified by `tolerance_deg` degrees with
+    # its topology preserved; the build fails when the area changes by more than 0.2 % or the result is not valid
+    simplify: {over_vertices: 250000, tolerance_deg: 0.0001}
+    # which earlier geometry each zip was built into, for the sites no published noaa_sanctuaries row records yet
+    # (hashes only): a zip with the same sha-256 keeps that geometry byte for byte (gazetteer/onms.py)
+    lock: sanctuaries.lock.json
+    # zip file name as the page links it -> NOAA's site code and the site's name, in page order. the page and this
+    # table must agree: a zip the table does not list, or a site with no link, fails the build (gazetteer/onms.py).
+    # a new sanctuary is added here by hand, with expected_count; a zip that is not a site boundary goes in `ignore`.
+    sites:
+      nmsas_py2.zip  : {code: NMSAS,   name: American Samoa National Marine Sanctuary}
+      cinms_py2.zip  : {code: CINMS,   name: Channel Islands National Marine Sanctuary}
+      chnms_py.zip   : {code: CHNMS,   name: Chumash Heritage National Marine Sanctuary}
+      cbnms_py2.zip  : {code: CBNMS,   name: Cordell Bank National Marine Sanctuary}
+      fknms_py.zip   : {code: FKNMS,   name: Florida Keys National Marine Sanctuary}
+      fgbnms_py.zip  : {code: FGBNMS,  name: Flower Garden Banks National Marine Sanctuary}
+      grnms_py2.zip  : {code: GRNMS,   name: "Gray's Reef National Marine Sanctuary"}
+      gfnms_py2.zip  : {code: GFNMS,   name: Greater Farallones National Marine Sanctuary}
+      hihwnms_py2.zip: {code: HIHWNMS, name: Hawaiian Islands Humpback Whale National Marine Sanctuary}
+      lonms_py.zip   : {code: LONMS,   name: Lake Ontario National Marine Sanctuary}
+      mbpr_py.zip    : {code: MBPR,    name: Mallows Bay-Potomac River National Marine Sanctuary}
+      mnms_py2.zip   : {code: MNMS,    name: Monitor National Marine Sanctuary}
+      mbnms_py2.zip  : {code: MBNMS,   name: Monterey Bay National Marine Sanctuary}
+      ocnms_py2.zip  : {code: OCNMS,   name: Olympic Coast National Marine Sanctuary}
+      pmnm_py.zip    : {code: PMNM,    name: Papahānaumokuākea Marine National Monument}
+      sbnms_py2.zip  : {code: SBNMS,   name: Stellwagen Bank National Marine Sanctuary}
+      tbnms_py2.zip  : {code: TBNMS,   name: Thunder Bay National Marine Sanctuary}
+      "2021-wisconsin-shipwreck-coast-national-marine-sanctuary_py.zip": {code: WSCNMS, name: Wisconsin Shipwreck Coast National Marine Sanctuary}

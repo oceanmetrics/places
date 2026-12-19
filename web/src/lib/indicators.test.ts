@@ -1,13 +1,13 @@
 /// <reference types="node" />
 // consumer checks: the place page's indicators slot over @oceanmetrics/catalog's cards (the rules themselves are tested
 // in oceanmetrics/platform packages/catalog). what is checked here is this site's wiring: the catalog base, the
-// package's readers and cards on the copied fixtures, the dated "not computed yet" note, the Reproduce block and the
+// package's readers and cards on the copied fixtures, the undated "not computed yet" absence, the Reproduce block and the
 // citation with the place clause, and the glyphs.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  absenceText, cardsFor, COVERAGE_COLUMNS, coverageFor, DEFAULT_INDICATORS_BASE, EVERY_PLACE_NOTE, EVERY_PLACE_WEEK, footerLine,
-  loadCoverage, loadManifest, resolveIndicatorsBase, slotFor, type CoverageRow, type IndicatorsManifest,
+  absenceText, cardsFor, COVERAGE_COLUMNS, coverageFor, DEFAULT_INDICATORS_BASE, footerLine,
+  loadCoverage, loadManifest, resolveIndicatorsBase, slotFor, twinLead, twinWithMore, type CoverageRow, type IndicatorsManifest,
 } from './indicators'
 
 // synthetic fixtures: fixtures/indicators.json and fixtures/coverage.parquet (made by fixtures/make_coverage.sql)
@@ -92,15 +92,55 @@ describe('the slot of the place page', () => {
     expect(s.cards).toEqual([])
   })
 
-  it('regression: not computed yet is a place with no coverage rows, and names the week from this site, not the package', () => {
+  it('regression: not computed yet is a place with no coverage rows, and promises no date', () => {
     const a = slotFor([], MANIFEST, 'BOEM:OCS-A 0486', { title: 'Wind leases' }).absence!
-    expect(a.text).toBe('Not computed yet. Nobody has computed indicators for this place: compute it in ERDDAP Places, or ask for it in Indicators. Indicators for every gazetteer place arrive in build week 3, 2026-11-13 to 11-19.')
-    expect(EVERY_PLACE_NOTE).toContain(EVERY_PLACE_WEEK)
+    expect(a.text).toBe('Not computed yet. Nobody has computed indicators for this place: compute it in ERDDAP Places, or ask for it in Indicators.')
+    expect(a.text).not.toMatch(/\b20\d\d\b|week/)
     expect([a.href, a.more?.[0].href]).toEqual(['https://oceanmetrics.io/erddap-places/#place=BOEM:OCS-A 0486', 'https://oceanmetrics.io/indicators/#view=place&place=BOEM:OCS-A%200486'])
   })
 
   it('the footer line', () => {
     expect(footerLine(44)).toBe("44 indicators · statuses are statistical, relative to each place's own record · from the Ocean Metrics indicators catalog")
+  })
+})
+
+describe('the twin that holds indicators the place lacks, in the three states of the gazetteer', () => {
+  // the fixture's sanctuary NMS:A has four cards. its twins are synthetic: the same rows under another id and collection
+  const as = (rows: CoverageRow[], place_id: string, coll: string, only?: string[]) =>
+    coverageFor(rows, 'NMS:A').filter((r) => !only || only.includes(r.indicator)).map((r) => ({ ...r, place_id, coll }))
+  const copy = (place_id: string, collection: string) => ({ place_id, collection, name: 'A' })
+  const NMS = copy('NMS:A', 'places'), ONMS = copy('ONMS:A', 'noaa_sanctuaries'), MPA = copy('MPAINV:1', 'mpa_inventory')
+  const LONG = copy('ONMS:a-national-marine-sanctuary', 'noaa_sanctuaries')
+
+  it('today: a long-id place has none of its own and its NMS twin has them all; the NMS page has nothing to add', async () => {
+    const rows = await load()
+    expect(twinWithMore(rows, MANIFEST, LONG.place_id, [MPA, NMS])).toEqual({ twin: NMS, more: 4, own: 0 })
+    expect(twinWithMore(rows, MANIFEST, 'NMS:A', [LONG, MPA])).toBeNull()
+  })
+
+  it('stage 1: ONMS:<CODE> has its own values for some indicators and its NMS twin has the rest', async () => {
+    const rows = [...await load(), ...as(await load(), 'ONMS:A', 'noaa_sanctuaries', ['erddap:sst', 'erddap:baa'])]
+    expect(twinWithMore(rows, MANIFEST, 'ONMS:A', [NMS, MPA])).toEqual({ twin: NMS, more: 2, own: 2 })
+    expect(twinWithMore(rows, MANIFEST, 'NMS:A', [ONMS, MPA])).toBeNull()                           // ONMS:A adds nothing to NMS:A
+    expect(twinWithMore(rows, MANIFEST, 'MPAINV:1', [ONMS, NMS])).toEqual({ twin: ONMS, more: 2, own: 0 })   // the preferred twin that has any
+  })
+
+  it('after the cut: every indicator is the ONMS place\'s own and no copy has anything to add, so nothing is said', async () => {
+    const rows = as(await load(), 'ONMS:A', 'noaa_sanctuaries')
+    expect(twinWithMore(rows, MANIFEST, 'ONMS:A', [MPA])).toBeNull()
+    expect(twinWithMore(rows, MANIFEST, 'ONMS:A', [])).toBeNull()
+  })
+
+  it('regression: a twin whose coverage rows hold no value adds nothing (it used to count as the twin with the indicators)', async () => {
+    const empty = coverageFor(await load(), 'NMS:EMPTY')
+    expect(empty.length).toBeGreaterThan(0)
+    expect(twinWithMore(empty, MANIFEST, LONG.place_id, [copy('NMS:EMPTY', 'places')])).toBeNull()
+  })
+
+  it('the line says whether all the indicators are the twin\'s or some more', () => {
+    expect(twinLead({ more: 4, own: 0 })).toBe('Indicators for this place are computed for')
+    expect(twinLead({ more: 2, own: 2 })).toBe('2 more indicators of this place are computed for')
+    expect(twinLead({ more: 1, own: 5 })).toBe('1 more indicator of this place is computed for')
   })
 })
 

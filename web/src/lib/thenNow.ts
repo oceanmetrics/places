@@ -2,6 +2,7 @@
 // Now without asking): the map's empty state names what can go under it with a one-click default (MUR SST at the latest
 // month), and "Then vs Now" opens the indicators Map at this place with compare on, in the viewer's hash grammar (its
 // CLAUDE.md: view, ind, pi, grain, t, t2, layer, place). plain rules; LayerUnder.svelte and Place.svelte only draw them.
+import { isComputedPlace } from './searchRank'
 
 /** the indicators viewer, where the compare mode lives */
 export const INDICATORS_APP = 'https://oceanmetrics.io/indicators/'
@@ -39,13 +40,14 @@ const enc = (s: string) => encodeURIComponent(s).replace(/%3A/gi, ':')
 
 /**
  * the indicators Map at this place with compare on: Now is `t`, Then the same month THEN_YEARS earlier, the layer the one
- * under the place's map. a sanctuary (the `places` collection) opens over all the sanctuaries (`pi=coll:places`), any other
- * place over itself alone. null without a month to compare
+ * under the place's map. a computed sanctuary (searchRank.ts: NMS:<CODE> of `places`, ONMS:<CODE> of `noaa_sanctuaries`)
+ * opens over all the sanctuaries of its own collection (`pi=coll:<its collection>`, the group its values are in), any
+ * other place over itself alone. null without a month to compare
  */
 export function compareHref(o: { place: string; layer: string; t: string | null; coll?: string | null }, app = INDICATORS_APP): string | null {
   const now = monthOf(o.t), then = now ? yearsBefore(now) : null
   if (!now || !then) return null
-  const pi = o.coll === 'places' ? 'coll:places' : enc(o.place)
+  const pi = o.coll && isComputedPlace({ collection: o.coll, place_id: o.place }) ? `coll:${o.coll}` : enc(o.place)
   return `${app}#view=map&ind=${COMPARE_IND}&pi=${pi}&grain=month&t=${now}&t2=${then}&layer=${enc(o.layer)}&place=${enc(o.place)}`
 }
 
