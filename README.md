@@ -72,8 +72,46 @@ stays in `layers.json` so a link to it works, but it is not in the place index (
 -- the res-5 cells of Monterey Bay NMS, with the share of each inside
 SELECT h3, share
 FROM read_parquet('https://storage.oceanmetrics.io/gazetteer/noaa_sanctuaries/h3/res=5/membership.parquet')
-WHERE place_id = 'NMS:MBNMS';
+WHERE place_id = 'ONMS:MBNMS';
 ```
+
+## National marine sanctuaries (`noaa_sanctuaries`)
+
+One collection holds the U.S. national marine sanctuaries: `noaa_sanctuaries`, one row per sanctuary (18), ids
+`ONMS:<CODE>` by NOAA's site code (`ONMS:FKNMS`, `ONMS:MBNMS`, `ONMS:PMNM`). It is built from the zipped shapefiles on
+the GIS data page of NOAA's Office of National Marine Sanctuaries, https://sanctuaries.noaa.gov/library/imast_gis.html
+(source kind `onms_gis_page`, `gazetteer/onms.py`): every polygon of a site's shapefile is unioned into one
+multipolygon, and each row carries its own zip (`source_url`), that zip's checksum (`source_sha256`) and that file's
+date (`source_date`, `status_date`: its HTTP Last-Modified, else the newest date inside the shapefile, never the day it
+was fetched).
+
+- **The page and the table must agree.** `sites` in `sources/noaa/sanctuaries.yml` maps each zip file name to a code
+  and a name. A zip on the page that the table does not list, or a site whose zip the page no longer links, **fails the
+  build** with a message that names the file: add the new sanctuary (and raise `expected_count`), or change the file
+  name of a replaced file, by hand; a zip that is not a site boundary goes in the source's `ignore` list. Nothing is
+  guessed or skipped.
+- **An unchanged zip keeps its geometry byte for byte.** Statistics computed for a place are cached under a hash of the
+  cells its outline covers, so an outline derived again from the same shapefile (another ring start, a vertex more)
+  would have every number of that place computed again. A build therefore compares the sha-256 of each zip with the one
+  its published row records (`source_sha256`): the same file carries the published WKB into the new row, a changed file
+  is built from its shapefile. For 2.0.0, the first build from this page, `sources/noaa/sanctuaries.lock.json` names
+  the row of `places` 2.0.0 (`NMS:<CODE>`) that each zip was built into (hashes only, no geometry): 17 sites keep that
+  geometry, Florida Keys is NOAA's new file. An unchanged zip whose earlier geometry cannot be read **stops the build**;
+  it is rebuilt only when asked: `uv run build.py build --slug noaa_sanctuaries --rebuild-geometry FKNMS` (no code:
+  every site). The build reads the published catalog at `--published-base` (default the storage host; the sync passes
+  `store:gazetteer`). `provenance.json` and the collection README say, per site, carried or rebuilt and from what.
+- **A boundary of more than 250,000 vertices is simplified** (`simplify: {over_vertices, tolerance_deg}` in the source):
+  by 0.0001 degrees (about 11 m) with its topology preserved, so no part or hole is lost. Today that is Florida Keys
+  alone (2,293,210 vertices in NOAA's file, 105,418 in the row). `source_vertices` is the count in NOAA's file,
+  `simplified_deg` the tolerance (null on every other row). The build fails when the simplified area differs from the
+  file's by more than 0.2 % or the result is not valid. A carried row is the geometry its rule gave: change the rule
+  and the rows it touches are rebuilt.
+- **One row per row group** (`row_group_size: 1`), so a browser that draws or masks one sanctuary reads that sanctuary's
+  bytes only.
+- `detect` compares the page's list of zip links and every zip's HTTP validators (after redirects) with the `files`
+  of the published `provenance.json`, so a replaced file or a new link rebuilds the collection.
+- Since 2.0.0 (before: 47 unit polygons of a MarineCadastre layer, ids `ONMS:<site-name>[:<unit>]`). `NMS:<CODE>` of
+  the legacy `places` collection (erddap-places, the same 18 sites) is the same place as `ONMS:<CODE>`.
 
 ## Layout
 

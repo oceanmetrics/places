@@ -9,7 +9,7 @@ Built on the Mac mini (tmux `om`, windows `mc15` and `mc15b`, log `~/Github/ocea
 
 | digest # | layer | outcome |
 |---|---|---|
-| 1 | National Marine Sanctuaries | `noaa_sanctuaries` |
+| 1 | National Marine Sanctuaries | `noaa_sanctuaries` until 1.1.1; since 2.0.0 that collection is built from NOAA ONMS's own GIS data page (18 rows, `ONMS:<CODE>`; README "National marine sanctuaries"), not from this layer |
 | 2 | NOAA MPA Inventory | RETIRED here: built as `mpa_inventory` (`MPAINV:` ids, RUNBOOK_mpa_gebco.md); see the retirement note below |
 | 3 | National Estuarine Research Reserves | `noaa_nerrs` |
 | 4 | Marine National Monuments | `noaa_marine_monuments` |
@@ -29,7 +29,7 @@ Built on the Mac mini (tmux `om`, windows `mc15` and `mc15b`, log `~/Github/ocea
 
 | slug | authority / id | place_type | n | parquet | pmtiles | build (mini) | licence review |
 |---|---|---|---|---|---|---|---|
-| `noaa_sanctuaries` | `ONMS:<site>[:<section>]` | protected_area | 47 | 5.5 MB | 3.1 MB | 14 s | clear |
+| `noaa_sanctuaries` (as built here, 1.0.0 to 1.1.1; replaced at 2.0.0, see the scope table) | `ONMS:<site>[:<section>]` | protected_area | 47 | 5.5 MB | 3.1 MB | 14 s | clear |
 | `noaa_nerrs` | `NERRS:<sitecode>` | protected_area | 30 | 1.9 MB | 0.5 MB | 2 s | clear |
 | `noaa_marine_monuments` | `MC:monuments:<site>` | protected_area | 32 | 2.1 MB | 2.5 MB | 16 s | clear |
 | `noaa_state_lateral_boundaries` | `MC:state_lateral:<fips-fips>` | jurisdiction (lines) | 19 | 30 kB | 17 kB | 1 s | clear |

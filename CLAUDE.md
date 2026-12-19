@@ -36,7 +36,7 @@ uv run build.py build --slug boem_wind_leases [--version 1.0.1]   # -> catalog/s
 uv run build.py check [--slug ...]                        # parquet + PMTiles checks on staged builds
 uv run build.py repack --slug ...                        # rewrite staged parquet + PMTiles with the current writer and tile_args, no fetch
 uv run build.py detect                                    # upstream change vs. published provenance.json
-uv run build.py next-version --slug ...                   # published current_version, patch bumped
+uv run build.py next-version --slug ...                   # published current_version, patch bumped (the config's version when it is ahead)
 uv run scripts/build_index.py                             # index/places_index.parquet + crosswalk.parquet
 uv run scripts/build_layers_json.py                       # the client manifest layers.json
 uv run scripts/validate_contribution.py contrib/OM-<ulid> # check a community contribution
@@ -78,7 +78,10 @@ filename, names the collection. `pipeline.build_layer` then runs per slug:
    `wfs` in `fetch_wfs.py` (Marine Regions, and any GeoServer WFS without an `mr` block: FAO's `fao_major_areas` takes
    `cql_filter`, `sort_by` and `released`), `calcofi_positions` in `calcofi.py`, `derive` in `derive.py` (a collection
    computed from other collections' built parquet, read from `PLACES_INTERNAL` then `PLACES_STAGING`; `op: intersect` of two
-   inputs, slivers under `min_area_km2` dropped and listed; `fao_high_seas`, see AGENTS.md `display`). Each returns a
+   inputs, slivers under `min_area_km2` dropped and listed; `fao_high_seas`, see AGENTS.md `display`), `onms_gis_page`
+   in `onms.py` (`noaa_sanctuaries`: NOAA ONMS's GIS data page, one zipped shapefile per sanctuary; the page's zip links
+   must equal the config's `sites` table or the build fails naming the file; a feature carries its own `source_url`,
+   `data_last_edit` and `wkb`, the row's geometry byte for byte; see README "National marine sanctuaries"). Each returns a
    `SourceResult` (features, fields, url, `data_last_edit`, checksum) and raw pages are cached under `cache/<slug>/`.
 2. **normalise** (`table.build_rows` -> `to_table`): renders `name` / `source_id` templates (`fmt.render`), builds
    `place_id`s (`ids.py`: rule `lease` or a `template`, duplicate suffixing, pattern check), resolves `status` from
@@ -100,7 +103,16 @@ Adding a source = a new YAML (required keys in `config.REQUIRED`; `place_type` a
 `tests/conftest.py` `lease_cfg` / `lease_result`).
 
 Change detection (`pipeline.detect`) compares each source's change token with the published `provenance.json`: ArcGIS
-`data_last_edit` + record count, else a payload checksum; zips use HTTP validators; WFS uses layer title + count.
+`data_last_edit` + record count, else a payload checksum; zips use HTTP validators; WFS uses layer title + count; a page
+of zips (`onms_gis_page`) compares its list of links and every zip's validators with the record's `files`.
+
+**A geometry that did not change keeps its bytes.** Statistics are cached under a hash of the cells an outline covers, so
+`noaa_sanctuaries` never re-derives the geometry of a zip whose sha-256 is the one its row records (`source_sha256`):
+`onms.py` reads the published row (or, before rows recorded their zip, `sources/noaa/sanctuaries.lock.json`, which names
+the `places` 2.0.0 row of each zip) and hands its WKB to `table.build_rows` as the feature's `wkb`, which is written as it
+is, not cleaned again. An unchanged zip whose earlier geometry cannot be read stops the build; `build --rebuild-geometry
+[CODE ...]` is the only way to rebuild one. `build --published-base` (the sync passes `store:gazetteer`) is where it reads.
+`geo` metadata states `orientation: counterclockwise` only when every ring winds so (a carried row keeps its own winding).
 
 ## Publishing
 
