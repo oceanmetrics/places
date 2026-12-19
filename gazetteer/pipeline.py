@@ -315,10 +315,14 @@ def bump_patch(version: str) -> str:
 
 
 def next_version(cfg: dict, base_url: str, s=None) -> str:
-  """the published current_version of the collection with its patch number bumped, or the config's version when
-  the collection is not in the published versions.json yet."""
+  """the version the sync builds: the published current_version of the collection with its patch number bumped. the
+  config's version instead when the collection is not in the published versions.json yet, or when the config is ahead
+  of what is published: a minor or major bump made by hand with the change that needs it (noaa_sanctuaries 2.0.0: new
+  ids and row count), which a patch bump of the published 1.1.1 would have released as 1.1.2."""
   root = published_json(base_url, "versions.json", s)
   if root is None:
     return cfg["version"]
   cur = (root.get("collections", {}).get(cfg["slug"]) or {}).get("current_version")
-  return bump_patch(cur) if cur else cfg["version"]
+  if not cur or stac.semver(cfg["version"]) > stac.semver(cur):
+    return cfg["version"]
+  return bump_patch(cur)

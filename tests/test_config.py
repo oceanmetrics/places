@@ -69,6 +69,14 @@ def test_patch_bump_for_the_sync_workflow():
   assert next_version(cfg, "https://x", S(R(404))) == "1.0.0"
   assert next_version(cfg, "https://x", S(R(200, {"collections": {}}))) == "1.0.0"
   assert next_version(cfg, "https://x", S(R(200, {"collections": {"boem_wind_leases": {"current_version": "1.0.3"}}}))) == "1.0.4"
+  # a config ahead of what is published is a bump made by hand (noaa_sanctuaries 2.0.0 over the published 1.1.1: new ids
+  # and row count): built at the config's version, not as the next patch; once it is published the patch bumps resume
+  major = {"slug": "noaa_sanctuaries", "version": "2.0.0"}
+  published = lambda v: S(R(200, {"collections": {"noaa_sanctuaries": {"current_version": v}}}))
+  assert next_version(major, "https://x", published("1.1.1")) == "2.0.0"
+  assert next_version(major, "https://x", published("2.0.0")) == "2.0.1"
+  assert next_version(major, "https://x", published("2.0.9")) == "2.0.10"
+  assert next_version({**major, "version": "1.10.0"}, "https://x", published("1.9.3")) == "1.10.0"   # numbers, not text
 
 
 def test_change_detection_rules():
