@@ -132,7 +132,7 @@
       <LayerUnder layers={erddap} layerKey={view.layer} t={view.t} {legend} placeId={id} coll={ownColl} />
     {/if}
 
-    <Indicators placeId={id} {layer} />
+    <Indicators placeId={id} {layer} {copies} />
 
     {#if copiesRead}
       <Species placeId={id} {name} eov={view.eov} taxon={view.taxon} onfilter={setSpeciesFilter} geometry={feature && /Polygon$/.test(feature.geometry?.type ?? '') ? feature.geometry as never : null} {bbox} colls={placeColls} />

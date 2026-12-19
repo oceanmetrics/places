@@ -1,12 +1,12 @@
 /// <reference types="node" />
 // consumer checks: the place page's indicators slot over @oceanmetrics/catalog's cards (the rules themselves are tested
 // in oceanmetrics/platform packages/catalog). what is checked here is this site's wiring: the catalog base, the
-// package's readers and cards on the copied fixtures, the dated "not computed yet" note, the Reproduce block and the
+// package's readers and cards on the copied fixtures, the undated "not computed yet" absence, the Reproduce block and the
 // citation with the place clause, and the glyphs.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  absenceText, cardsFor, COVERAGE_COLUMNS, coverageFor, DEFAULT_INDICATORS_BASE, EVERY_PLACE_NOTE, EVERY_PLACE_WEEK, footerLine,
+  absenceText, cardsFor, COVERAGE_COLUMNS, coverageFor, DEFAULT_INDICATORS_BASE, computedTwin, footerLine,
   loadCoverage, loadManifest, resolveIndicatorsBase, slotFor, type CoverageRow, type IndicatorsManifest,
 } from './indicators'
 
@@ -92,11 +92,19 @@ describe('the slot of the place page', () => {
     expect(s.cards).toEqual([])
   })
 
-  it('regression: not computed yet is a place with no coverage rows, and names the week from this site, not the package', () => {
+  it('regression: not computed yet is a place with no coverage rows, and promises no date', () => {
     const a = slotFor([], MANIFEST, 'BOEM:OCS-A 0486', { title: 'Wind leases' }).absence!
-    expect(a.text).toBe('Not computed yet. Nobody has computed indicators for this place: compute it in ERDDAP Places, or ask for it in Indicators. Indicators for every gazetteer place arrive in build week 3, 2026-11-13 to 11-19.')
-    expect(EVERY_PLACE_NOTE).toContain(EVERY_PLACE_WEEK)
+    expect(a.text).toBe('Not computed yet. Nobody has computed indicators for this place: compute it in ERDDAP Places, or ask for it in Indicators.')
+    expect(a.text).not.toMatch(/\b20\d\d\b|week/)
     expect([a.href, a.more?.[0].href]).toEqual(['https://oceanmetrics.io/erddap-places/#place=BOEM:OCS-A 0486', 'https://oceanmetrics.io/indicators/#view=place&place=BOEM:OCS-A%200486'])
+  })
+
+  it('the twin with indicators: the first copy that has coverage rows, none when no copy has', () => {
+    const rows = [{ place_id: 'NMS:FKNMS' }, { place_id: 'NMS:OTHER' }]
+    const copies = [{ place_id: 'MPAINV:NMS4' }, { place_id: 'NMS:FKNMS' }]
+    expect(computedTwin(rows, copies)).toEqual({ place_id: 'NMS:FKNMS' })
+    expect(computedTwin(rows, [{ place_id: 'PSGID:NMS4' }])).toBeNull()
+    expect(computedTwin(rows, [])).toBeNull()
   })
 
   it('the footer line', () => {

@@ -2,18 +2,22 @@
 <script lang="ts">
   // the indicators slot of the place page: the cards of the place from the indicators catalog, or which absence applies.
   // the rules are @oceanmetrics/catalog's cards (wired in indicators.ts, tested); this only draws them.
-  import { coverageFor, footerLine, readCatalog, slotFor, type Slot } from './indicators'
+  import { computedTwin, coverageFor, type CoverageRow, footerLine, readCatalog, slotFor, type Slot } from './indicators'
   import { placeRollup, summaryLine } from './reports'
   import { GLYPH_PATHS } from './glyphs'
+  import { BASE } from './data.svelte'
+  import { placePath, withBase } from './helpers'
+  import type { IndexPlace } from '@oceanmetrics/places'
   import CopyButton from './CopyButton.svelte'
 
-  let { placeId, layer }: { placeId: string; layer?: { title?: string; collection?: string } | null } = $props()
+  let { placeId, layer, copies = [] }: { placeId: string; layer?: { title?: string; collection?: string } | null; copies?: IndexPlace[] } = $props()
 
   let phase = $state<'loading' | 'ok' | 'error'>('loading')
   let message = $state('')
   let slot = $state<Slot | null>(null)
   let summary = $state<string | null>(null)
   let expanded = $state(false)
+  let rowsOf = $state<CoverageRow[]>([])
 
   $effect(() => {
     const id = placeId, l = layer
@@ -22,6 +26,7 @@
       .then(([m, rows]) => {
         if (id !== placeId) return
         const mine = coverageFor(rows, id)
+        rowsOf = rows
         slot = slotFor(mine, m, id, l)
         summary = summaryLine(placeRollup(mine, id))
         phase = 'ok'
@@ -29,6 +34,8 @@
       .catch((e: unknown) => { phase = 'error'; message = String((e as Error)?.message ?? e) })
   })
 
+  // a place with nothing computed whose twin (same group_id) has the indicators says so and links to it
+  const twin = $derived(slot?.absence?.kind === 'notcomputed' ? computedTwin(rowsOf, copies) : null)
   const shown = $derived(slot ? (expanded ? slot.cards : slot.cards.slice(0, slot.first)) : [])
 </script>
 
@@ -42,6 +49,9 @@
     {#if summary}<p class="summary">{summary}</p>{/if}
     {#if slot.absence}
       <p class="notice">{slot.absence.text}{#if slot.absence.href}{' '}<a href={slot.absence.href} target="_blank" rel="noopener noreferrer">{slot.absence.linkText} ↗</a>{#each slot.absence.more ?? [] as l}{' · '}<a href={l.href} target="_blank" rel="noopener noreferrer">{l.linkText} ↗</a>{/each}{/if}</p>
+    {/if}
+    {#if twin}
+      <p class="notice twin">Indicators for this place are computed for <a href={withBase(placePath(twin.place_id), BASE)}>{twin.name} ({twin.place_id})</a>, the same place in another layer.</p>
     {/if}
     {#if shown.length}
       <div class="row cards">
