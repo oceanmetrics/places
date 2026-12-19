@@ -5,7 +5,7 @@ import { parquetWriteBuffer } from 'hyparquet-writer'
 import { describe, expect, it } from 'vitest'
 import { parseLayers, serializeLayers } from './grammar'
 import { layerPath, matchRoute, placePath } from './helpers'
-import { currentLayers, currentSlug, handOver, movedPlace, movedUrl, takeOver } from './oldLinks'
+import { currentLayers, currentSlug, handOver, movedPlace, movedUrl, readAliased, takeOver } from './oldLinks'
 import { replacedBy } from './searchRank'
 
 describe('an old place link', () => {
@@ -128,12 +128,54 @@ function gazetteer(state: keyof typeof STATES) {
 }
 
 describe('/p/NMS:<CODE> in the three states of the gazetteer', () => {
-  it('before noaa_sanctuaries 2.0.0 and while both are published: the old id is its own page, the address stays', async () => {
+  it('the client alone, before noaa_sanctuaries 2.0.0 and while both are published: an old id is read as given', async () => {
     for (const state of ['old', 'both'] as const) {
       const f = await gazetteer(state).client.getPlace('NMS:FKNMS')
       expect(f?.id, state).toBe('NMS:FKNMS')
       expect(movedPlace('NMS:FKNMS', f?.id), state).toBeNull()
     }
+  })
+
+  // the page reads through readAliased: the canonical place first ----
+  const pageRead = async (state: keyof typeof STATES, asked: string) => {
+    const g = gazetteer(state), ids: string[] = []
+    const f = await readAliased(asked, (i) => { ids.push(i); return g.client.getPlace(i) }, (r) => r?.id)
+    return { id: f?.id ?? null, collection: f?.collection ?? null, to: movedPlace(asked, f?.id), ids, asked: g.asked }
+  }
+
+  it('the page, before noaa_sanctuaries 2.0.0: no canonical place to read, so the old id is its own page', async () => {
+    const r = await pageRead('old', 'NMS:FKNMS')
+    expect([r.id, r.collection, r.to]).toEqual(['NMS:FKNMS', 'places', null])
+    expect(r.ids).toEqual(['ONMS:FKNMS', 'NMS:FKNMS'])
+  })
+
+  it('regression: while both are published the old link opens the canonical place and the address moves (the old page had no indicators once the catalog switched, 2026-12-19)', async () => {
+    const r = await pageRead('both', 'NMS:FKNMS')
+    expect([r.id, r.collection, r.to]).toEqual(['ONMS:FKNMS', 'noaa_sanctuaries', 'ONMS:FKNMS'])
+    expect(r.ids).toEqual(['ONMS:FKNMS'])                                  // one read: the old row is not asked for
+    expect(r.asked.filter((p) => p.startsWith('places/'))).toEqual([])    // nor is the old folder
+  })
+
+  it('the page, after the cut: the same canonical place, in one read', async () => {
+    const r = await pageRead('cut', 'NMS:FKNMS')
+    expect([r.id, r.to, r.ids]).toEqual(['ONMS:FKNMS', 'ONMS:FKNMS', ['ONMS:FKNMS']])
+  })
+
+  it('an id that is its own canonical form is read once, as itself: a new sanctuary id, and a place that was never renamed', async () => {
+    const r = await pageRead('both', 'ONMS:FKNMS')
+    expect([r.id, r.to, r.ids]).toEqual(['ONMS:FKNMS', null, ['ONMS:FKNMS']])
+    const ids: string[] = []
+    expect(await readAliased('MRGID:8456', async (i) => { ids.push(i); return { id: i } }, (x) => x.id)).toEqual({ id: 'MRGID:8456' })
+    expect(ids).toEqual(['MRGID:8456'])
+  })
+
+  it('a canonical read that fails, or returns another place, falls back to the id as asked', async () => {
+    const failing = async (i: string) => { if (i.startsWith('ONMS:')) throw new Error('HTTP 503'); return { id: i } }
+    expect(await readAliased('NMS:FKNMS', failing, (x) => x.id)).toEqual({ id: 'NMS:FKNMS' })
+    const other = async (i: string) => ({ id: i.startsWith('ONMS:') ? 'ONMS:CINMS' : i })
+    expect(await readAliased('NMS:FKNMS', other, (x) => x.id)).toEqual({ id: 'NMS:FKNMS' })
+    // a failure of the id as asked is the page's to report
+    await expect(readAliased('NMS:FKNMS', async () => { throw new Error('HTTP 503') }, () => null)).rejects.toThrow('HTTP 503')
   })
 
   it('after the cut: the canonical place opens, the address moves to it, and the retired folder is never read', async () => {

@@ -2,8 +2,10 @@
 // `noaa_sanctuaries` / ONMS:<CODE> opens the same place or layer, and the address bar takes the canonical url without a
 // history entry (so Back does not bounce). the alias is @oceanmetrics/places' (0.6.0): nothing here knows a slug or a
 // prefix, and nothing here decides when an old id stops being its own page. the gazetteer does:
-//   a place   the client reads an old id as given while the index still holds it, else its canonical row; the page
-//             follows the row that was read (`movedPlace`)
+//   a place   the page asks for the canonical place first (`readAliased`): an old id is an alias from the day its
+//             canonical place is published, even while the old row is still in the index (that row is the same
+//             sanctuary with no indicators of its own once the catalog has switched). with no canonical place to
+//             read, the client reads the old id as given; the page follows the row that was read (`movedPlace`)
 //   a layer   the client's layer functions take a slug as it is, so a slug from a url is read as the manifest lists it
 //             now (`currentSlug`): as given while the manifest lists it, else its canonical slug
 // the links of this app that carry a place id or a layer slug: /p/<id>, /l/<slug>, and the home page's ?place=<id> and
@@ -19,6 +21,23 @@ import { APP_BASE } from './helpers'
  */
 export const movedPlace = (asked: string, read: string | null | undefined): string | null =>
   read != null && read !== asked && canonicalPlaceId(asked) === read ? read : null
+
+/**
+ * the place of a link, read through `read`: the canonical place when the id asked is an old one and the gazetteer
+ * holds its canonical place (`idOf` names the place a read returned), else the id as asked. a canonical read that
+ * fails or returns another place falls back to the id as asked, so a link never breaks on the alias. an id that is
+ * its own canonical form is read once.
+ */
+export async function readAliased<R>(asked: string, read: (id: string) => Promise<R>, idOf: (r: R) => string | null | undefined): Promise<R> {
+  const want = canonicalPlaceId(asked)
+  if (want !== asked) {
+    try {
+      const r = await read(want)
+      if (idOf(r) === want) return r
+    } catch { /* the id as asked is read below */ }
+  }
+  return read(asked)
+}
 
 /**
  * a layer slug from a link as the manifest lists it now: as given while the manifest lists it (or is not read yet:

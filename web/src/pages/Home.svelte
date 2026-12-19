@@ -3,7 +3,7 @@
   import { BASE, index, manifest, searchPlaces } from '../lib/data.svelte'
   import { buildSearch, parseView, type LayerSel } from '../lib/grammar'
   import { collectionDir, defaultColour, derivedLine, drawable, fmtDate, fmtLonLat, fmtN, groupByAuthority, layerPath, placePath, queryOf, sanitizeHtml, withBase } from '../lib/helpers'
-  import { currentLayers, handOver, movedPlace, takeOver } from '../lib/oldLinks'
+  import { currentLayers, handOver, movedPlace, readAliased, takeOver } from '../lib/oldLinks'
   import { loc, navigate } from '../lib/router.svelte'
   import TryThese from '../lib/TryThese.svelte'
 
@@ -88,10 +88,10 @@
     if (!id) return
     const given = takeOver<PlaceFeature>(`place=${id}`)
     if (given) { place = given; return }
-    getPlace(id, { unwrap: true })
+    readAliased(id, (i) => getPlace(i, { unwrap: true }), (f) => f?.id)
       .then(async (f) => {
         if (my !== pt) return
-        // an old link (?place=NMS:<CODE> once the index holds only ONMS:<CODE>): the address takes the id that was read
+        // an old link (?place=NMS:<CODE> once the gazetteer holds ONMS:<CODE>): the address takes the id that was read
         const to = movedPlace(id, f?.id)
         if (to) { handOver(`place=${to}`, f); write({ place: to }); return }
         if (f) { place = f; return }

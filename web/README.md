@@ -211,7 +211,7 @@ test per state in `searchRank.test.ts`):
 | index | search (`searchComputedFirst`) | the pages |
 |---|---|---|
 | before: `noaa_sanctuaries` 1.x (47 long ids, nothing computed) and `places` (18 `NMS:<CODE>`) | the NMS place leads; the long-id row is one of its copies | a long-id page names its NMS twin in Indicators |
-| stage 1: `noaa_sanctuaries` 2.0.0 (18 `ONMS:<CODE>`) beside `places` | the ONMS place leads, its NMS twin first among the copies | the NMS page says it has been replaced and links to the ONMS page; the ONMS page names the indicators still under its NMS twin |
+| stage 1: `noaa_sanctuaries` 2.0.0 (18 `ONMS:<CODE>`) beside `places` | the ONMS place leads, its NMS twin first among the copies | an old link opens the ONMS page (the alias holds from the day the ONMS place is published: "Old links" below); the ONMS page names the indicators still under its NMS twin until the catalog is rebuilt |
 | the cut: `noaa_sanctuaries` alone | the ONMS place leads | an old link opens the ONMS page; no twin is left to say anything |
 
 - **Computed** (`isComputedPlace`): a place counts as computed when its collection is one of `COMPUTED_COLLECTIONS`
@@ -237,13 +237,16 @@ test per state in `searchRank.test.ts`):
 
 A link written before the change opens the same place or layer, and the address bar takes the canonical url with
 `history.replaceState` (no history entry, so Back does not bounce). The rules are `src/lib/oldLinks.ts`, tested in
-`oldLinks.test.ts` with the client in front of a gazetteer in each of the three states. The gazetteer decides when an
-old id stops being its own page, not the app:
+`oldLinks.test.ts` with the client in front of a gazetteer in each of the three states. **A place's old id is an alias from
+the day its canonical place is published** (`readAliased`: the page asks for the canonical place first and for the id as
+asked only when there is none, or when that read fails), even while the old row is still in the index: once the
+indicators catalog is keyed by the new ids the old row is the same sanctuary with no indicators of its own (seen live
+on 2026-12-19, hence the rule). A layer's old slug stays its own page while the manifest lists it:
 
-| link | while the old id or slug is still published | once only the new one is |
+| link | while the old id or slug is still published | once the new one is published (a place), or only the new one is (a layer) |
 |---|---|---|
-| `/p/NMS:<CODE>` | the old place's own page, with the twin notice | the client reads `ONMS:<CODE>` (`getPlace` returns the row it read); the page becomes `/p/ONMS:<CODE>` with its query and hash (`movedPlace`, `movedUrl`), and what was read is handed to it, so the place is read once |
-| `/?place=NMS:<CODE>` | the old place on the map | the same, as `?place=ONMS:<CODE>` |
+| `/p/NMS:<CODE>` | before `ONMS:<CODE>` exists: the old place's own page | the page reads `ONMS:<CODE>` (`readAliased`) and becomes `/p/ONMS:<CODE>` with its query and hash (`movedPlace`, `movedUrl`); what was read is handed to it, so the place is read once |
+| `/?place=NMS:<CODE>` | before `ONMS:<CODE>` exists: the old place on the map | the same, as `?place=ONMS:<CODE>` |
 | `/l/places` | the old layer's page | the page of `noaa_sanctuaries`, as `/l/noaa_sanctuaries` (`currentSlug`: the client's layer functions take a slug as it is, so a slug from a url is read as the manifest lists it now) |
 | `/?layers=places:<colour>:<opacity>:<width>` | the old layer on the map | `?layers=noaa_sanctuaries:...` with the same colour, opacity and width, in its place in the draw order (`currentLayers`) |
 
