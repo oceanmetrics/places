@@ -29,10 +29,15 @@ def main(argv: list[str] | None = None) -> int:
       p.add_argument("--cache", type=Path, default=ROOT / "cache")
       p.add_argument("--version", help="release version written into every row (default: the config's)")
       p.add_argument("--delay", type=float, default=0.5, help="seconds between page requests")
-    if name in ("detect", "next-version"):
+      p.add_argument("--rebuild-geometry", nargs="*", metavar="CODE",
+                     help="for a collection that carries the geometry of an unchanged source file byte for byte "
+                          "(noaa_sanctuaries): build these places from their file anyway, e.g. FKNMS; with no code, "
+                          "every place. statistics cached for a rebuilt place are computed again")
+    if name in ("build", "detect", "next-version"):
       p.add_argument("--published-base", default=PUBLISHED,
                      help="the published catalog: its URL (read over https), or store:gazetteer for the store itself "
-                          "through om-publish.sh (what the sync workflow passes: the read it diffs against)")
+                          "through om-publish.sh (what the sync workflow passes: the read it diffs against, and where "
+                          "a build reads the geometry it carries)")
     if name == "detect":
       p.add_argument("--json-out", type=Path, help="write [{slug, changed, reason}] here")
   a = ap.parse_args(argv)
@@ -43,8 +48,9 @@ def main(argv: list[str] | None = None) -> int:
   if unknown:
     ap.error(f"unknown slug(s) {unknown}; have {list(cfgs)}")
   if a.cmd == "build":
+    rebuild = None if a.rebuild_geometry is None else (a.rebuild_geometry or ["*"])
     for slug in slugs:
-      print(json.dumps(build_layer(cfgs[slug], a.staging, a.cache, a.version, a.delay)))
+      print(json.dumps(build_layer(cfgs[slug], a.staging, a.cache, a.version, a.delay, a.published_base, rebuild)))
     return 0
   if a.cmd == "restac":
     for slug in slugs:

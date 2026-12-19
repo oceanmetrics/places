@@ -1,0 +1,121 @@
+{
+  "about": "bootstrap of noaa_sanctuaries 2.0.0 (gazetteer/onms.py): for each site, the zip its geometry in the published `places` collection was built from and the sha-256 of that geometry's WKB. a site whose zip on NOAA's page still has this sha-256 keeps that geometry byte for byte; hashes only, no geometry. once a published noaa_sanctuaries row records its own zip (`source_sha256`), that row is the earlier geometry and this file is no longer read for it.",
+  "geometry_from": {
+    "collection": "places",
+    "version": "2.0.0",
+    "file": "places/places.parquet",
+    "sha256": "8043b4ffae2d67ae5255b2d96804aa6776a21cc69854a9ff9f92d1f9e00c5e97",
+    "built_by": "erddap-places catalog/build_places.R",
+    "read": "2026-12-19"
+  },
+  "sites": {
+    "NMSAS": {
+      "zip_sha256": "193a0202dba3be8cf1c9951c8ea18f9d1d9723c6fd75ef4d10918081b64298a9",
+      "place_id": "NMS:NMSAS",
+      "wkb_sha256": "cb61d1cc8ba8abd318bfde978f99b2664c7fd02c24ae12f360b355e371194d85",
+      "wkb_bytes": 45391
+    },
+    "CINMS": {
+      "zip_sha256": "9c4162b0ec8d95b5872e4548ab0f4d804a06485ec8cdb4e9def21266b6f657ee",
+      "place_id": "NMS:CINMS",
+      "wkb_sha256": "b06cb757ac360c18a0292732b431d147f3ea1fc08cbe4db32b377e7353e81070",
+      "wkb_bytes": 126207
+    },
+    "CHNMS": {
+      "zip_sha256": "b15ad1f67af16972cb491cbfdf242bc9213c6b793c6876e22223350279bcc7bf",
+      "place_id": "NMS:CHNMS",
+      "wkb_sha256": "7a9e747191db196f00e2dc639f7bfea67ad6d3cebf1e63c217e2f1d8b7569338",
+      "wkb_bytes": 385330
+    },
+    "CBNMS": {
+      "zip_sha256": "41ba549976c5860085f9996727c86c9bcbac0eccd6fbfd80026a2f42db63b612",
+      "place_id": "NMS:CBNMS",
+      "wkb_sha256": "58c1d1320bafd06f9d545df3d89265050ee149c79224e3a14ebd06397f5bd521",
+      "wkb_bytes": 342
+    },
+    "FKNMS": {
+      "zip_sha256": "95c12569a921188c15334337313f5e2f39e1df33862c501f6c00339446f1ef0f",
+      "place_id": "NMS:FKNMS",
+      "wkb_sha256": "f2fe010d3b1f66c19eff3e2382f2ce8f891cc2d55cd614eebe9788320fbd27b7",
+      "wkb_bytes": 640042
+    },
+    "FGBNMS": {
+      "zip_sha256": "26e4c4e1be9b91097318c5c0083a976591f1610598ca053f8a3b7eb21313beee",
+      "place_id": "NMS:FGBNMS",
+      "wkb_sha256": "fef42d635736402249ac8e373399f01a40ee55d935dd3bed188010683599f41b",
+      "wkb_bytes": 4496
+    },
+    "GRNMS": {
+      "zip_sha256": "3c42e06f8895fd189d4a95d52224b5d32d3ca8f49b871b3b6f4e7dc263e2dfed",
+      "place_id": "NMS:GRNMS",
+      "wkb_sha256": "9af341dc7eafd620ff8e802f64a6a1589222146873bdfe7cd1c8dd06a505ac9f",
+      "wkb_bytes": 102
+    },
+    "GFNMS": {
+      "zip_sha256": "838f4b901c0dea98d37027dad87260855112a3654623e690bbdd376ac45b4e47",
+      "place_id": "NMS:GFNMS",
+      "wkb_sha256": "b44e63246c9afe16a195f804caad3db23f0ee07ec5189ec376ccb2df7ecda717",
+      "wkb_bytes": 428694
+    },
+    "HIHWNMS": {
+      "zip_sha256": "a8617c41d477b667cdbaef05b3f27756a4e8ec5d87ea56e71e9ae2c06f8c4573",
+      "place_id": "NMS:HIHWNMS",
+      "wkb_sha256": "7aa83f6b47fcd50ce95c1d427dc33ab2de9f962a88032556fbc84e1183338e78",
+      "wkb_bytes": 292530
+    },
+    "LONMS": {
+      "zip_sha256": "c42ba0e2806fafcb8316063be861b74e0ae3b065124479821ac66229d9557ac8",
+      "place_id": "NMS:LONMS",
+      "wkb_sha256": "6c5b97b8fa642fbe1991172076b02dbbc9e5cfe9530442abe024c763618b2ebe",
+      "wkb_bytes": 1238130
+    },
+    "MBPR": {
+      "zip_sha256": "6e2096ddb007cd7d16a012e767eb858028e31a140017c4d4226a27cef4caf398",
+      "place_id": "NMS:MBPR",
+      "wkb_sha256": "48f8033166c37b78b50a55aa1c03441cd0edfab53956efe9e024504650e964a7",
+      "wkb_bytes": 12814
+    },
+    "MNMS": {
+      "zip_sha256": "cdab0bb1e3cf0cc5e1d35f37132a32e0207d30a2d9189249043430e655993fb3",
+      "place_id": "NMS:MNMS",
+      "wkb_sha256": "3ed341e99bd3594f709badd3b38bac0ad5cdb5ddd20f8d4bb6327f494d147c5a",
+      "wkb_bytes": 806
+    },
+    "MBNMS": {
+      "zip_sha256": "83338c1bce533a4280629c36e6c505776087830678aef2ba980068ef3c7c922d",
+      "place_id": "NMS:MBNMS",
+      "wkb_sha256": "7f430e3d07eab9d56e1cea36c76ee1b4c53ecb453cc51d01e6188213a8e18cbd",
+      "wkb_bytes": 116496
+    },
+    "OCNMS": {
+      "zip_sha256": "5fdc270b972ddd53f2be767ee561c62bf892630d85cb7510b4c2583112e69673",
+      "place_id": "NMS:OCNMS",
+      "wkb_sha256": "40c4cdd6683b7eba9c431b12f38914142a1eb8ddd116a91b36c6962907481b36",
+      "wkb_bytes": 32458
+    },
+    "PMNM": {
+      "zip_sha256": "5088227d8237cd4b76bbfd66b5255d47e53241e7e1fbc6f7b2e6edae188c0256",
+      "place_id": "NMS:PMNM",
+      "wkb_sha256": "4e62930483de01ef577ea024be819d4254e23d35fac4d2826738293d03c8a4e0",
+      "wkb_bytes": 43299
+    },
+    "SBNMS": {
+      "zip_sha256": "6d3663d4d990871ba06ee2286a42525e5d4e1d5da40e847d513e29088be931fb",
+      "place_id": "NMS:SBNMS",
+      "wkb_sha256": "27c81224cc2c0dd70df08e51a16e3fe8fab77cc9b87ca91a9a552f93b0ae1743",
+      "wkb_bytes": 486
+    },
+    "TBNMS": {
+      "zip_sha256": "312437ba5e7674a25866d196e7fb0fc52c066c068a0c498bfe4e7b087f80c040",
+      "place_id": "NMS:TBNMS",
+      "wkb_sha256": "bcdabbf5c479e047fd7f627b94a0d3d6e278d7e7e552505be3eb81f5d774e302",
+      "wkb_bytes": 1687018
+    },
+    "WSCNMS": {
+      "zip_sha256": "526fa36265c04c9cb06100feac68496af90dec87b23dafd9e9001bae7969f734",
+      "place_id": "NMS:WSCNMS",
+      "wkb_sha256": "275ea62191d1435a4e157dce4497f8360404b9ff81896e365bfdcaf1f2b43a40",
+      "wkb_bytes": 45062
+    }
+  }
+}

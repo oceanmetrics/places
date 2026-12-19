@@ -6,7 +6,8 @@
 # change detection (gazetteer/pipeline.py `detect`): per source, the ArcGIS layer's `editingInfo.dataLastEditDate` and
 # record count (two tiny requests) are compared with the provenance.json published next to the collection; a layer
 # that serves no edit date (BOEM Pacific map service) is compared on its payload checksum, the NOAA zip on its HTTP
-# validators. nothing changed = nothing rebuilt = nothing published. a collection that is not published yet (the held
+# validators, NOAA ONMS's GIS data page (noaa_sanctuaries) on its list of zips and each zip's validators. nothing
+# changed = nothing rebuilt = nothing published. a collection that is not published yet (the held
 # mr_*, noaa_esa_critical_habitat, fws_critical_habitat_final: catalog/staging/RUNBOOK_PUBLISH.md) is never published
 # here; publish it by hand first.
 #
@@ -64,7 +65,8 @@ jobs:
     runs-on: [self-hosted, macmini]
     timeout-minutes: 180
     env:
-      # the published catalog as detect and next-version read it: the store itself, through om-publish.sh get
+      # the published catalog as detect, next-version and build read it (build: the rows whose geometry noaa_sanctuaries
+      # carries byte for byte while their zip is unchanged): the store itself, through om-publish.sh get
       ORIGIN: store:gazetteer
       # every upload and every store read goes through oceanmetrics/platform scripts/om-publish.sh (never deletes),
       # checked out below; its keys stay on the host (~/.config/oceanmetrics/rclone-r2.sh)
@@ -132,7 +134,7 @@ jobs:
           built=""
           for slug in ${{ steps.detect.outputs.changed }}; do
             version=$(uv run build.py next-version --slug "$slug" --published-base "$ORIGIN")
-            if uv run build.py build --slug "$slug" --version "$version"; then
+            if uv run build.py build --slug "$slug" --version "$version" --published-base "$ORIGIN"; then
               built="$built $slug:$version"
             else
               failed="$failed $slug"

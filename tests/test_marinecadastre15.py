@@ -1,5 +1,6 @@
-"""the MarineCadastre first-15 collections (13 here: the MPA Inventory is `mpa_inventory`, see test_mpa_gebco.py): id
-patterns per authority, licence on every row, line geometry rules, and checks on the staged outputs (skipped for a collection that was not built)."""
+"""the MarineCadastre first-15 collections (12 here: the MPA Inventory is `mpa_inventory`, see test_mpa_gebco.py, and
+`noaa_sanctuaries` is built from NOAA ONMS's own GIS data page since 2.0.0, see test_onms.py): id patterns per authority,
+licence on every row, line geometry rules, and checks on the staged outputs (skipped for a collection that was not built)."""
 import re
 
 import pyarrow.parquet as pq
@@ -22,7 +23,7 @@ CFGS = load_all(ROOT / "sources")
 
 # slug -> (features served 2026-10-08, geometry type id: 5 MultiLineString / 6 MultiPolygon)
 MC15 = {
-  "noaa_sanctuaries": (47, 6), "noaa_nerrs": (30, 6), "noaa_marine_monuments": (32, 6),
+  "noaa_nerrs": (30, 6), "noaa_marine_monuments": (32, 6),
   "noaa_state_lateral_boundaries": (19, 5), "noaa_state_submerged_lands": (483, 6), "noaa_maritime_limits": (246, 5),
   "noaa_hapc": (237, 6), "noaa_esa_critical_habitat": (2114, 6), "fws_critical_habitat_final": (803, 6),
   "fws_critical_habitat_proposed": (70, 6), "noaa_vessel_routing_measures": (327, 6), "noaa_submarine_cables": (2816, 6),
@@ -30,7 +31,6 @@ MC15 = {
 }
 # slug -> (authority, a valid example id, an id that must not match)
 IDS = {
-  "noaa_sanctuaries": ("ONMS", "ONMS:chumash-heritage-national-marine-sanctuary", "ONMS:Chumash"),
   "noaa_nerrs": ("NERRS", "NERRS:ACE", "NERRS:ace"),
   "noaa_marine_monuments": ("MC", "MC:monuments:mariana-trench", "MC:monument:x"),
   "noaa_state_lateral_boundaries": ("MC", "MC:state_lateral:23-33", "MC:state_lateral:23 - 33"),
@@ -55,8 +55,14 @@ def staged(slug):
 
 # config rules --------------------------------------------------------------------------------------------------------
 
-def test_all_thirteen_configs_are_present_and_valid():
-  assert len(MC15) == 13 and set(MC15) <= set(CFGS)
+def test_all_twelve_configs_are_present_and_valid():
+  assert len(MC15) == 12 and set(MC15) <= set(CFGS)
+
+
+def test_noaa_sanctuaries_is_no_longer_built_from_the_marinecadastre_layer():
+  # 47 unit polygons of the Hosted/NationalMarineSanctuaries FeatureServer until 1.1.1; ONMS's GIS data page since 2.0.0
+  kinds = {s["kind"] for s in CFGS["noaa_sanctuaries"]["sources"]}
+  assert kinds == {"onms_gis_page"} and "noaa_sanctuaries" not in MC15
 
 
 def test_noaa_mpa_inventory_is_retired_in_favour_of_mpa_inventory():
@@ -98,17 +104,6 @@ def test_a_config_with_an_unknown_geometry_type_is_rejected():
 
 
 # id, status and name rules (synthetic fixtures) ----------------------------------------------------------------------
-
-def test_sanctuary_sections_get_a_second_id_segment_and_whole_sites_do_not():
-  cfg = CFGS["noaa_sanctuaries"]["place_id"]
-  attrs = [{"sitename": "Channel Islands National Marine Sanctuary", "unitname": "Santa Barbara Section"},
-           {"sitename": "Chumash Heritage National Marine Sanctuary", "unitname": None}]
-  ids = build_place_ids(cfg, attrs)
-  assert ids == ["ONMS:channel-islands-national-marine-sanctuary:santa-barbara-section",
-                 "ONMS:chumash-heritage-national-marine-sanctuary"]
-  check_place_ids(ids, cfg["pattern"])
-  assert render(CFGS["noaa_sanctuaries"]["name"], attrs[0]) == "Channel Islands National Marine Sanctuary - Santa Barbara Section"
-
 
 def test_regression_danger_zone_repeats_are_suffixed_in_objectid_order_not_an_error():
   cfg = CFGS["usace_danger_zones"]["place_id"]
@@ -235,13 +230,6 @@ def test_staged_provenance_carries_the_item_licence_text(slug):
     assert s.get("source_license")                                       # the item's licenseInfo, verbatim
     if slug != "noaa_esa_critical_habitat":                               # that item has no accessInformation
       assert s.get("source_attribution")
-
-
-def test_staged_california_sanctuaries_and_antimeridian_lines():
-  d = staged("noaa_sanctuaries")
-  ids = set(pq.read_table(d / "places.parquet", columns=["place_id"]).column("place_id").to_pylist())
-  assert "ONMS:chumash-heritage-national-marine-sanctuary" in ids
-  assert "ONMS:channel-islands-national-marine-sanctuary:santa-barbara-section" in ids
 
 
 def test_staged_maritime_limits_have_three_components_and_cross_the_dateline_in_two_parts():
