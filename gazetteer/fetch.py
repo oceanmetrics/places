@@ -31,7 +31,11 @@ SHP_SIDECARS = {".shp", ".shx", ".dbf", ".prj", ".cpg"}
 
 @dataclasses.dataclass
 class SourceResult:
-  """one fetched source: features (properties + shapely geometry in EPSG:4326), field types and provenance."""
+  """one fetched source: features (properties + shapely geometry in EPSG:4326), field types and provenance.
+
+  a feature may carry its own `source_url` and `data_last_edit` next to `properties` and `geometry`, for a source made of
+  one file per place (onms_gis_page: one zip per sanctuary); `table.build_rows` then writes those on the row instead of
+  the source's."""
   features: list[dict]
   fields: list[dict]                 # [{"name", "type"}], type in int | float | string | date
   source_url: str
@@ -251,6 +255,39 @@ def extract_stem(zip_path: Path, out_dir: Path, stem: str) -> tuple[Path, dt.dat
   if not shp.exists():
     raise FileNotFoundError(f"{zip_path} has no {stem}.shp")
   return shp, newest.date()
+
+
+def is_resource_fork(member: str) -> bool:
+  """a macOS resource fork inside a zip (`__MACOSX/...`, `._name`): 244 bytes named like the file, never the file."""
+  p = Path(member)
+  return "__MACOSX" in p.parts or p.name.startswith("._")
+
+
+def geographic_stem(zip_path: Path) -> str:
+  """the stem of the one geographic (longitude / latitude) shapefile in a zip, for `extract_stem`.
+
+  resource forks are skipped; of several shapefiles the one whose .prj is a geographic CRS is taken (NOAA ships the
+  Papahanaumokuakea boundary with a projected Albers twin). none, more than one, or a stem that two folders of the zip
+  share (`extract_stem` ignores member paths) is an error that names the zip and its shapefiles.
+  """
+  import pyproj
+
+  with zipfile.ZipFile(zip_path) as z:
+    names = [i.filename for i in z.infolist() if not i.is_dir() and not is_resource_fork(i.filename)]
+    shps = [Path(n) for n in names if n.lower().endswith(".shp")]
+    found = list(shps)
+    if len(shps) > 1:
+      prj = {str(Path(n).with_suffix("")).lower(): n for n in names if n.lower().endswith(".prj")}
+      def geographic(p: Path) -> bool:
+        member = prj.get(str(p.with_suffix("")).lower())
+        return bool(member) and pyproj.CRS.from_wkt(z.read(member).decode("utf-8", errors="replace")).is_geographic
+      shps = [p for p in shps if geographic(p)]
+  if len(shps) != 1:
+    raise ValueError(f"{zip_path.name}: expected one geographic shapefile, found {len(shps)} among {sorted(str(p) for p in found)}")
+  stem = shps[0].stem
+  if sum(p.stem.lower() == stem.lower() for p in found) != 1:
+    raise ValueError(f"{zip_path.name}: two shapefiles are named {stem} ({sorted(str(p) for p in found)})")
+  return stem
 
 
 def read_shapefile(shp: Path, segmentize_m: float | None = None) -> tuple[list[dict], list[dict]]:

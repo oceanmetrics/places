@@ -53,6 +53,17 @@ def test_feature_without_a_polygon_is_dropped_and_reported(tmp_path):
   assert t.num_rows == 1 and len(dropped) == 1 and "no polygon" in dropped[0]
 
 
+def test_a_feature_with_its_own_source_url_and_edit_date_puts_them_on_its_row(tmp_path):
+  # a source made of one file per place (onms_gis_page: one zip per sanctuary); the other rows keep the source's
+  cfg = lease_cfg(tmp_path, event_rows=[])
+  res = lease_result([(1, "OCS-A 0001", "Commercial", "X", square(0, 0)), (2, "OCS-A 0002", "Commercial", "Y", square(5, 5))])
+  res.features[1].update(source_url="https://example.test/files/two.zip", data_last_edit="2017-07-28T21:26:38Z")
+  rows, _, _ = build_rows(cfg, [res])
+  assert [r["source_url"] for r in rows] == ["https://example.test/FeatureServer/8", "https://example.test/files/two.zip"]
+  assert [r["source_date"].isoformat() for r in rows] == ["2025-03-04", "2017-07-28"]
+  assert [r["status_date"] for r in rows] == ["2025-03-04", "2017-07-28"]        # status.date: data_last_edit
+
+
 def test_antimeridian_crossing_geometry_is_split_in_the_table(tmp_path):
   wrapped = Polygon([(170, 50), (-170, 50), (-170, 60), (170, 60), (170, 50)])
   _, _, _, _, t = build(tmp_path, [(1, "OCS-A 0001", "Commercial", "X", wrapped)])
@@ -136,6 +147,43 @@ def test_written_row_groups_prune_a_place_id_lookup(tmp_path):
   assert hit == [123]
   # statistics only for place_id and bbox: the name-like columns carry none (a small footer)
   assert not md.row_group(0).column(1).is_stats_set
+
+
+def test_a_feature_with_wkb_keeps_those_bytes_and_is_not_cleaned_again(tmp_path):
+  # a geometry carried from an earlier build (onms_gis_page, an unchanged zip): clockwise shell, another ring start
+  cfg = lease_cfg(tmp_path, event_rows=[])
+  ring = [(1, 1), (1, 2), (2, 2), (2, 1), (1, 1)]
+  carried = shapely.MultiPolygon([Polygon(ring)])
+  wkb = shapely.to_wkb(carried, output_dimension=2, byte_order=1)
+  res = lease_result([(1, "OCS-A 0001", "Commercial", "X", square(0, 0)), (2, "OCS-A 0002", "Commercial", "Y", carried)])
+  res.features[1]["wkb"] = wkb
+  rows, fields, dropped = build_rows(cfg, [res])
+  t = to_table(rows, fields)
+  first, second = t.column("geometry").to_pylist()
+  assert second == wkb and not dropped
+  assert first == shapely.to_wkb(shapely.MultiPolygon([square(0, 0)]), output_dimension=2, byte_order=1)   # cleaned as ever
+  assert t.column("bbox").to_pylist()[1] == {"xmin": 1.0, "ymin": 1.0, "xmax": 2.0, "ymax": 2.0}
+  # without `wkb` the same feature is cleaned: the shell is turned counter-clockwise and the bytes differ
+  res.features[1].pop("wkb")
+  rows, fields, _ = build_rows(cfg, [res])
+  again = to_table(rows, fields).column("geometry").to_pylist()[1]
+  assert again != wkb and shapely.from_wkb(again).equals(carried)
+
+
+def test_orientation_is_stated_only_when_every_ring_winds_counterclockwise(tmp_path):
+  from gazetteer.table import geo_metadata
+  cfg = lease_cfg(tmp_path, event_rows=[])
+  res = lease_result([(1, "OCS-A 0001", "Commercial", "X", square(0, 0)), (2, "OCS-A 0002", "Commercial", "Y", square(3, 3))])
+  rows, fields, _ = build_rows(cfg, [res])
+  assert geo_metadata(to_table(rows, fields))["columns"]["geometry"]["orientation"] == "counterclockwise"
+  clockwise = shapely.MultiPolygon([Polygon([(3, 3), (3, 4), (4, 4), (4, 3), (3, 3)])])
+  res.features[1].update(geometry=clockwise, wkb=shapely.to_wkb(clockwise, output_dimension=2, byte_order=1))
+  rows, fields, _ = build_rows(cfg, [res])
+  t = to_table(rows, fields)
+  geo = geo_metadata(t)["columns"]["geometry"]
+  assert "orientation" not in geo and geo["geometry_types"] == ["MultiPolygon"]
+  write_geoparquet(t, tmp_path / "p.parquet", {})
+  assert check_parquet(tmp_path / "p.parquet", cfg) == []                   # a valid file all the same
 
 
 def test_check_parquet_flags_row_groups_larger_than_the_writer_makes(tmp_path):
