@@ -50,6 +50,19 @@ def test_block_ids_strip_padding_and_skip_an_empty_sub_block():
   assert render(t, {"PROTRACTION_NUMBER": "NI17-09", "BLOCK_NUMBER": " 6224", "SUB_BLOCK": "A"}) == "BOEM:WPA-BLK:NI17-09-6224-A"
 
 
+def test_a_slugged_name_takes_a_second_id_segment_only_when_its_unit_is_named():
+  # the template of noaa_sanctuaries until 1.1.1 (47 unit polygons; one row per sanctuary by site code since 2.0.0)
+  cfg = {"template": "X:{sitename|slug}{unitname|slug|prefix::}", "pattern": "^X:[a-z0-9-]+(:[a-z0-9-]+)?$"}
+  attrs = [{"sitename": "Channel Islands National Marine Sanctuary", "unitname": "Santa Barbara Section"},
+           {"sitename": "Chumash Heritage National Marine Sanctuary", "unitname": None}]
+  ids = build_place_ids(cfg, attrs)
+  assert ids == ["X:channel-islands-national-marine-sanctuary:santa-barbara-section",
+                 "X:chumash-heritage-national-marine-sanctuary"]
+  check_place_ids(ids, cfg["pattern"])
+  assert render("{sitename}{unitname|prefix: - }", attrs[0]) == "Channel Islands National Marine Sanctuary - Santa Barbara Section"
+  assert render("{sitename}{unitname|prefix: - }", attrs[1]) == "Chumash Heritage National Marine Sanctuary"
+
+
 def test_map_filter_and_whitespace_collapse():
   maps = {"names": {"SOC": "Southern California"}}
   assert render("{PA|map:names} Planning Area", {"PA": "SOC"}, maps) == "Southern California Planning Area"
