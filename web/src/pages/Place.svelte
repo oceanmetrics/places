@@ -14,7 +14,7 @@
   import { loadErddapLayers } from '../lib/map/gridKind'
   import { gridKeyParts, stageLine, stepKind, type ErddapLayer, type GridProgress } from '../lib/map/gridLayer'
   import { buildSearch, parseView } from '../lib/grammar'
-  import { compareHref, DEFAULT_LAYER, EMPTY_LAYER_LINE, nowMonth, PAGE_ANCHORS } from '../lib/thenNow'
+  import { compareHref, DEFAULT_LAYER, EMPTY_LAYER_LINE, nowMonth, PAGE_ANCHORS, recordLayer } from '../lib/thenNow'
   import { handOver, movedPlace, movedUrl, readAliased, takeOver } from '../lib/oldLinks'
   import { loc, navigate } from '../lib/router.svelte'
   import { replacedBy } from '../lib/searchRank'
@@ -88,7 +88,9 @@
   const polygon = $derived(!!feature && /Polygon$/.test(feature.geometry?.type ?? ''))
   const murSst = $derived(erddap.find((l) => DEFAULT_LAYER.startsWith(`grid:${l.id}:`)) ?? null)
   const emptyThenNow = $derived(murSst ? compareHref({ place: id, layer: DEFAULT_LAYER, t: nowMonth(null, murSst.time), coll: ownColl }) : null)
-  const addDefault = () => navigate(loc.path + buildSearch({ layer: DEFAULT_LAYER, t: null }, loc.search), { replace: true })
+  // a computed sanctuary's empty map leads with the layer its record is of (thenNow.ts `recordLayer`); MUR SST stays beside it
+  const lead = $derived(recordLayer(ownColl, id, erddap.map((l) => l.id)))
+  const addLayer = (layer: string) => navigate(loc.path + buildSearch({ layer, t: null }, loc.search), { replace: true })
   // the Species section's EOV chip and taxon box are the query's `eov=` and `taxon=` (a replace, like the layer: no history entry per click)
   const setSpeciesFilter = (v: { eov?: string | null; taxon?: string | null }) => navigate(loc.path + buildSearch(v, loc.search) + location.hash, { replace: true })
   const bbox = $derived(((feature?.bbox ?? row?.bbox) as Box | undefined) ?? null)
@@ -141,7 +143,8 @@
           <span>{EMPTY_LAYER_LINE}</span>
           {#if murSst}
             <span class="acts">
-              <button class="btn small" type="button" onclick={addDefault}>MUR SST, latest month</button>
+              {#if lead}<button class="btn small" type="button" onclick={() => addLayer(lead)}>Sea surface temperature, daily, with its record</button>{/if}
+              <button class="btn small" class:secondary={!!lead} type="button" onclick={() => addLayer(DEFAULT_LAYER)}>MUR SST, latest month</button>
               {#if emptyThenNow}<a class="btn secondary small" href={emptyThenNow} target="_blank" rel="noopener">Then vs Now ↗</a>{/if}
             </span>
           {:else}
@@ -156,6 +159,8 @@
           <m.default layers={erddap} layerKey={view.layer} t={view.t} {legend} placeId={id} coll={ownColl} {progress} />
         {/await}
       </div>
+      <!-- the place's record of that layer, tied to the map's date (a lazy chunk: timeBar.ts) -->
+      {#if view.layer}{#await import('../lib/TimeBar.svelte') then m}<m.default placeId={id} {name} layerKey={view.layer} t={view.t} layers={erddap} {legend} />{/await}{/if}
     {/if}
 
     <Indicators placeId={id} {layer} {copies} />

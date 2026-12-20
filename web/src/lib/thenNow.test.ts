@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareHref, DEFAULT_LAYER, inPageAnchor, monthOf, nowMonth, PAGE_ANCHORS, yearsBefore } from './thenNow'
+import { compareHref, DEFAULT_LAYER, inPageAnchor, monthOf, nowMonth, PAGE_ANCHORS, RECORD_LAYER, recordLayer, yearsBefore } from './thenNow'
 
 describe('monthOf', () => {
   it('reads a month, a day and a year as the month picker does', () => {
@@ -70,5 +70,21 @@ describe('the hero line', () => {
     expect(inPageAnchor({ ...here, hash: '' }, here)).toBe(false)
     expect(inPageAnchor({ pathname: '/places/p/NMS:FGBNMS', search: here.search, hash: '#species' }, here)).toBe(false)
     expect(inPageAnchor({ pathname: here.pathname, search: '', hash: '#species' }, here)).toBe(false)
+  })
+})
+
+describe('recordLayer', () => {
+  const ids = ['jplMURSST41mday', 'dhw_5km']
+  it('leads a computed sanctuary with the layer its record is of, by either id form', () => {
+    expect(recordLayer('noaa_sanctuaries', 'ONMS:FKNMS', ids)).toBe('grid:dhw_5km:CRW_SST')
+    expect(recordLayer('places', 'NMS:FKNMS', ids)).toBe(RECORD_LAYER)
+  })
+  it('leaves any other place with MUR SST alone, as before', () => {
+    expect(recordLayer('mr_eez', 'MRGID:8371', ids)).toBeNull()
+    expect(recordLayer(null, 'ONMS:FKNMS', ids)).toBeNull()
+    expect(recordLayer('noaa_sanctuaries', 'ONMS:florida-keys-national-marine-sanctuary', ids)).toBeNull()
+  })
+  it('offers nothing the catalog does not hold', () => {
+    expect(recordLayer('noaa_sanctuaries', 'ONMS:FKNMS', ['jplMURSST41mday'])).toBeNull()
   })
 })

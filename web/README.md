@@ -100,6 +100,30 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    years>&layer=<the layer>&place=<id>`: `coll:noaa_sanctuaries` for `ONMS:<CODE>`, and `coll:places` for an `NMS:<CODE>` page while it is still published; Now is the
    picker's month, else the layer's latest; a place that is not a computed sanctuary opens over itself, `pi=<id>`). The swipe,
    the difference and the year-range Then live there, not here.
+   **The time bar** (`src/lib/TimeBar.svelte`, a lazy chunk loaded when a layer is under the map; rules in
+   `src/lib/timeBar.ts`, the reads in `src/lib/statsRead.ts`): under the layer line, the place's own record of that layer
+   with a cursor at the map's date. The record is the place's file of the published statistics collection
+   (`store('gazetteer/stats/')`: the Item `items/<dataset>_<variable>_<place id, ':' as '-'>.json`, then its parquet, read
+   whole with hyparquet, no DuckDB); a sanctuary whose unit is still pending under `ONMS:<CODE>` is read from the Item of
+   its earlier id `NMS:<CODE>` and the caption says so (`itemUrls`, the carry rule of the statistics adapter). The line is
+   the place mean (`mean_wt`, else `mean`), the band its spread inside the place (±1 `sd`), the dashes **the usual for the
+   day**: the mean of that calendar day (that month, for a monthly record) over the record's full years, which the caption
+   names (`fullYears`, `usual`). The readout is statistical only: "+0.73 °C relative to the usual for this day in its own
+   record (1986 to 2025)", never better or worse. The date is the query's `t`, written as the layer control writes it
+   (`replace`, no history entry per step), so the map re-slices on its own: a click or a drag on the chart shows at once
+   and is sent on release, a run of arrow keys after a 250 ms pause, so each stop is one ERDDAP request; ◀ ▶ move by the
+   record's step, or by a week, month or year; Latest drops `t`; Record high and Record low go to those dates; Play steps
+   on only once the slice of the step before has drawn (`sliceDrawn`: the legend names that day), waits 0.7 s (1.5 s under
+   reduced motion) and stops at the end. The window is 30 days, 1 year, 5 years or All (`presetChoices`), follows the
+   cursor, and is the band of the whole-record strip, which drags whole or by an edge; a window with more than two steps a
+   pixel draws each pixel's lowest to highest (`columns`). The chart is a slider with the text alternative `chartAlt`.
+   A layer with no record of the place (MUR SST: none is computed) keeps the step controls over the dataset's own time
+   extent, its last step asked of the dataset's ERDDAP (`latestStep`, `time[last]`), says in words that no series is
+   computed, and offers the layer that has one; a categorical record (classes, not a mean) is not charted. **The lead
+   layer**: the empty map of a computed sanctuary leads with "Sea surface temperature, daily, with its record"
+   (`thenNow.ts` `recordLayer`, `RECORD_LAYER` = `grid:dhw_5km:CRW_SST`), so the first click shows the map and its series
+   together; "MUR SST, latest month" stays beside it. Not here yet: one colour scale across the days (each slice is
+   stretched to its own range until the slot is given a `domain`), a hover readout, the window in the link.
    **Try these** (Ben 2026-10-23; `src/lib/tryThese.ts`, drawn by `TryThese.svelte`): the home page under the search (until a
    search or a place replaces it) and the Data page (`/docs`) list five examples: three Place pages (Channel Islands with
    `?layer=grid:jplMURSST41mday:sst` under the map, Flower Garden Banks, the Senegalese EEZ `MRGID:8371`) and two ways out, in a
@@ -352,6 +376,13 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 | rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, 2.5 kB since 2026-12-20) | 21.2 kB (2026-12-20) | 24 kB |
 | CSS | the site's styles | 3.5 kB | 5 kB |
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
+
+Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 31 kB: the bar is a lazy chunk of 9.9 kB
+(`TimeBar.svelte` with its rules and the statistics reader) beside 18.7 kB already there; measured 28.6 kB, with about
+10 % headroom. **entry JS** 172 -> 173 kB: the bar itself is lazy, but its hook-up is not (the import and its props in the
+place page, the lead-layer button of a sanctuary's empty map, and 27 more names the entry exports to the first lazy
+chunk that draws a chart with Svelte): +0.4 kB on the 171.7 kB the entry had reached, measured 172.1 kB, and no headroom
+added, so the next addition to the entry has to pay for itself.
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG
