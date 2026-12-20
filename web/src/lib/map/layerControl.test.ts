@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { toErddapLayer } from './gridLayer'
-import { atLabel, controlValue, layerChoices, legendLine, sourceLinks } from './layerControl'
+import { MISSING_DATASET } from './gridLayer'
+import { DEFAULT_LAYER } from '../thenNow'
+import { atLabel, controlValue, FALLBACK_LAYER, fallbackLayer, layerChoices, legendLine, sourceLinks } from './layerControl'
 
 const MUR = toErddapLayer('jplMURSST41mday', {
   title: 'JPL MUR SST v4.1 — monthly mean', 'erddap:protocol': 'griddap', 'erddap:base_url': 'https://erddap.oceanmetrics.io/erddap',
@@ -96,5 +98,24 @@ describe('where the data is', () => {
     expect(sourceLinks(own).map((x) => x.href)).toEqual(['https://erddap.oceanmetrics.io/erddap/griddap/jplMURSST41mday.html'])
     expect(sourceLinks({ ...own, id: 'calcofi_bottle', protocol: 'tabledap' })[0].href).toBe('https://erddap.oceanmetrics.io/erddap/tabledap/calcofi_bottle.html')
     expect(sourceLinks(DHW)).toEqual([])                                // an entry that names no server links nothing
+  })
+})
+
+describe('another layer when the default one is not on its server', () => {
+  const missing = `no data: erddap.oceanmetrics.io ${MISSING_DATASET}`
+  const catalog = [{ id: 'jplMURSST41mday' }, { id: 'dhw_5km' }]
+
+  it('offers Coral Reef Watch SST under the one-click default when its server says it does not hold it', () => {
+    expect(fallbackLayer(DEFAULT_LAYER, missing, catalog)).toBe(FALLBACK_LAYER)
+    expect(FALLBACK_LAYER).toBe('grid:dhw_5km:CRW_SST')
+  })
+
+  it('offers nothing for another failure, another layer, a layer that draws, or a catalog without the other one', () => {
+    expect(fallbackLayer(DEFAULT_LAYER, 'no data: erddap.oceanmetrics.io did not answer (HTTP 503 Service Unavailable, 6 tries)', catalog)).toBeNull()
+    expect(fallbackLayer('grid:cmems_salinity:sos', missing, catalog)).toBeNull()
+    expect(fallbackLayer(FALLBACK_LAYER, missing, catalog)).toBeNull()
+    expect(fallbackLayer(DEFAULT_LAYER, null, catalog)).toBeNull()
+    expect(fallbackLayer(null, missing, catalog)).toBeNull()
+    expect(fallbackLayer(DEFAULT_LAYER, missing, [{ id: 'jplMURSST41mday' }])).toBeNull()
   })
 })

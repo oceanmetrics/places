@@ -2,7 +2,7 @@ import { PatientFetchError } from '@oceanmetrics/engine'
 import { describe, expect, it } from 'vitest'
 import {
   axisSteps, boxCells, erddapEntries, gridCredit, gridKeyParts, gridTitle, isAuxVariable, layerTitle, overBudget,
-  periodLabel, periodOf, problemText, stageLine, stepDate, stepKind, stepLabel, toErddapLayer, unitLabel, withRetries,
+  datasetMissing, MISSING_DATASET, periodLabel, periodOf, problemText, saysDatasetMissing, stageLine, stepDate, stepKind, stepLabel, toErddapLayer, unitLabel, withRetries,
 } from './gridLayer'
 
 const MUR = toErddapLayer('jplMURSST41mday', {
@@ -120,6 +120,30 @@ describe('a server that drops requests', () => {
     n = 0
     await expect(withRetries(async () => { n++; throw new Error('404') }, 2, 0)).rejects.toThrow('404')
     expect(n).toBe(2)
+  })
+
+  // regression (2026-12-20, live): the monthly MUR pointer was down, the engine asked each request six times and the page
+  // asked the engine four times, so "Reading the dataset's grid…" stood for 60 s before the legend said anything
+  it('does not ask again a server that says it does not hold the dataset', async () => {
+    const e = new PatientFetchError('erddap.oceanmetrics.io', 'HTTP 404 (unknown datasetID)', 6, 'https://erddap.oceanmetrics.io/erddap/info/jplMURSST41mday/index.json', 404)
+    let n = 0
+    await expect(withRetries(async () => { n++; throw e }, 4, 0)).rejects.toBe(e)
+    expect(n).toBe(1)
+  })
+
+  it('knows a missing dataset from any other failure, and says it as that', () => {
+    const gaveUp = new PatientFetchError('erddap.oceanmetrics.io', 'HTTP 404 (unknown datasetID)', 6, 'https://erddap.oceanmetrics.io/erddap/griddap/jplMURSST41mday.parquet?x', 404)
+    expect(datasetMissing(gaveUp)).toBe(true)
+    expect(datasetMissing(new Error('404 Not Found from ERDDAP: <html>Error {\n code=404;\n message="Not Found: Currently unknown datasetID"}</html>'))).toBe(true)
+    expect(datasetMissing(new PatientFetchError('h', 'HTTP 503 Service Unavailable', 6, 'https://h/x', 503))).toBe(false)
+    expect(datasetMissing(new Error('https://h/erddap/griddap/x.json?longitude: 404 Not Found'))).toBe(false)
+    expect(datasetMissing(new TypeError('Failed to fetch'))).toBe(false)
+    expect(problemText(gaveUp)).toBe(`erddap.oceanmetrics.io ${MISSING_DATASET}`)
+    // the engine's words with no host property on the error (a copy of its message): the host is read from them
+    expect(problemText(new Error(gaveUp.message))).toBe(`erddap.oceanmetrics.io ${MISSING_DATASET}`)
+    expect(saysDatasetMissing(`no data: erddap.oceanmetrics.io ${MISSING_DATASET}`)).toBe(true)
+    expect(saysDatasetMissing('no data: erddap.oceanmetrics.io did not answer (HTTP 503 Service Unavailable, 6 tries)')).toBe(false)
+    expect(saysDatasetMissing(null)).toBe(false)
   })
 
   it('stops at once when the caller has gone', async () => {

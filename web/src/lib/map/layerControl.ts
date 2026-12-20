@@ -2,7 +2,8 @@
 // this is in the page's first load): the "Layer under the map" choices, what the period control shows, the legend
 // line, and where the data is. plain functions; the catalog entry, the period's words and the step's are gridLayer.ts.
 import { parseLayerParam } from '../grammar'
-import { capital, hostOf, isAuxVariable, periodLabel, periodOf, stepDate, stepLabel, type ErddapLayer, type StepPick } from './gridLayer'
+import { DEFAULT_LAYER } from '../thenNow'
+import { capital, hostOf, isAuxVariable, periodLabel, periodOf, saysDatasetMissing, stepDate, stepLabel, type ErddapLayer, type StepPick } from './gridLayer'
 
 // ---- the picker ----
 
@@ -96,4 +97,20 @@ export function legendLine(l: LegendLike, when?: string | null, loading = false)
   const range = l.ramp && !loading ? ` · ${num(l.ramp.min)} to ${num(l.ramp.max)}${l.units ? ` ${l.units}` : ''}` : ''
   const state = l.problem ? ` · ${l.problem}` : !loading && (l.ramp || l.classes?.length) ? '' : ' · loading the slice…'
   return `Layer: ${l.title} at ${at} · ${l.via}${range}${state}`
+}
+
+// ---- another layer when the default's server does not hold it ----
+
+/** the layer offered in the default's place: Coral Reef Watch SST, daily at 5 km, read from another server than MUR's */
+export const FALLBACK_LAYER = 'grid:dhw_5km:CRW_SST'
+export const FALLBACK_LABEL = 'Show Coral Reef Watch SST instead'
+
+/**
+ * the other layer to offer under a failed one: only for the one-click default (thenNow.ts `DEFAULT_LAYER`), only when its
+ * server says it does not hold the dataset (the mirror's pointer to MUR drops out for hours, and the page's first button
+ * was then a dead end), and only when the catalog lists the other one. the same rule as the indicators Map's
+ */
+export function fallbackLayer(layer: string | null | undefined, problem: string | null | undefined, layers: readonly Pick<ErddapLayer, 'id'>[]): string | null {
+  if (layer !== DEFAULT_LAYER || !saysDatasetMissing(problem)) return null
+  return layers.some((l) => FALLBACK_LAYER.startsWith(`grid:${l.id}:`)) ? FALLBACK_LAYER : null
 }
