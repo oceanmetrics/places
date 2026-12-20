@@ -4,7 +4,7 @@
   import { BASE, loadManifest, manifest } from '../lib/data.svelte'
   import { layerLabel } from '@oceanmetrics/places'
   import { layerPageTitle } from '../../scripts/shell-lib.mjs'
-  import { calcofiLink, collectionDir, collectionUrl, derivedLine, drawable, fmtDate, fmtN, layerPath, parquetUrl, viaTitle, withBase } from '../lib/helpers'
+  import { calcofiLink, collectionDir, collectionUrl, derivedLine, drawable, fmtDate, fmtN, fileLinks, layerPath, noFileLine, offersFiles, viaTitle, withBase } from '../lib/helpers'
   import { currentSlug, movedUrl } from '../lib/oldLinks'
   import { navigate } from '../lib/router.svelte'
 
@@ -19,6 +19,7 @@
   const layer = $derived(manifest.layers.find((l) => l.slug === slug))
   $effect(() => { document.title = layerPageTitle(layer ? layer.title : slug) })
   const sel = $derived([{ slug, colour: null, opacity: null, width: null }])
+  const files = $derived(fileLinks(layer, BASE))
   const tileHost = (u: string | undefined) => { try { return u ? new URL(u.replace(/[{}]/g, '')).host : '–' } catch { return '–' } }
 </script>
 
@@ -68,10 +69,15 @@
           <tr><th>Data</th><td>
             <a href={collectionUrl(BASE, layer.collection)}>collection.json</a> (metadata only: the geometry of these places stays internal, so there is no parquet or PMTiles)
           </td></tr>
+        {:else if !offersFiles(layer)}
+          <tr><th>Data</th><td>
+            {noFileLine(layer)}
+            {#if layer.source_link?.href}<a href={layer.source_link.href} target="_blank" rel="noopener noreferrer">{layer.source_link.title ?? 'the publisher'}</a>{/if}
+          </td></tr>
         {:else}
           <tr><th>Files</th><td>
-            <a href={parquetUrl(BASE, layer.collection)}>places.parquet</a> ·
-            <a href={layer.pmtiles}>places.pmtiles</a> ·
+            {#if files.parquet}<a href={files.parquet}>places.parquet</a> ·{/if}
+            {#if files.pmtiles}<a href={files.pmtiles}>places.pmtiles</a> ·{/if}
             <a href={collectionUrl(BASE, layer.collection)}>collection.json</a>
           </td></tr>
         {/if}

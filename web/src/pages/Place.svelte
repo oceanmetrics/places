@@ -21,7 +21,7 @@
   import { placeTitle } from '../../scripts/shell-lib.mjs'
   import { BASE, manifest, loadManifest } from '../lib/data.svelte'
   import {
-    calcofiLink, derivedLine, erddapLink, fmtValue, geojsonSql, keepsGeometry, layerForPlace, layerPath, parquetUrl, placePath, sanitizeHtml, viaTitle, withBase,
+    calcofiLink, derivedLine, erddapLink, fmtValue, geojsonSql, keepsGeometry, layerForPlace, layerPath, noFileLine, offersFiles, fileLinks, placePath, sanitizeHtml, viaTitle, withBase,
   } from '../lib/helpers'
 
   let { id }: { id: string } = $props()
@@ -67,7 +67,9 @@
   const attrs = $derived((feature?.properties ?? (row ? { ...row, bbox: undefined, centroid: undefined, also: undefined } : {})) as Record<string, unknown>)
   const layer = $derived(feature || row || manifest.status === 'ok' ? layerForPlace(manifest.layers, id, attrs, feature?.collection ?? row?.collection) : undefined)
   const isRef = $derived(keepsGeometry(layer))
-  const url = $derived(layer && !isRef ? parquetUrl(BASE, layer.collection) : '')
+  // `download: false` (Marine Regions): read in code, never offered as a file: no parquet link, SQL or GeoJSON of the boundary
+  const files = $derived(!isRef ? fileLinks(layer, BASE) : { parquet: null, pmtiles: null })
+  const url = $derived(files.parquet ?? '')
   const sourceUrl = $derived(String(row?.url ?? attrs.url ?? '') || '')
   const servedBy = $derived(feature?.served_by ? new URL(feature.served_by).host : '')
   const sel = $derived(isRef && layer ? [{ slug: layer.slug, colour: null, opacity: null, width: null }] : [])
@@ -76,7 +78,7 @@
   $effect(() => { document.title = placeTitle(status === 'ok' ? name : id) })
   const rows = $derived(Object.entries(attrs).filter(([k, v]) => k !== 'name' && k !== 'place_id' && v !== undefined))
   const sql = $derived(url ? geojsonSql(url, id) : '')
-  const geojsonHref = $derived(feature && !isRef ? URL.createObjectURL(new Blob([JSON.stringify(feature)], { type: 'application/geo+json' })) : '')
+  const geojsonHref = $derived(feature && !isRef && offersFiles(layer) ? URL.createObjectURL(new Blob([JSON.stringify(feature)], { type: 'application/geo+json' })) : '')
   const fileName = $derived(id.replace(/[^\w.-]+/g, '_') + '.geojson')
   const ownColl = $derived(feature?.collection ?? row?.collection ?? layer?.collection ?? null)
   // the twin notice (searchRank.ts): a computed place whose copy in a preferred computed collection has replaced it says so
@@ -223,6 +225,9 @@
     {:else if isRef}
       <p>The source asked that its data not be republished, so there is no copy here:
         {#if layer?.raster?.link}<a href={layer.raster.link} target="_blank" rel="noopener noreferrer">get it from {layer.source_link?.title ?? 'the source'}</a>{:else}get it from the source{/if}.</p>
+    {:else if !offersFiles(layer)}
+      <p>{noFileLine(layer)}
+        {#if layer?.source_link?.href}<a href={layer.source_link.href} target="_blank" rel="noopener noreferrer">{layer.source_link.title ?? 'The publisher'}</a>{/if}</p>
     {:else}
       <div class="row">
         {#if url}<a class="btn secondary" href={url}>Collection GeoParquet</a>{/if}

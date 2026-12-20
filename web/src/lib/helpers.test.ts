@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Layer } from '@oceanmetrics/places'
 import {
   authorityOf, calcofiLink, defaultColour, erddapLink, fmtDate, fmtN, fmtValue, geojsonSql, groupByAuthority,
-  DEFAULT_BASE, derivedLine, drawable, keepsGeometry, layerForPlace, matchRoute, navSearchTarget, queryOf, pieceProps, viaTitle, parquetUrl, placePath, sanitizeHtml, stacRoot, withBase,
+  DEFAULT_BASE, derivedLine, drawable, fileLinks, keepsGeometry, noFileLine, offersFiles, layerForPlace, matchRoute, navSearchTarget, queryOf, pieceProps, viaTitle, parquetUrl, placePath, sanitizeHtml, stacRoot, withBase,
 } from './helpers'
 
 const L = (o: Partial<Layer>): Layer => ({
@@ -207,5 +207,32 @@ describe('the shared bar\'s place search', () => {
     expect(queryOf('?q=channel+islands&layers=nms')).toBe('channel islands')
     expect(queryOf('?layers=nms')).toBe('')
     expect(queryOf('')).toBe('')
+  })
+})
+
+describe('layers that are read in code but not offered as files (download: false)', () => {
+  const mr = L({ slug: 'mr_eez', collection: 'mr_eez', pmtiles: 'https://x.test/g/mr_eez/places.pmtiles', title: 'Marine Regions EEZ',
+                 source_link: { href: 'https://www.marineregions.org/', title: 'Marine Regions (VLIZ)' }, ...({ download: false } as object) })
+  const ordinary = L({ slug: 'acme', collection: 'acme', pmtiles: 'https://x.test/g/acme/places.pmtiles' })
+  it('only an explicit false withholds the files; a row without the key offers them', () => {
+    expect(offersFiles(mr)).toBe(false)
+    expect(offersFiles(ordinary)).toBe(true)
+    expect(offersFiles(undefined)).toBe(true)
+    expect(offersFiles({ download: true })).toBe(true)
+  })
+  it('no file link for a download: false layer, parquet and PMTiles alike', () => {
+    expect(fileLinks(mr, 'https://x.test/g/')).toEqual({ parquet: null, pmtiles: null })
+    expect(fileLinks(ordinary, 'https://x.test/g/')).toEqual({ parquet: 'https://x.test/g/acme/places.parquet', pmtiles: 'https://x.test/g/acme/places.pmtiles' })
+    expect(fileLinks(undefined, 'https://x.test/g/')).toEqual({ parquet: null, pmtiles: null })
+  })
+  it('the one line names the source and that the files are the publisher\'s', () => {
+    const line = noFileLine(mr)
+    expect(line).toContain('Marine Regions (VLIZ)')
+    expect(line).toContain('available from the publisher')
+    expect(line).not.toMatch(/https?:|\.parquet|\.pmtiles/)
+  })
+  it('stays a drawable vector layer: it keeps its geometry and is not a raster row', () => {
+    expect(keepsGeometry(mr)).toBe(false)
+    expect(drawable(mr, [mr])).toBe(true)
   })
 })
