@@ -71,8 +71,8 @@ describe('the values files of the place', () => {
 })
 
 describe('the summary line of the Indicators section', () => {
-  it('counts the statuses over the indicators with a value, and names the latest period', async () => {
-    expect(summaryLine(placeRollup(await load(), 'NMS:A'))).toMatch(/^5 indicators with a value: 1 above, 1 within, 0 below the place's own record, 3 without a status; latest .+\.$/)
+  it('counts the statuses over the metrics with a value, and names the latest period', async () => {
+    expect(summaryLine(placeRollup(await load(), 'NMS:A'))).toMatch(/^5 metrics with a value: 1 above, 1 within, 0 below the place's own record, 3 without a status; latest .+\.$/)
   })
 
   it('says nothing for a place with no value', async () => {

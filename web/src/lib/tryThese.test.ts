@@ -49,9 +49,9 @@ describe('Try these', () => {
     expect(get('senegal-eez').to).toBe('/p/MRGID:8371')
   })
 
-  it('Then vs Now is the indicators viewer at the Channel Islands with compare on (t2 present), as the web site and the viewer carry it', () => {
+  it('Then vs Now is the Dashboards viewer at the Channel Islands with compare on (t2 present), as the web site and the viewer carry it', () => {
     const u = get('then-now').to
-    expect(u.startsWith('https://oceanmetrics.io/indicators/#view=map&')).toBe(true)
+    expect(u.startsWith('https://oceanmetrics.io/dashboards/#view=map&')).toBe(true)
     expect(u).toContain('&t=2024-07&t2=2016-07&')
     expect(u).toContain('&pi=coll:noaa_sanctuaries&')
     expect(u).toContain('&place=ONMS:CINMS')

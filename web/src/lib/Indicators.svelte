@@ -42,11 +42,11 @@
 </script>
 
 <section id="indicators" class="indicators" aria-labelledby="indicators-h">
-  <h2 id="indicators-h">Indicators</h2>
+  <h2 id="indicators-h">Metrics</h2>
   {#if phase === 'loading'}
-    <p class="notice loading" aria-live="polite">Loading the indicators of this place…</p>
+    <p class="notice loading" aria-live="polite">Loading the metrics of this place…</p>
   {:else if phase === 'error'}
-    <p class="notice">The indicators catalog could not be read: {message}</p>
+    <p class="notice">The metrics catalog could not be read: {message}</p>
   {:else if slot}
     {#if summary}<p class="summary">{summary}</p>{/if}
     {#if slot.absence}
@@ -80,18 +80,18 @@
                 <pre><code>{c.reproduce.snippet}</code></pre>
                 <p><CopyButton text={c.reproduce.snippet ?? ''} label="Copy DuckDB SQL" /></p>
               {:else}
-                <p class="muted">The indicators manifest lists no values file for this place's collection.</p>
+                <p class="muted">The metrics manifest lists no values file for this place's collection.</p>
               {/if}
               <p><span class="muted">Config hash:</span> <code>{c.reproduce.hash}</code></p>
               <pre><code>{c.reproduce.config.join('\n')}</code></pre>
             </details>
-            <a class="btn secondary small" href={c.href} target="_blank" rel="noopener noreferrer">Open in Indicators ↗</a>
+            <a class="btn secondary small" href={c.href} target="_blank" rel="noopener noreferrer">Open in Dashboards ↗</a>
           </article>
         {/each}
       </div>
       {#if slot.cards.length > slot.first}
         <button class="btn secondary small" type="button" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
-          {expanded ? `Show the ${slot.first} lead indicators` : `Show all ${slot.cards.length} indicators`}
+          {expanded ? `Show the ${slot.first} lead metrics` : `Show all ${slot.cards.length} metrics`}
         </button>
       {/if}
     {/if}

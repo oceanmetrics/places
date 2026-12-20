@@ -34,7 +34,7 @@ describe('titles and descriptions', () => {
   it('describes a place with its layer title, authority, kind and area', () => {
     expect(placeDescription(place, layer)).toBe(
       'Channel Islands National Marine Sanctuary (NMS:CINMS) is a protected area (4,295 km²) in National Marine Sanctuaries (NMS codes), '
-      + 'from NOAA Office of National Marine Sanctuaries. Its boundary, indicators, species and the layers that cover it, in the Ocean Metrics marine gazetteer.')
+      + 'from NOAA Office of National Marine Sanctuaries. Its boundary, metrics, species and the layers that cover it, in the Ocean Metrics marine gazetteer.')
   })
 
   it('says "an" before a vowel, and copes with no layer, no area and no authority', () => {

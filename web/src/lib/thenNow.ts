@@ -1,11 +1,11 @@
 // the ways in to the map's features from the Place page (Ben 2026-10-23: he could not find the layer under the map or Then vs
 // Now without asking): the map's empty state names what can go under it with a one-click default (MUR SST at the latest
-// month), and "Then vs Now" opens the indicators Map at this place with compare on, in the viewer's hash grammar (its
+// month), and "Then vs Now" opens the Dashboards Map at this place with compare on, in the viewer's hash grammar (its
 // CLAUDE.md: view, ind, pi, grain, t, t2, layer, place). plain rules; LayerUnder.svelte and Place.svelte only draw them.
 import { isComputedPlace } from './searchRank'
 
-/** the indicators viewer, where the compare mode lives */
-export const INDICATORS_APP = 'https://oceanmetrics.io/indicators/'
+/** the Dashboards viewer, where the compare mode lives */
+export const INDICATORS_APP = 'https://oceanmetrics.io/dashboards/'
 /** the one-click layer under the map: MUR SST, monthly (t absent = the dataset's latest month) */
 export const DEFAULT_LAYER = 'grid:jplMURSST41mday:sst'
 /** the layer a computed sanctuary has its record of: Coral Reef Watch SST, daily (the time bar draws the series, `t` a day) */
@@ -63,7 +63,7 @@ export function compareHref(o: { place: string; layer: string; t: string | null;
 /** the in-page anchors of the hero line, in the page's order */
 export const PAGE_ANCHORS = [
   { id: 'map', label: 'map' },
-  { id: 'indicators', label: 'indicators' },
+  { id: 'indicators', label: 'metrics' },
   { id: 'species', label: 'species' },
   { id: 'layers', label: 'layers' },
   { id: 'reports', label: 'reports' },
