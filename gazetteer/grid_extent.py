@@ -87,7 +87,8 @@ def cells_with_data(text: str, variables: list[str]) -> tuple[dict[str, set], st
 def bands(cells: set, lat_deg: float, lon_deg: float) -> list[list[float]]:
   """the [west, south, east, north] boxes of the latitude bands holding `cells` (lat, lon), sampled every `lat_deg` x
   `lon_deg` degrees: a gap of more than one and a half samples between two data latitudes starts a new band; each box
-  is padded by half a sample and clipped to the globe."""
+  is padded by half a sample and clipped to the globe, and a west or east edge less than one sample from the antimeridian
+  reaches it (the samples wrap: MUR's last column read every 2 degrees is 178.01, and a place at 179.5 has its data)."""
   if not cells:
     return []
   by_lat: dict[float, list[float]] = {}
@@ -104,7 +105,8 @@ def bands(cells: set, lat_deg: float, lon_deg: float) -> list[list[float]]:
   out = []
   for g in groups:
     lons = [x for lat in g for x in by_lat[lat]]
-    w, e = max(-180.0, min(lons) - lon_deg / 2), min(180.0, max(lons) + lon_deg / 2)
+    w, e = min(lons) - lon_deg / 2, max(lons) + lon_deg / 2
+    w, e = (-180.0 if w < -180.0 + lon_deg else w), (180.0 if e > 180.0 - lon_deg else e)
     s, n = max(-90.0, g[0] - lat_deg / 2), min(90.0, g[-1] + lat_deg / 2)
     out.append([_r(w), _r(s), _r(e), _r(n)])
   return out

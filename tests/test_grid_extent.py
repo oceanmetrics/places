@@ -69,6 +69,10 @@ def test_bands_split_at_gaps_and_pad_half_a_sample():
   # a full column of samples every 2 degrees is one band, clipped to the globe
   col = {(lat, 179.0) for lat in range(-89, 90, 2)}
   assert ge.bands(col, 2.0, 2.0) == [[178.0, -90.0, 180.0, 90.0]]
+  # regression (live MUR, 2026-12-20): samples from -179.99 to 178.01 every 2 degrees wrap, so the band is the whole
+  # circle, not one that stops at 179.01
+  assert ge.bands({(0.01, -179.99), (0.01, 178.01)}, 2.0, 2.0) == [[-180.0, -0.99, 180.0, 1.01]]
+  assert ge.bands({(0.0, -177.0), (0.0, 175.0)}, 2.0, 2.0) == [[-178.0, -1.0, 176.0, 1.0]]
 
 
 def test_sea_ice_misses_a_tropical_place_and_temperature_does_not():
