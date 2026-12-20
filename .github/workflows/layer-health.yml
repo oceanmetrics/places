@@ -1,0 +1,45 @@
+# daily check of every layer the apps offer in their layer menus: one small request each, a report, a failed job when one
+# does not answer. the menus are read from what the apps read (gazetteer/health.py): the public rows of
+# https://storage.oceanmetrics.io/gazetteer/index/layers.json (a PMTiles header, a publisher's tile, or the layer a derived
+# one is drawn by) and the gazetteer catalog's ERDDAP grids (one cell of every variable at the last step, on the grid's own
+# ERDDAP). read-only HTTP over public hosts: no secret, no variable, no write anywhere. the report is the job summary and
+# the artifact `layer-health` (layer_health.json), kept when the job fails.
+name: layer-health
+
+on:
+  schedule:
+    - cron: '17 6 * * *'          # daily, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: layer-health
+  cancel-in-progress: true
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            gazetteer/__init__.py
+            gazetteer/health.py
+            scripts/layer_health.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # stdlib only: no install step
+      - name: ask every layer in the menus
+        run: python3 scripts/layer_health.py --out layer_health.json --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: layer-health
+          path: layer_health.json
+          if-no-files-found: warn
+          retention-days: 30
