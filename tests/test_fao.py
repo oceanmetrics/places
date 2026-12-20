@@ -419,7 +419,9 @@ def test_publish_script_refuses_the_data_files_of_a_display_collection(tmp_path,
 
 
 def test_is_reference_covers_reference_and_display_only():
-  assert stac.is_reference(HS) and stac.is_reference(CFGS["mr_eez"]) and not stac.is_reference(FAO)
+  # mr_* left the reference tier on 2026-12-20 (`download: false`); fao_high_seas keeps `display`, so it stays a reference collection
+  assert stac.is_reference(HS) and stac.is_reference({**CFGS["mr_eez"], "reference": {"tiles": "https://t/{z}/{x}/{y}.png"}})
+  assert not stac.is_reference(CFGS["mr_eez"]) and not stac.is_reference(FAO)
 
 
 # staged outputs (skipped unless built) ----------------------------------------------------------------------------------

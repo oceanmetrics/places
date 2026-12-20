@@ -135,6 +135,11 @@ def build_collection(cfg: dict, table: pa.Table, geo: dict, provenance: dict, di
     asset("places", "places.parquet", "application/vnd.apache.parquet", ["data"]),
     asset("places-tiles", "places.pmtiles", "application/vnd.pmtiles", ["visual"], f"{slug} (vector tiles)"),
   ]
+  if not offers_files(cfg):
+    # `download: false`: the files stay in the catalog (portolan and the apps read them through layers.json) but no
+    # human-facing page lists them as downloads: each data asset says so, and the README and AGENTS.md name no file URL
+    for _, a in data:
+      a["gazetteer:download"] = False
   assets = dict(data + [
     asset("styles/default", "styles/default.json", "application/vnd.mapbox.style+json", ["style", "default"], "Default"),
     asset("provenance", "provenance.json", "application/json", ["metadata"], "Source provenance and change-detection record"),
@@ -160,9 +165,29 @@ def build_collection(cfg: dict, table: pa.Table, geo: dict, provenance: dict, di
     **({"citation": " ".join(cfg["citation"].split())} if cfg.get("citation") else {}),
     **layer_status_fields(cfg),
     **access_fields(cfg),
+    **download_fields(cfg),
     **ref,
     "assets": assets,
   }
+
+
+def offers_files(cfg: dict) -> bool:
+  """False for a collection with config `download: false`: built and published like any vector collection, read by the
+  apps in code, but its parquet and PMTiles are not offered to people (no link to them in a page, README or listing)."""
+  return cfg.get("download", True) is not False
+
+
+def download_fields(cfg: dict) -> dict:
+  """{'gazetteer:download': False} for a `download: false` collection, {} otherwise (an absent key means files offered)."""
+  return {} if offers_files(cfg) else {"gazetteer:download": False}
+
+
+def no_download_line(cfg: dict) -> str:
+  """the one line that replaces a file link on a README / AGENTS.md of a `download: false` collection."""
+  link = source_link(cfg)
+  page = cfg.get("source_page") or link["href"]
+  return (f"Data from {link['title']} ({link['href']}); the files are available from the publisher ({page}). "
+          f"Ocean Metrics apps read this layer in code; the files are not offered for download here.")
 
 
 def source_link(cfg: dict) -> dict:
@@ -286,6 +311,8 @@ def readme(cfg: dict, table: pa.Table, provenance: dict, collection: dict, versi
     overlay += f"\n## Layer status\n\n**{st['value'].replace('_', ' ')} {st['date']}** ({st['source']}).\n\n{events}\n"
   ref = is_reference(cfg)
   link = source_link(cfg)
+  files_section = ("" if not offers_files(cfg) else
+                   f"## Files\n\n| File | Size | Checksum |\n|---|---|---|\n{chr(10).join(files)}\n\n")
   if ref and cfg.get("display"):
     what = (f"`{slug}` v{version}, {table.num_rows} features: a **derived reference collection**. It is computed from a "
             f"collection whose publisher asked that its products not be republished, so there is no parquet or PMTiles "
@@ -295,6 +322,16 @@ def readme(cfg: dict, table: pa.Table, provenance: dict, collection: dict, versi
     what = (f"`{slug}` v{version}, {table.num_rows} features: a **reference collection**. The publisher asked that its "
             f"products not be republished, so there is no parquet or PMTiles copy here; this folder holds metadata only")
     quick = reference_quick_start(cfg)
+  elif not offers_files(cfg):
+    what = f"`{slug}` v{version}, {table.num_rows} features. {no_download_line(cfg)}"
+    quick = f"""Search it in the gazetteer index (names, ids, extents, areas and links back):
+
+```sql
+SELECT place_id, source_id, name, area_km2, url
+FROM read_parquet('https://storage.oceanmetrics.io/gazetteer/index/places_index.parquet')
+WHERE collection = '{slug}'
+ORDER BY name;
+```"""
   else:
     what = (f"`{slug}` v{version}, {table.num_rows} features, GeoParquet 1.1 (`places.parquet`) and PMTiles "
             f"(`places.pmtiles`, layer `{slug}`)")
@@ -332,13 +369,7 @@ Machine-readable copy: [`provenance.json`](./provenance.json) (also in `collecti
 Native attributes keep the source layer's names; a native name equal to a gazetteer column ignoring case
 (`NAME` vs `name`) is suffixed `_src`.
 
-## Files
-
-| File | Size | Checksum |
-|---|---|---|
-{chr(10).join(files)}
-
-## Quick start
+{files_section}## Quick start
 
 {quick}
 
@@ -414,6 +445,30 @@ or redistribute its boundaries; link to the publisher ({source_link(cfg)['href']
 index `url` column).
 
 {reference_quick_start(cfg)}"""
+  if not offers_files(cfg):
+    return f"""# AGENTS.md - {cfg['title']}
+
+Guidance for AI agents and LLMs working with this collection.
+
+## Overview
+
+{' '.join(cfg['description'].split())}
+
+Licence {cfg['license']}; credit: {' '.join(cfg['attribution'].split())}
+
+## Data
+
+{no_download_line(cfg)} Do not mirror or redistribute the files; link to the publisher and each place's own page (the
+index `url` column).
+
+## Find a place
+
+```sql
+SELECT place_id, source_id, name, area_km2, url
+FROM read_parquet('https://storage.oceanmetrics.io/gazetteer/index/places_index.parquet')
+WHERE collection = '{slug}' AND name ILIKE '%california%';
+```
+"""
   return f"""# AGENTS.md - {cfg['title']}
 
 Guidance for AI agents and LLMs working with this collection.

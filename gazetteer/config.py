@@ -81,6 +81,13 @@ def validate_config(cfg: dict, label: str = "config") -> None:
   except ValueError as e:
     errs.append(str(e))
   errs += reference_problems(cfg)
+  if "download" in cfg and not isinstance(cfg["download"], bool):
+    errs.append(f"download must be true or false (default true), got {cfg['download']!r}")
+  if cfg.get("download") is False and (cfg.get("reference") or cfg.get("display")):
+    errs.append("download: false is for a collection we publish as parquet + PMTiles; a `reference` or `display` "
+                "collection publishes no data files at all")
+  if cfg.get("download") is False and not (cfg.get("source_page") or cfg.get("source_home")):
+    errs.append("download: false needs source_page or source_home (the page that offers the files, shown instead of a link)")
   if cfg.get("access", "public") not in ACCESS:
     errs.append(f"access must be one of {list(ACCESS)} (default public), got {cfg['access']!r}")
   ch = cfg.get("changes")
