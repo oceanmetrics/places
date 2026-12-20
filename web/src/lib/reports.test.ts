@@ -11,7 +11,7 @@ const BASE = 'https://x.test/ind/'
 const f = (async (u: RequestInfo | URL) => (String(u) === BASE + 'coverage.parquet' ? new Response(new Uint8Array(PARQUET)) : new Response('', { status: 404 }))) as typeof fetch
 let ROWS: CoverageRow[] = []
 const load = async () => (ROWS.length ? ROWS : (ROWS = await loadCoverage(BASE, { fetch: f })))
-const APP = 'https://oceanmetrics.io/indicators/'
+const APP = 'https://oceanmetrics.io/dashboards/'
 
 describe('the report presets that include the place', () => {
   it('a sanctuary: the place alone, the default selection, and the manifest set of its gazetteer collection', async () => {

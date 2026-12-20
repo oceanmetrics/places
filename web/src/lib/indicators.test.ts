@@ -72,7 +72,7 @@ describe('the slot of the place page', () => {
     expect(sst.reproduce.valuesUrl).toBe('https://x.test/ind/values/indicator=erddap:sst/coll=places/data.parquet')
     expect(sst.reproduce.snippet).toBe("SELECT time_grain, time, value, n FROM read_parquet('https://x.test/ind/values/indicator=erddap:sst/coll=places/data.parquet') WHERE place_id = 'NMS:A' ORDER BY time_grain, time;")
     expect(sst.reproduce.hash).toBe('3889c27c6041')
-    expect(sst.href).toBe('https://oceanmetrics.io/indicators/#view=place&place=NMS:A&coll=places&ind=erddap:sst')
+    expect(sst.href).toBe('https://oceanmetrics.io/dashboards/#view=place&place=NMS:A&coll=places&ind=erddap:sst')
   })
 
   it('a card without a values file in the manifest has no snippet', async () => {
@@ -94,13 +94,13 @@ describe('the slot of the place page', () => {
 
   it('regression: not computed yet is a place with no coverage rows, and promises no date', () => {
     const a = slotFor([], MANIFEST, 'BOEM:OCS-A 0486', { title: 'Wind leases' }).absence!
-    expect(a.text).toBe('Not computed yet. Nobody has computed indicators for this place: compute it in ERDDAP Places, or ask for it in Indicators.')
+    expect(a.text).toBe('Not computed yet. Nobody has computed metrics for this place: compute it in ERDDAP Places, or ask for it in Dashboards.')
     expect(a.text).not.toMatch(/\b20\d\d\b|week/)
-    expect([a.href, a.more?.[0].href]).toEqual(['https://oceanmetrics.io/erddap-places/#place=BOEM:OCS-A 0486', 'https://oceanmetrics.io/indicators/#view=place&place=BOEM:OCS-A%200486'])
+    expect([a.href, a.more?.[0].href]).toEqual(['https://oceanmetrics.io/erddap-places/#place=BOEM:OCS-A 0486', 'https://oceanmetrics.io/dashboards/#view=place&place=BOEM:OCS-A%200486'])
   })
 
   it('the footer line', () => {
-    expect(footerLine(44)).toBe("44 indicators · statuses are statistical, relative to each place's own record · from the Ocean Metrics indicators catalog")
+    expect(footerLine(44)).toBe("44 metrics · statuses are statistical, relative to each place's own record · from the Ocean Metrics catalog")
   })
 })
 
