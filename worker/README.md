@@ -234,7 +234,7 @@ Consequence: a cap is enforced with up to ~15 minutes of lag, and it is a billin
 ```sh
 cd worker
 npm install
-npm test            # vitest + @cloudflare/vitest-plugin (workerd via miniflare), 294 tests
+npm test            # vitest + @cloudflare/vitest-plugin (workerd via miniflare), 295 tests
 npm run typecheck
 ```
 

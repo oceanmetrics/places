@@ -229,6 +229,22 @@ describe('blocks: miss, fill, hit', () => {
     expectBytes(await bytes(hit), BODY.slice(B - 10, B + 10))
   }, T)
 
+  it('regression: a block shorter than its place in the object is a miss, never served short', async () => {
+    const e = await edgeRig()
+    await (await e.run(get(`/${BIG}`, range(0, 99)))).arrayBuffer()
+    await e.settle()
+    const good = (await cached(e.cache, BIG, 0))!
+    await e.cache.put(blockCacheKey(BIG, 0), new Response(BODY.slice(0, 1000), { headers: good.headers }))
+    const res = await e.run(get(`/${BIG}`, range(0, 99)))
+    expect(res.headers.get('x-om-cache')).toBe('miss')
+    expectBytes(await bytes(res), BODY.slice(0, 100))
+    await e.settle()
+    expect((await e.cache.match(blockCacheKey(BIG, 0)))?.headers.get('content-length')).toBe(String(B))   // stored again
+    const hit = await e.run(get(`/${BIG}`, range(0, 99)))
+    expect(hit.headers.get('x-om-cache')).toBe('hit')
+    expectBytes(await bytes(hit), BODY.slice(0, 100))
+  }, T)
+
   it('a burst of misses on one isolate stores each block once', async () => {
     const e = await edgeRig()
     const rs = await Promise.all([0, 1, 2].map(() => e.run(get(`/${BIG}`, range(10, 20)))))

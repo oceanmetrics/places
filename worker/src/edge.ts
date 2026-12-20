@@ -136,14 +136,17 @@ export function blockable(method: string, range: { offset: number, length?: numb
   return last - first + 1 <= EDGE_BLOCK_MAX_BLOCKS ? { start, end } : null
 }
 
-/** the outcome of looking up the blocks of a range: all there (`hit`, with the object's size and stored headers and one
- *  cached Response per block in order), or some missing (`found` maps the index of each cached block to its ETag) */
+/** the outcome of looking up the blocks of a range: all there (`hit`, with the object's size, the stored headers and
+ *  the bytes of each block in order), or some missing (`found` maps the index of each cached block to its ETag) */
 export type BlockLookup =
-  | { hit: true, size: number, start: number, end: number, headers: Headers, blocks: Response[] }
+  | { hit: true, size: number, start: number, end: number, headers: Headers, blocks: Uint8Array[] }
   | { hit: false, found: Map<number, string> }
 
-/** look up the blocks of bytes start..end. The size comes from the cached blocks themselves (a range running past the
- *  end needs only the blocks that exist), every block must carry the same ETag, and a failed lookup is a miss */
+/** look up the blocks of bytes start..end. Each block's body is read as soon as it matches, so a lookup never holds
+ *  Cache API connections open (a Worker has six; one held open per block of an 8-block range could stall it), at most
+ *  EDGE_BLOCK_MAX_BLOCKS MiB in memory. The size comes from the cached blocks themselves (a range running past the end
+ *  needs only the blocks that exist); every block must carry the same size and ETag and its full length; a failed
+ *  lookup is a miss */
 export async function lookupBlocks(edge: Edge, objKey: string, start: number, end: number): Promise<BlockLookup> {
   const { first, last } = blockSpan(start, end)
   const idx = Array.from({ length: last - first + 1 }, (_, k) => first + k)
@@ -154,43 +157,39 @@ export async function lookupBlocks(edge: Edge, objKey: string, start: number, en
       if (r.status !== 200 || r.headers.get(BLOCK_HEADER) !== `${EDGE_BLOCK_BYTES}-${i}` || !r.headers.has(SIZE_HEADER)) {
         await r.body?.cancel().catch(() => {}); return null
       }
-      return r
+      const buf = new Uint8Array(await r.arrayBuffer())
+      // a block shorter or longer than its place in the object is not a block (it is stored again on the miss)
+      return buf.byteLength === blockBounds(i, Number(r.headers.get(SIZE_HEADER))).length ? { headers: r.headers, buf } : null
     } catch { return null }
   }))
-  const drop = () => Promise.all(got.map(r => r?.body?.cancel().catch(() => {})))
   const found = new Map<number, string>()
   got.forEach((r, k) => { if (r) found.set(idx[k], r.headers.get('etag') ?? '') })
   const any = got.find(r => r !== null)
   if (!any) return { hit: false, found }
   const size = Number(any.headers.get(SIZE_HEADER))
   const etag = any.headers.get('etag') ?? ''
-  if (!(size > 0) || start >= size) { await drop(); return { hit: false, found } }
+  if (!(size > EDGE_CACHE_MAX_BYTES) || start >= size) return { hit: false, found }
   const need = blockSpan(start, end, size)
-  const blocks: Response[] = []
-  for (let k = 0; k < idx.length; k++) {
+  const blocks: Uint8Array[] = []
+  for (let k = 0; k < idx.length && idx[k] <= need.last; k++) {
     const r = got[k]
-    if (idx[k] > need.last) { await r?.body?.cancel().catch(() => {}); continue }
-    if (!r || Number(r.headers.get(SIZE_HEADER)) !== size || r.headers.get('etag') !== etag) { await drop(); return { hit: false, found } }
-    blocks.push(r)
+    if (!r || Number(r.headers.get(SIZE_HEADER)) !== size || r.headers.get('etag') !== etag) return { hit: false, found }
+    blocks.push(r.buf)
   }
   return { hit: true, size, start, end: Math.min(end, size - 1), headers: new Headers(any.headers), blocks }
 }
 
-/** the bytes start..end streamed from the cached blocks of a hit (each block is read only when the client gets to it) */
+/** the bytes start..end of a hit, one chunk per block */
 export function blockBody(hit: Extract<BlockLookup, { hit: true }>): ReadableStream<Uint8Array> {
   const first = Math.floor(hit.start / EDGE_BLOCK_BYTES)
   let k = 0
   return new ReadableStream<Uint8Array>({
-    async pull(ctl) {
-      if (k >= hit.blocks.length) { ctl.close(); return }
+    pull(ctl) {
       const i = first + k
-      const buf = new Uint8Array(await hit.blocks[k++].arrayBuffer())
-      const from = Math.max(0, hit.start - i * EDGE_BLOCK_BYTES)
-      const to   = Math.min(buf.byteLength, hit.end - i * EDGE_BLOCK_BYTES + 1)
-      ctl.enqueue(buf.subarray(from, to))
+      const buf = hit.blocks[k++]
+      ctl.enqueue(buf.subarray(Math.max(0, hit.start - i * EDGE_BLOCK_BYTES), Math.min(buf.byteLength, hit.end - i * EDGE_BLOCK_BYTES + 1)))
       if (k >= hit.blocks.length) ctl.close()
     },
-    async cancel() { for (const r of hit.blocks.slice(k)) await r.body?.cancel().catch(() => {}) },
   })
 }
 

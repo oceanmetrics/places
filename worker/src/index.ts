@@ -298,11 +298,6 @@ async function fromCopy(request: Request, copy: Response, objKey: string, m: Met
   return { res: objectResponse(copy.body, { status: 200, headers: h }), bytes: size }
 }
 
-/** cancel the bodies of looked-up blocks that will not be served */
-async function dropBlocks(hit: Extract<BlockLookup, { hit: true }>): Promise<void> {
-  for (const r of hit.blocks) await r.body?.cancel().catch(() => {})
-}
-
 /** a ranged GET answered from the cached blocks of a large immutable object: the preconditions against the stored ETag
  *  and Last-Modified as from the whole copy, the same headers as from R2, no R2 call. null when If-Range does not allow
  *  the range (the whole object is then read from R2, as before) */
@@ -320,8 +315,8 @@ async function fromBlocks(request: Request, hit: Extract<BlockLookup, { hit: tru
   const lastModified = h.get('last-modified') ?? ''
 
   const pre = conditionalStatus(request.headers, etag, lastModified)
-  if (pre) { await dropBlocks(hit); h.delete('content-length'); return { res: objectResponse(null, { status: pre, headers: h }), bytes: 0 } }
-  if (!ifRangeAllows(request.headers, etag, lastModified)) { await dropBlocks(hit); return null }
+  if (pre) { h.delete('content-length'); return { res: objectResponse(null, { status: pre, headers: h }), bytes: 0 } }
+  if (!ifRangeAllows(request.headers, etag, lastModified)) return null
 
   const len = hit.end - hit.start + 1
   h.set('content-range', `bytes ${hit.start}-${hit.end}/${hit.size}`)
@@ -340,10 +335,7 @@ async function serve(request: Request, bucket: R2Bucket, objKey: string, m: Metr
   let found = new Map<number, string>()
   if (edge) {
     const [copy, blocks] = await Promise.all([lookup(edge, objKey), span ? lookupBlocks(edge, objKey, span.start, span.end) : null])
-    if (copy) {
-      if (blocks?.hit) await dropBlocks(blocks)
-      return fromCopy(request, copy, objKey, m, env, link)
-    }
+    if (copy) return fromCopy(request, copy, objKey, m, env, link)
     if (blocks?.hit) {
       const served = await fromBlocks(request, blocks, link)
       if (served) return served   // else If-Range asked for the whole object: from R2 below
