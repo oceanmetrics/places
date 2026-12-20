@@ -29,9 +29,9 @@ export function reportPresets(placeId: string, name: string, rows: readonly Pick
   manifest: Pick<IndicatorsManifest, 'place_sets'>, placeColls: readonly string[], app = INDICATORS_APP): ReportPreset[] {
   const mine = rows.filter((r) => r.place_id === placeId)
   if (!mine.length) return []
-  const out: ReportPreset[] = [{ title: `${name} alone`, note: 'every indicator of this place, as cards', href: reportHref(placeId, app) }]
+  const out: ReportPreset[] = [{ title: `${name} alone`, note: 'every metric of this place, as cards', href: reportHref(placeId, app) }]
   if (mine.some((r) => sameColl(r.coll, DEFAULT_SELECTION_COLL))) {
-    out.push({ title: 'The sanctuaries', note: 'the indicators app\'s default selection, which holds this place', href: reportHref(null, app) })
+    out.push({ title: 'The sanctuaries', note: 'the Dashboards app\'s default selection, which holds this place', href: reportHref(null, app) })
   }
   for (const s of manifest.place_sets ?? []) {
     if (s.groups.some((g) => placeColls.includes(g))) out.push({ title: s.title, note: s.note ?? `the set ${s.id}`, href: reportHref(`set:${s.id}`, app) })
@@ -68,13 +68,13 @@ export function valuesFiles(rows: readonly Pick<CoverageRow, 'place_id' | 'coll'
 
 // ---- the summary line ----
 
-/** "44 indicators with a value: 3 above, 20 within, 5 below its own record, 16 without a status; latest 2025-07." */
+/** "44 metrics with a value: 3 above, 20 within, 5 below its own record, 16 without a status; latest 2025-07." */
 export function summaryLine(r: Pick<Rollup, 'above' | 'within' | 'below' | 'none' | 'nodata' | 'cells' | 'latest'> | null | undefined): string | null {
   if (!r) return null
   const n = r.cells - r.nodata
   if (n <= 0) return null
   const st = [`${r.above} above`, `${r.within} within`, `${r.below} below`].join(', ')
-  return `${n} ${n === 1 ? 'indicator' : 'indicators'} with a value: ${st} the place's own record${r.none ? `, ${r.none} without a status` : ''}${r.latest ? `; latest ${r.latest.label}` : ''}.`
+  return `${n} ${n === 1 ? 'metric' : 'metrics'} with a value: ${st} the place's own record${r.none ? `, ${r.none} without a status` : ''}${r.latest ? `; latest ${r.latest.label}` : ''}.`
 }
 
 /** the place's roll-up (one place of `rollups`) */

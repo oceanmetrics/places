@@ -34,13 +34,13 @@ describe('nowMonth', () => {
 })
 
 describe('compareHref', () => {
-  it('opens the indicators Map over the sanctuaries with compare on (the logged answer of 2026-10-23)', () => {
+  it('opens the Dashboards Map over the sanctuaries with compare on (the logged answer of 2026-10-23)', () => {
     expect(compareHref({ place: 'NMS:CINMS', layer: DEFAULT_LAYER, t: '2024-07', coll: 'places' })).toBe(
-      'https://oceanmetrics.io/indicators/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=coll:places&grain=month&t=2024-07&t2=2016-07&layer=grid:jplMURSST41mday:sst&place=NMS:CINMS')
+      'https://oceanmetrics.io/dashboards/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=coll:places&grain=month&t=2024-07&t2=2016-07&layer=grid:jplMURSST41mday:sst&place=NMS:CINMS')
   })
   it('opens an ONMS:<CODE> sanctuary over the sanctuaries of its own collection', () => {
     expect(compareHref({ place: 'ONMS:CINMS', layer: DEFAULT_LAYER, t: '2024-07', coll: 'noaa_sanctuaries' })).toBe(
-      'https://oceanmetrics.io/indicators/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=coll:noaa_sanctuaries&grain=month&t=2024-07&t2=2016-07&layer=grid:jplMURSST41mday:sst&place=ONMS:CINMS')
+      'https://oceanmetrics.io/dashboards/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=coll:noaa_sanctuaries&grain=month&t=2024-07&t2=2016-07&layer=grid:jplMURSST41mday:sst&place=ONMS:CINMS')
   })
   it('regression: a long id of noaa_sanctuaries 1.x has nothing computed, so it opens over itself and not over an empty group', () => {
     const id = 'ONMS:channel-islands-national-marine-sanctuary:northern-section'
@@ -49,7 +49,7 @@ describe('compareHref', () => {
   })
   it('opens any other place over itself, its id escaped but its colon kept', () => {
     expect(compareHref({ place: 'MR:8439/a', layer: 'grid:dhw_5km:CRW_SST', t: '2026-09-16', coll: 'mr_eez' })).toBe(
-      'https://oceanmetrics.io/indicators/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=MR:8439%2Fa&grain=month&t=2026-09&t2=2018-09&layer=grid:dhw_5km:CRW_SST&place=MR:8439%2Fa')
+      'https://oceanmetrics.io/dashboards/#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=MR:8439%2Fa&grain=month&t=2026-09&t2=2018-09&layer=grid:dhw_5km:CRW_SST&place=MR:8439%2Fa')
   })
   it('takes another app base', () => {
     expect(compareHref({ place: 'NMS:FGBNMS', layer: DEFAULT_LAYER, t: '2025', coll: 'places' }, 'http://localhost:5181/')).toBe(
@@ -62,7 +62,7 @@ describe('compareHref', () => {
 
 describe('the hero line', () => {
   it('names the five parts of the page in order', () => {
-    expect(PAGE_ANCHORS.map((a) => a.label).join(' · ')).toBe('map · indicators · species · layers · reports')
+    expect(PAGE_ANCHORS.map((a) => a.label).join(' · ')).toBe('map · metrics · species · layers · reports')
   })
   it('lets the browser scroll to a part of the same page, and only that', () => {
     const here = { pathname: '/places/p/NMS:CINMS', search: '?layer=grid:jplMURSST41mday:sst' }

@@ -35,14 +35,14 @@ export const TRY_THESE: readonly TryThis[] = [
   {
     id: 'cinms-sst',
     label: 'Channel Islands, with sea surface temperature under the map',
-    note: 'A sanctuary’s Place page: its indicators, species, layers and reports.',
+    note: 'A sanctuary’s Place page: its metrics, species, layers and reports.',
     kind: 'place',
     to: placePath(sanctuary('CINMS')) + buildSearch({ layer: DEFAULT_LAYER }, ''),
   },
   {
     id: 'fgbnms',
     label: 'Flower Garden Banks',
-    note: 'A sanctuary in the Gulf with its own indicators and species.',
+    note: 'A sanctuary in the Gulf with its own metrics and species.',
     kind: 'place',
     to: placePath(sanctuary('FGBNMS')),
   },
@@ -56,7 +56,7 @@ export const TRY_THESE: readonly TryThis[] = [
   {
     id: 'then-now',
     label: 'Then vs Now at the Channel Islands',
-    note: 'In the indicators viewer: July 2016 against July 2024, side by side.',
+    note: 'In the Dashboards viewer: July 2016 against July 2024, side by side.',
     kind: 'out',
     to: compareHref({ place: sanctuary('CINMS'), layer: DEFAULT_LAYER, t: '2024-07', coll: EXAMPLE_COLL })!,
   },

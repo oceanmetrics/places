@@ -7,7 +7,7 @@ client-side routing. Data comes from the `@oceanmetrics/places` client (since 20
 [oceanmetrics/platform `packages/places`](https://github.com/oceanmetrics/platform/tree/main/packages/places), installed from npm;
 a client change is made and released there, then the range in `package.json` is bumped here), which reads `layers.json`, the places index, GeoParquet and PMTiles straight from object storage.
 
-The top bar is the shared Ocean Metrics bar, `<om-nav current="places">` from `@oceanmetrics/nav` (`src/App.svelte`: the doors Places / Indicators /
+The top bar is the shared Ocean Metrics bar, `<om-nav current="places">` from `@oceanmetrics/nav` (`src/App.svelte`: the doors Places / Dashboards /
 Atlas, the place search, What changed, Docs; it collapses to the mark and a menu button below 860 px). The site's own links (Map, Credits, Data) and the
 theme toggle sit in its slot, styled in `src/app.css` (`.app-nav`, `.theme-toggle`); the bar follows `<html data-theme>` itself. Its search is
 cancelled in `App.svelte` (`navSearchTarget`, `helpers.ts`) and routed in-app to `/?q=<text>`, which the home page's search field starts from
@@ -16,7 +16,7 @@ cancelled in `App.svelte` (`navSearchTarget`, `helpers.ts`) and routed in-app to
 | route | page |
 |---|---|
 | `/` | search + browse map with layer toggles; reads and writes `?layers=slug[:colour][:opacity][:width],…&place=<place_id>` |
-| `/p/<place_id>` | the Place page: map with the layer under it, indicators, species, layers, reports, same place in other layers, metadata, licence, "use in", downloads; reads `?layer=<kind>:<id>[:<variable>]&t=<period>` |
+| `/p/<place_id>` | the Place page: map with the layer under it, metrics, species, layers, reports, same place in other layers, metadata, licence, "use in", downloads; reads `?layer=<kind>:<id>[:<variable>]&t=<period>` |
 | `/l/<slug>` | layer page: n, version, updated, licence, attribution, citation, README, "Add to map" |
 | `/credits` | every layer's attribution and citation, grouped by authority |
 | `/docs` | STAC root, the `layers.json` contract, DuckDB / Python / R recipes |
@@ -58,7 +58,7 @@ the client repo's `packages/places/test/fixtures/` (oceanmetrics/platform) with 
 per gazetteer id, the sections in this order, each a component that only draws, with its rules in a plain tested `.ts`:
 
 1. **Title** and the source link, and the hero line under them: in-page anchors to the parts of the page,
-   "map · indicators · species · layers · reports" (`src/lib/thenNow.ts` `PAGE_ANCHORS`; the router leaves a same-page
+   "map · metrics · species · layers · reports" (`src/lib/thenNow.ts` `PAGE_ANCHORS`; the router leaves a same-page
    `#` link to the browser, `inPageAnchor`).
 2. **The map** (`src/lib/PlacesMap.svelte`, shared with the home and layer pages): MapLibre 6 through `@oceanmetrics/map`
    `setupMapLibre`, once a page (`src/lib/map/setup.ts`; the worker chunk is `.mjs`, `vite.config.ts` `worker`), the style
@@ -95,7 +95,7 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    **Finding it** (Ben 2026-10-23: he could not find the layer or Then vs Now without asking; `src/lib/thenNow.ts`): with no
    layer chosen, the map of a polygon place says "Add a layer under the map: sea surface temperature, chlorophyll, …" over
    its top left, with one click to MUR SST at the latest month (`DEFAULT_LAYER`, `grid:jplMURSST41mday:sst`, no `t`) and a
-   Then vs Now link. Beside the month picker, **Then vs Now ↗** opens the indicators Map at the place with compare on
+   Then vs Now link. Beside the month picker, **Then vs Now ↗** opens the Dashboards Map at the place with compare on
    (`compareHref`: `#view=map&ind=erddap:dhw_5km:CRW_SST:mean&pi=coll:<the sanctuary's collection>&grain=month&t=<now>&t2=<now - 8
    years>&layer=<the layer>&place=<id>`: `coll:noaa_sanctuaries` for `ONMS:<CODE>`, and `coll:places` for an `NMS:<CODE>` page while it is still published; Now is the
    picker's month, else the layer's latest; a place that is not a computed sanctuary opens over itself, `pi=<id>`). The swipe,
@@ -138,10 +138,10 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    search or a place replaces it) and the Data page (`/docs`) list five examples: three Place pages (Channel Islands with
    `?layer=grid:jplMURSST41mday:sst` under the map, Flower Garden Banks, the Senegalese EEZ `MRGID:8371`) and two ways out, in a
    new tab (the viewer's Then vs Now at the Channel Islands, the atlas's OBIS species richness on the globe). The same
-   examples are in the indicators viewer's and the atlas's Help and on oceanmetrics.io `/docs/`; `tryThese.test.ts` reads
+   examples are in the Dashboards viewer's and the atlas's Help and on oceanmetrics.io `/docs/`; `tryThese.test.ts` reads
    every link with the grammar that owns it.
-3. **Indicators** (below): led by the roll-up line (`src/lib/reports.ts` `summaryLine` over `@oceanmetrics/catalog`
-   `rollups`): "N indicators with a value: a above, w within, b below the place's own record, n without a status; latest
+3. **Metrics** (below; the section was called Indicators until 2026-12-20): led by the roll-up line (`src/lib/reports.ts` `summaryLine` over `@oceanmetrics/catalog`
+   `rollups`): "N metrics with a value: a above, w within, b below the place's own record, n without a status; latest
    <period>".
 4. **Species** (`src/lib/species.ts`, the reads in the lazy `speciesRead.ts`):
    - *OBIS records in the place*: the obis-h3 release (`obis-h3/latest.json` -> `place_exact/coll=<coll>/indicators.parquet`,
@@ -233,13 +233,13 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    `https://oceanmetrics.io/atlas/?c=<collection>#pl=<p. token>` (`placeToken`, the `g1` encoding of atlas
    `docs/gazetteer-places.md`, escaped once more for the atlas's `URLSearchParams`); gridded ERDDAP layers open under this
    page's map.
-6. **Reports** (`src/lib/reports.ts`): the indicators app's Report view (`#view=report&pi=<id>`) for the place alone, the
+6. **Reports** (`src/lib/reports.ts`): the Dashboards app's Report view (`#view=report&pi=<id>`) for the place alone, the
    default selection (the sanctuaries) when the place's values are in the sanctuaries' collection (`noaa_sanctuaries`, or
    its legacy slug `places`), each manifest `place_sets` entry whose groups hold one of the place's collections (`set:political`
    for an EEZ or a high-seas area), and for a sanctuary (`ONMS:<CODE>` or `NMS:<CODE>`) the SanctuaryWatch bundle, which the
    Report view builds (Export, "SanctuaryWatch bundle (zip)").
 7. **Same place in other layers**, **Metadata**, **Licence, attribution and citation**, **Use in**.
-8. **Downloads**: *Values of this place's indicators* as CSV or Parquet (`src/lib/downloads.ts` `downloadValues`, a lazy
+8. **Downloads**: *Values of this place's metrics* as CSV or Parquet (`src/lib/downloads.ts` `downloadValues`, a lazy
    chunk: every values file the place's coverage rows list, read whole with one fetch each, filtered to the place,
    concatenated with a `source` column; Parquet by hyparquet-writer with `time` as an ISO date string; FGBNMS: 13,458 values
    from 80 files), then the boundary as before (the collection's GeoParquet, the place's GeoJSON, the DuckDB SQL).
@@ -272,9 +272,9 @@ test per state in `searchRank.test.ts`):
   ..." and links to the preferred one. A place that is not computed itself (a long-id row, a copy in the MPA Inventory) is
   not replaced; its Indicators section names the twin that holds the indicators. After the cut no page is the less
   preferred one, so the notice is never drawn.
-- **Indicators of a twin** (`src/lib/indicators.ts` `twinWithMore`, drawn by `Indicators.svelte`): the first copy, the
-  preferred first, with a value for an indicator the place has none for: "Indicators for this place are computed for
-  ..." when the place has none of its own, "N more indicators of this place are computed for ..." when it has some
+- **Metrics of a twin** (`src/lib/indicators.ts` `twinWithMore`, drawn by `Indicators.svelte`): the first copy, the
+  preferred first, with a value for an indicator the place has none for: "Metrics for this place are computed for
+  ..." when the place has none of its own, "N more metrics of this place are computed for ..." when it has some
   (stage 1: `ONMS:<CODE>` has its own values for some indicators and its `NMS:<CODE>` twin has the rest).
 - **Defaults and examples** are written in the new form from the package's constants: the "Try these" examples
   (`tryThese.ts`), the default selection of the Reports section (`reports.ts`), the screenshot pages (`scripts/shoot-lib.mjs`).
@@ -298,13 +298,13 @@ on 2026-12-19, hence the rule). A layer's old slug stays its own page while the 
 
 The retired folder is never read: the client asks the index (a place) and the app asks the manifest (a layer) before any
 file of the collection. This app reads no `coll=` parameter, and its `layer=` names an ERDDAP dataset under the map, not
-a gazetteer layer; the links out to the indicators app (Then vs Now, the reports) are built from the page's own id and
+a gazetteer layer; the links out to the Dashboards app (Then vs Now, the reports) are built from the page's own id and
 collection, so they are canonical once the page is. The long ids of `noaa_sanctuaries` 1.x are not aliased by the
 package: after 2.0.0 such a link says the place is in no published collection.
 
-## Indicators on the place page
+## Metrics on the place page
 
-The place page shows the place's indicators right after the map (`src/lib/Indicators.svelte`). The rules are
+The place page shows the place's metrics right after the map (`src/lib/Indicators.svelte`). The rules are
 `@oceanmetrics/catalog/indicators` (oceanmetrics/platform `packages/catalog`, 0.3.0: the one implementation of the cards,
 shared with the indicators viewer, and tested there); `src/lib/indicators.ts` only wires them to this site (the catalog
 base, the dated "not computed yet" sentence), checked in `indicators.test.ts` with `src/lib/fixtures/` (a copy of the
@@ -316,14 +316,14 @@ last value with its unit, the period (by grain: `2025`, `2025-07`, `the 2020s`),
 from the indicators viewer: a ring with a plus, a filled centre, a minus, a dashed ring for none; captions say "its own
 record"), the sentence, method (label and note) and the citation with the place in its "Values:" clause under a
 disclosure, a "Reproduce" disclosure (the values parquet url, a DuckDB query for the place's rows, the config lines and
-their hash), and "Open in Indicators ↗", the indicators app's Place
-view (`https://oceanmetrics.io/indicators/#view=place&place=<id>&coll=<coll>&ind=<indicator>`). Leads show first, then
+their hash), and "Open in Dashboards ↗", the Dashboards app's Place
+view (`https://oceanmetrics.io/dashboards/#view=place&place=<id>&coll=<coll>&ind=<indicator>`). Leads show first, then
 "Show all"; the OBIS series that are not leads fold into one "no status rule" line with a count. With no cards the
 section says which absence applies: **no data here** (the catalog covers the place's layer but has no value for it) or
 **not computed yet** (nobody computed the place, whatever its layer: indicators for every gazetteer place arrive in
 build week 3, 2026-11-13 to 11-19, a sentence this site passes to the package; until then the link goes to ERDDAP
 Places). `readCatalog()` (`src/lib/indicators.ts`) reads the two files once a page for every section that needs them
-(Indicators, Reports, Downloads).
+(Metrics, Reports, Downloads).
 
 Catalog base: `https://storage.oceanmetrics.io/indicators/` by default; override at build time with
 `VITE_INDICATORS_BASE=https://…/` or at run time with `?indicators=https://…/` (for example a local `catalog/` of the

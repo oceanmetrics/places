@@ -1,5 +1,5 @@
 <script lang="ts">
-  // the Reports section: the indicators app's report presets that include the place, and a sanctuary's SanctuaryWatch
+  // the Reports section: the Dashboards app's report presets that include the place, and a sanctuary's SanctuaryWatch
   // bundle (the Report view builds it). the rules are reports.ts (tested); this only draws.
   import { readCatalog } from './indicators'
   import { reportPresets, swBundleHref, type ReportPreset } from './reports'
@@ -18,11 +18,11 @@
 <section id="reports" aria-labelledby="reports-h">
   <h2 id="reports-h">Reports</h2>
   {#if failed}
-    <p class="notice">The indicators catalog could not be read, so the reports that include this place cannot be listed.</p>
+    <p class="notice">The metrics catalog could not be read, so the reports that include this place cannot be listed.</p>
   {:else if presets === null}
     <p class="muted loading" aria-live="polite">Reading the report presets…</p>
   {:else if !presets.length}
-    <p class="muted">No report of the indicators app includes this place yet: nobody has computed its indicators.</p>
+    <p class="muted">No report of the Dashboards app includes this place yet: nobody has computed its metrics.</p>
   {:else}
     <ul class="presets">
       {#each presets as p (p.href)}
@@ -31,7 +31,7 @@
     </ul>
     {#if sw}
       <p><a class="btn secondary small" href={sw} target="_blank" rel="noopener noreferrer">SanctuaryWatch bundle ↗</a>
-        <span class="muted">The Report view of this sanctuary builds it: Export, then "SanctuaryWatch bundle (zip)" (each indicator's job files with its figure, in one ZIP).</span></p>
+        <span class="muted">The Report view of this sanctuary builds it: Export, then "SanctuaryWatch bundle (zip)" (each metric's job files with its figure, in one ZIP).</span></p>
     {/if}
   {/if}
 </section>

@@ -55,7 +55,7 @@
     </label>
     {#if t}<button class="btn secondary small" type="button" onclick={() => set({ t: null })}>Latest</button>{/if}
     {#if thenNow}
-      <a class="btn small thennow" href={thenNow} target="_blank" rel="noopener" title="Open the indicators Map at this place: the layer now and eight years before, with a swipe">Then vs Now ↗</a>
+      <a class="btn small thennow" href={thenNow} target="_blank" rel="noopener" title="Open the Dashboards Map at this place: the layer now and eight years before, with a swipe">Then vs Now ↗</a>
     {/if}
   {/if}
 </div>

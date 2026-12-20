@@ -36,7 +36,7 @@ export function placeDescription(place, layer) {
   const where = layer?.title ? ` in ${layer.title}` : ''
   const auth = authorityName(place, layer)
   const area = place.area_km2 != null && Number.isFinite(Number(place.area_km2)) && Number(place.area_km2) > 0 ? ` (${kmFmt.format(Number(place.area_km2))} km²)` : ''
-  return `${place.name} (${place.place_id}) is ${article} ${kind}${area}${where}${auth ? `, from ${auth}` : ''}. Its boundary, indicators, species and the layers that cover it, in the ${SITE_NAME} marine gazetteer.`
+  return `${place.name} (${place.place_id}) is ${article} ${kind}${area}${where}${auth ? `, from ${auth}` : ''}. Its boundary, metrics, species and the layers that cover it, in the ${SITE_NAME} marine gazetteer.`
 }
 
 export function layerDescription(layer) {

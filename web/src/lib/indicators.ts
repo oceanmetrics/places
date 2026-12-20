@@ -73,4 +73,4 @@ const coverageOf = (rows: CoverageRow[], ids: readonly string[]): CoverageRow[] 
 
 /** how the twin's line begins, before its link: all the indicators are the twin's, or `more` of them are */
 export const twinLead = (t: Pick<TwinMore<unknown>, 'more' | 'own'>): string =>
-  t.own ? `${t.more} more ${t.more === 1 ? 'indicator of this place is' : 'indicators of this place are'} computed for` : 'Indicators for this place are computed for'
+  t.own ? `${t.more} more ${t.more === 1 ? 'metric of this place is' : 'metrics of this place are'} computed for` : 'Metrics for this place are computed for'

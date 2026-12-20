@@ -138,9 +138,9 @@ describe('the twin that holds indicators the place lacks, in the three states of
   })
 
   it('the line says whether all the indicators are the twin\'s or some more', () => {
-    expect(twinLead({ more: 4, own: 0 })).toBe('Indicators for this place are computed for')
-    expect(twinLead({ more: 2, own: 2 })).toBe('2 more indicators of this place are computed for')
-    expect(twinLead({ more: 1, own: 5 })).toBe('1 more indicator of this place is computed for')
+    expect(twinLead({ more: 4, own: 0 })).toBe('Metrics for this place are computed for')
+    expect(twinLead({ more: 2, own: 2 })).toBe('2 more metrics of this place are computed for')
+    expect(twinLead({ more: 1, own: 5 })).toBe('1 more metric of this place is computed for')
   })
 })
 
