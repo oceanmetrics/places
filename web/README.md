@@ -112,11 +112,21 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    record (1986 to 2025)", never better or worse. The date is the query's `t`, written as the layer control writes it
    (`replace`, no history entry per step), so the map re-slices on its own: a click or a drag on the chart shows at once
    and is sent on release, a run of arrow keys after a 250 ms pause, so each stop is one ERDDAP request; ◀ ▶ move by the
-   record's step, or by a week, month or year; Latest drops `t`; Record high and Record low go to those dates; Play steps
+   record's step, or by a week, month or year (the **Step** choice, worded as a length, "1 day", "1 month": the map always
+   shows one step of the layer, never an average over the step chosen); Latest drops `t`; Record high and Record low go to those dates; Play steps
    on only once the slice of the step before has drawn (`sliceDrawn`: the legend names that day), waits 0.7 s (1.5 s under
    reduced motion) and stops at the end. The window is 30 days, 1 year, 5 years or All (`presetChoices`), follows the
    cursor, and is the band of the whole-record strip, which drags whole or by an edge; a window with more than two steps a
    pixel draws each pixel's lowest to highest (`columns`). The chart is a slider with the text alternative `chartAlt`.
+   **The same date inside the map:** over the map's bottom edge, ◀ Play ▶, a slider and the date, which links down to the
+   bar (`.onmap`, the bar's own element moved into the page's `#map` box, so the first load carries none of it). The
+   slider runs along the record's steps inside the chart's window (`winRange`: its two ends are the chart's), shows the
+   date at once and sends it when let go; without a record it reaches a year of the dataset's own steps back
+   (`extentReach`). **A click on a cell** of the layer pins a popup on it (`PlacesMap.svelte`, words in
+   `map/cellReadout.ts`, the cell from `@oceanmetrics/map` `GridSlot.cellAt`): its value at the step drawn, that step,
+   the cell's centre and the share of the cell inside the place, which is its weight in the place's mean. The popup stays
+   on its cell while the date moves and is written again from each new slice; a click off the cells closes it. **The
+   credits** of every map of the site are closed until the `i` is pressed, at every width.
    A layer with no record of the place (MUR SST: none is computed) keeps the step controls over the dataset's own time
    extent, its last step asked of the dataset's ERDDAP (`latestStep`, `time[last]`), says in words that no series is
    computed, and offers the layer that has one; a categorical record (classes, not a mean) is not charted. **The lead
@@ -373,8 +383,8 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 | entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs, the indicator cards | 171.7 kB (2026-12-20, with the time bar's hook-up; the control under the map left for its own chunk to stay under the line) | 172 kB |
 | map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 299.3 kB | 330 kB |
 | engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice) | 63.2 kB | 70 kB |
-| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, 2.5 kB), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 10.0 kB) | 31.0 kB (2026-12-20) | 34 kB |
-| CSS | the site's styles | 3.5 kB | 5 kB |
+| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, 2.5 kB), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.0 kB) | 32.1 kB (2026-12-20) | 34 kB |
+| CSS | the site's styles: the first load's (3.8 kB) and those of the lazy chunks under the map (the control 0.4 kB, the time bar 0.95 kB) | 5.1 kB (2026-12-20) | 5.7 kB |
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
 
 Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 kB: the bar is a lazy chunk of 10.0 kB
@@ -382,7 +392,9 @@ Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 
 map had become a chunk of its own; measured 31.0 kB, with about 10 % headroom. **entry JS** stays at 172 kB: the bar's
 hook-up (the import and its props in the place page, the lead-layer button of a sanctuary's empty map) costs about
 0.4 kB, which the control under the map leaving the entry paid for (171.4 -> 171.7 kB). No headroom is left on that
-line, so the next addition to the entry has to pay for itself.
+line, so the next addition to the entry has to pay for itself. **CSS** 5 -> 5.7 kB: the line sums every stylesheet that
+is not the map's, the lazy chunks' included, and the time bar's now holds the date control it puts inside the map
+(a slider and the step buttons). The first load's stylesheet is unchanged at 3.8 kB; measured 5.1 kB in all.
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG

@@ -48,7 +48,7 @@ describe('the grid slice, as the page hears it', () => {
     const s = await slot('monthly_a', 'P1M', heard)
     await s.slice(null)
     expect(heard.map((p) => p.stage)).toEqual(['grid', 'grid', 'cells', 'slice', null])
-    expect(heard.at(-1)).toEqual({ stage: null, step: { day: '2026-11-16', at: '2026-11-16T00:00:00Z', inPeriod: true }, latest: '2026-11-16' })
+    expect(heard.at(-1)).toEqual({ stage: null, step: { day: '2026-11-16', at: '2026-11-16T00:00:00Z', inPeriod: true }, latest: '2026-11-16', kind: 'month' })
     expect(heard[3].step?.day).toBe('2026-11-16')            // known before the slice is read, so the line can name it
     expect([asked, sliced]).toEqual([[null], [null]])
   })
@@ -71,7 +71,7 @@ describe('the grid slice, as the page hears it', () => {
     const s = await slot('monthly_c', 'P1M', heard)
     await s.slice('2026-03-01')
     expect(sliced).toEqual(['2026-03-01'])
-    expect(heard.at(-1)).toEqual({ stage: null, step: null, latest: '2026-11-16' })
+    expect(heard.at(-1)).toEqual({ stage: null, step: null, latest: '2026-11-16', kind: 'month' })
   })
 
   it('only the newest slice speaks: one that a new period superseded says nothing more', async () => {

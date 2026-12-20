@@ -130,14 +130,22 @@ export const tOf = (s: Series, i: number): string => isoOf(s.day[i])
 
 /** how far ◀ and ▶ go: the record's own step, or a longer jump */
 export type Jump = 'step' | 'week' | 'month' | 'year'
-/** the jumps offered for a record of this step (only ones longer than the step), each with its word */
+/**
+ * the jumps offered for a record of this step (only ones longer than the step), each as a length: "1 day", "1 month".
+ * they were "by day", "by month", which read as the map averaged over a month (Ben 2026-12-20: "changing to by
+ * month/year doesn't seem to update the map"); the choice is how far one press of ◀ or ▶ goes, so it is worded as that
+ * and labelled "Step" where it is shown
+ */
 export function jumpChoices(step: number): { id: Jump; label: string }[] {
-  const out: { id: Jump; label: string }[] = [{ id: 'step', label: step <= 1 ? 'by day' : isMonthly(step) ? 'by month' : `by ${step} days` }]
-  if (step < 7) out.push({ id: 'week', label: 'by week' })
-  if (step < 28) out.push({ id: 'month', label: 'by month' })
-  if (step < 365) out.push({ id: 'year', label: 'by year' })
+  const out: { id: Jump; label: string }[] = [{ id: 'step', label: step <= 1 ? '1 day' : isMonthly(step) ? '1 month' : `${step} days` }]
+  if (step < 7) out.push({ id: 'week', label: '1 week' })
+  if (step < 28) out.push({ id: 'month', label: '1 month' })
+  if (step < 365) out.push({ id: 'year', label: '1 year' })
   return out
 }
+/** what ◀ and ▶ say they do at a jump: "Back 1 month", "On 1 month"; one step of the record is "Previous step", "Next step" */
+export const moveLabel = (dir: 1 | -1, jump: Jump, choices: readonly { id: Jump; label: string }[]): string =>
+  jump === 'step' ? (dir < 0 ? 'Previous step' : 'Next step') : `${dir < 0 ? 'Back' : 'On'} ${choices.find((c) => c.id === jump)?.label ?? ''}`.trim()
 /**
  * the step one move from `i` (dir -1 back, 1 on): the next step of the record, or the step nearest the same day a
  * week, a calendar month or a year away; never past either end, and always another step while there is one that way
@@ -375,6 +383,32 @@ export function areaPath(x: readonly number[], lo: readonly number[], hi: readon
   }
   return d
 }
+
+// ---- the slider inside the map: the steps of the chart's window ----
+
+/**
+ * the record's steps inside a window, as the first and the last index: what the slider over the map runs along, so
+ * its two ends are the chart's two ends. a window that holds no step gives the step nearest its start, twice
+ */
+export function winRange(s: Series, win: Win): [number, number] {
+  const n = s.day.length
+  if (!n) return [-1, -1]
+  let lo = 0, hi = n
+  while (lo < hi) { const m = (lo + hi) >> 1; if (s.day[m] < win[0]) lo = m + 1; else hi = m }
+  const a = lo
+  hi = n
+  while (lo < hi) { const m = (lo + hi) >> 1; if (s.day[m] <= win[1]) lo = m + 1; else hi = m }
+  const b = lo - 1
+  if (b < a) { const i = snap(s, win[0]); return [i, i] }
+  return [a, b]
+}
+
+/**
+ * how many steps back from the last the slider reaches when the place has no record (the dataset's steps are counted
+ * from its extent): a year of days, or `least` steps of a longer step, further when the map's date is further back,
+ * and never past the dataset's first step (`total` steps before the last)
+ */
+export const extentReach = (k: number, total: number, least = 365): number => Math.max(0, Math.min(total, Math.max(least, k)))
 
 // ---- a dataset with no record of the place: its steps from its extent ----
 

@@ -3,7 +3,8 @@
   // with a cursor at the map's date. the date is the query's `t` (grammar.ts), written as LayerUnder writes it, so the map
   // re-slices on its own; a drag is shown at once and sent on release, a run of key presses after a short pause, so each
   // step is one ERDDAP request. Play steps on once the slice of the step before has drawn. a layer with no record of the
-  // place keeps the step controls over the dataset's own time extent and says so. no rules here: timeBar.ts.
+  // place keeps the step controls over the dataset's own time extent and says so. the same date is also moved from
+  // inside the map: a slider and the step buttons over its bottom edge, put there by this chunk. no rules here: timeBar.ts.
   import { untrack } from 'svelte'
   import { buildSearch } from './grammar'
   import { gridKeyParts, gridTitle, stepDate, unitLabel, type ErddapLayer } from './map/gridLayer'
@@ -11,9 +12,9 @@
   import { findItem, latestStep, readRecord, type RecordRead } from './statsRead'
   import { RECORD_LAYER } from './thenNow'
   import {
-    areaPath, chartAlt, chartKey, columns, cursorOf, dateLabel, dayAt, dayOf, defaultPreset, dragWin, extentIndex, extentStep, extremes, followWin, fullYears,
-    isoOf, isoStepDays, jumpChoices, linePath, mapDay, move, presetChoices, presetWin, PRESETS, readouts, sliceDrawn, snap, stepDays, stepWord, timeTicks,
-    usual, valueAxis, valueLabel, xOf, yearsLabel, type Jump, type SliceLegend, type PresetId, type Win,
+    areaPath, chartAlt, chartKey, columns, cursorOf, dateLabel, dayAt, dayOf, defaultPreset, dragWin, extentIndex, extentReach, extentStep, extremes, followWin, fullYears,
+    isMonthly, isoOf, isoStepDays, jumpChoices, linePath, mapDay, move, moveLabel, presetChoices, presetWin, PRESETS, readouts, sliceDrawn, snap, stepDays, stepWord, timeTicks,
+    usual, valueAxis, valueLabel, winRange, xOf, yearsLabel, type Jump, type SliceLegend, type PresetId, type Win,
   } from './timeBar'
 
   let { placeId, name, layerKey, t, layers, legend }: {
@@ -218,9 +219,49 @@
     preset = null
   }
   const showRecord = () => navigate(loc.path + buildSearch({ layer: RECORD_LAYER, t: null }, loc.search), { replace: true })
+
+  // ---- the same date, inside the map ----
+  // the bar sits under the map and was not seen at first glance (Ben 2026-12-20: "used to seeing a slider control
+  // floating over and inside the map"): a slider with the step buttons over the map's bottom edge. the slider runs along
+  // the chart's window (the record's steps inside it), so its two ends are the chart's two ends; without a record it
+  // reaches a year of the dataset's own steps back. it is this component's element, moved into the map's frame (the
+  // page's #map box), so the place page's first load carries none of it
+  let onmap = $state<HTMLElement>()
+  $effect(() => {
+    const el = onmap, frame = document.getElementById('map')
+    if (!el || !frame) return
+    frame.append(el)
+    return () => el.remove()
+  })
+  const range = $derived(s && win ? winRange(s, win) : null)
+  const reach = $derived(!s && first !== null && last !== null ? extentReach(k, extentIndex(first, first, last, step), isMonthly(step) ? 24 : 365) : 0)
+  /** the slider: shown at once while it moves, sent to the map when it is let go (or a short pause after a key) */
+  function slide(e: Event, done: boolean) {
+    const v = Number((e.currentTarget as HTMLInputElement).value)
+    stop()
+    if (s) { if (done) { drag = null; go(s.day[v]) } else drag = v; return }
+    if (last === null) return
+    const d = extentStep(last, reach - v, step)
+    if (done) go(d); else { clearTimeout(timer); pending = d }
+  }
 </script>
 
-<section class="tb" aria-label="The place's record at the map's date">
+<!-- moved into the map's frame by the effect above -->
+<div class="onmap" bind:this={onmap} role="group" aria-label="Map date">
+  <button class="btn secondary small" type="button" aria-label={moveLabel(-1, jump, jumps)} title={moveLabel(-1, jump, jumps)} disabled={atStart} onclick={() => { stop(); stepBy(-1) }}>◀</button>
+  <button class="btn small" class:secondary={!playing} type="button" aria-pressed={playing} disabled={!playing && atEnd && !s} onclick={togglePlay}>{playing ? 'Pause' : 'Play'}</button>
+  <button class="btn secondary small" type="button" aria-label={moveLabel(1, jump, jumps)} title={moveLabel(1, jump, jumps)} disabled={atEnd} onclick={() => { stop(); stepBy(1) }}>▶</button>
+  {#if s && range && range[1] > range[0]}
+    <input type="range" aria-label="Map date, along the window of the chart below" min={range[0]} max={range[1]} step="1" value={Math.min(Math.max(ci, range[0]), range[1])}
+      aria-valuetext={dateLabel(s.day[ci])} title={win ? `${dateLabel(win[0])} to ${dateLabel(win[1])}` : undefined} oninput={(e) => slide(e, false)} onchange={(e) => slide(e, true)} />
+  {:else if !s && reach > 0}
+    <input type="range" aria-label="Map date, along the dataset's latest steps" min="0" max={reach} step="1" value={reach - Math.min(k, reach)}
+      aria-valuetext={Number.isNaN(head.day) ? 'the latest step' : dateLabel(head.day)} oninput={(e) => slide(e, false)} onchange={(e) => slide(e, true)} />
+  {/if}
+  <a href="#record" title="The place's record at this date, under the map">{Number.isNaN(head.day) ? 'latest' : dateLabel(head.day)}<span aria-hidden="true">{' '}↓</span></a>
+</div>
+
+<section class="tb" id="record" aria-label="The place's record at the map's date">
   <div class="head">
     <p class="date"><span class="cap">Map date</span> <strong>{Number.isNaN(head.day) ? 'the latest step' : dateLabel(head.day)}</strong>{#if !t && pending === null && drag === null}<span class="cap">{' · the latest step'}</span>{/if}</p>
     <p class="read" aria-live={playing ? 'off' : 'polite'}>
@@ -233,11 +274,12 @@
   </div>
 
   <div class="ctl">
-    <button class="btn secondary small" type="button" aria-label="Previous step" title="Previous step" disabled={atStart} onclick={() => { stop(); stepBy(-1) }}>◀</button>
+    <button class="btn secondary small" type="button" aria-label={moveLabel(-1, jump, jumps)} title={moveLabel(-1, jump, jumps)} disabled={atStart} onclick={() => { stop(); stepBy(-1) }}>◀</button>
     <button class="btn small" class:secondary={!playing} type="button" aria-pressed={playing} disabled={!playing && atEnd && !s} onclick={togglePlay}>{playing ? 'Pause' : 'Play'}</button>
-    <button class="btn secondary small" type="button" aria-label="Next step" title="Next step" disabled={atEnd} onclick={() => { stop(); stepBy(1) }}>▶</button>
+    <button class="btn secondary small" type="button" aria-label={moveLabel(1, jump, jumps)} title={moveLabel(1, jump, jumps)} disabled={atEnd} onclick={() => { stop(); stepBy(1) }}>▶</button>
     {#if s && jumps.length > 1}
-      <select aria-label="How far a step goes" bind:value={jump}>{#each jumps as j (j.id)}<option value={j.id}>{j.label}</option>{/each}</select>
+      <span class="cap">Step</span>
+      <select aria-label="Step: how far ◀, ▶ and Play move the map's date" title="How far ◀, ▶ and Play move the map's date. The map always shows one step of the layer, not an average." bind:value={jump}>{#each jumps as j (j.id)}<option value={j.id}>{j.label}</option>{/each}</select>
     {/if}
     <button class="btn small" class:secondary={!!t} type="button" aria-pressed={!t} onclick={() => { stop(); pending = null; setT(null) }}>Latest</button>
     {#if s && peak}
@@ -323,7 +365,13 @@
   .none { margin-top: 8px; color: var(--text-body); }
   .ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
   .ctl select { padding: 3px 6px; font-size: 13px; background: var(--bg-card); border: 1px solid var(--border-strong); border-radius: 6px; color: var(--text); }
-  .ctl :disabled { opacity: 0.45; cursor: default; }
+  .ctl :disabled, .onmap :disabled { opacity: 0.45; cursor: default; }
+  /* over the bottom edge of the map, between the scale and the credits button; on a narrow map above them, full width */
+  .onmap { position: absolute; z-index: 3; left: 50%; bottom: 8px; transform: translateX(-50%); width: min(34rem, calc(100% - 17rem)); display: flex; align-items: center; gap: 6px;
+    padding: 4px 8px; background: var(--bg-card); border-radius: 8px; box-shadow: 0 0 0 1px var(--border-strong), 0 2px 8px rgb(0 0 0 / 0.25); font-size: 13px; }
+  .onmap input { flex: 1; min-width: 3rem; accent-color: var(--sun); }
+  .onmap a { margin-left: auto; font-weight: 600; white-space: nowrap; color: var(--text); text-decoration: none; }
+  @media (max-width: 760px) { .onmap { bottom: 38px; width: calc(100% - 16px); } }
   svg { display: block; }
   .chart, .over { touch-action: none; cursor: crosshair; border-radius: 4px; }
   .chart:focus-visible, .over:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  addMonths, areaPath, chartAlt, chartKey, clampWin, columns, cursorOf, dateLabel, dayAt, dayOf, defaultPreset, dragWin, earlierPlaceIds, extentIndex, extentStep,
-  extremes, followWin, fullYears, isoOf, isoStepDays, itemId, itemUrls, jumpChoices, linePath, mapDay, move, niceTicks, presetChoices, presetWin, PRESETS, readouts,
-  recordUrl, sliceDrawn, snap, stepDays, stepWord, timeTicks, tOf, toSeries, usual, usualKey, usualOf, valueAxis, valueLabel, xOf, yearsLabel, type Series,
+  addMonths, areaPath, chartAlt, chartKey, clampWin, columns, cursorOf, dateLabel, dayAt, dayOf, defaultPreset, dragWin, earlierPlaceIds, extentIndex, extentReach, extentStep,
+  extremes, followWin, fullYears, isoOf, isoStepDays, itemId, itemUrls, jumpChoices, linePath, mapDay, move, moveLabel, niceTicks, presetChoices, presetWin, PRESETS, readouts,
+  recordUrl, sliceDrawn, snap, stepDays, stepWord, timeTicks, tOf, toSeries, usual, usualKey, usualOf, valueAxis, valueLabel, winRange, xOf, yearsLabel, type Series,
 } from './timeBar'
 
 const ROOT = 'https://storage.example/gazetteer/stats/'
@@ -137,9 +137,12 @@ describe('moving the cursor', () => {
     expect(move(s, 799, 1, 'year')).toBe(799)
   })
   it('offers only jumps longer than the record\'s step, the first named by the step', () => {
-    expect(jumpChoices(1).map((j) => j.label)).toEqual(['by day', 'by week', 'by month', 'by year'])
-    expect(jumpChoices(8).map((j) => j.label)).toEqual(['by 8 days', 'by month', 'by year'])
-    expect(jumpChoices(31).map((j) => j.label)).toEqual(['by month', 'by year'])
+    // regression (Ben 2026-12-20): "by month" read as a monthly map; a jump is a length, shown after the word Step
+    expect(jumpChoices(1).map((j) => j.label)).toEqual(['1 day', '1 week', '1 month', '1 year'])
+    expect(jumpChoices(8).map((j) => j.label)).toEqual(['8 days', '1 month', '1 year'])
+    expect(jumpChoices(31).map((j) => j.label)).toEqual(['1 month', '1 year'])
+    expect([moveLabel(-1, 'step', jumpChoices(1)), moveLabel(1, 'step', jumpChoices(1))]).toEqual(['Previous step', 'Next step'])
+    expect([moveLabel(-1, 'month', jumpChoices(1)), moveLabel(1, 'year', jumpChoices(1))]).toEqual(['Back 1 month', 'On 1 year'])
   })
 })
 
@@ -379,5 +382,32 @@ describe('the words', () => {
       'Sea surface temperature from Coral Reef Watch in Florida Keys National Marine Sanctuary, 18 Dec 2025 to 18 Dec 2026: the place mean runs from 21.90 °C to 31.30 °C. ' +
       'At 16 Dec 2026 the place mean is 25.34 °C, +1.04 °C relative to the usual for this day in its own record (1986 to 2025).')
     expect(chartAlt({ title: 'T', place: 'P', win: [0, 1], lo: 1, hi: 2, unit: null, cursor: 1, read: null })).toBe('T in P, 1 Jan 1970 to 2 Jan 1970: the place mean runs from 1.00 to 2.00. No value at 2 Jan 1970.')
+  })
+})
+
+describe('the slider inside the map', () => {
+  const s = daily('2026-01-01', 100, (i) => i)   // 1 Jan to 10 Apr 2026
+
+  it('runs along the record\'s steps inside the chart\'s window, end to end', () => {
+    expect(winRange(s, [D('2026-01-01'), D('2026-04-10')])).toEqual([0, 99])
+    expect(winRange(s, [D('2026-02-01'), D('2026-02-28')])).toEqual([31, 58])
+    // a window wider than the record stops at the record's ends
+    expect(winRange(s, [D('2025-06-01'), D('2027-01-01')])).toEqual([0, 99])
+  })
+
+  it('counts the steps of a record with gaps, not the days', () => {
+    const g = series([['2026-01-01', 1], ['2026-01-02', 2], ['2026-01-20', 3], ['2026-02-01', 4]])
+    expect(winRange(g, [D('2026-01-02'), D('2026-01-31')])).toEqual([1, 2])
+    // no step inside the window: the step nearest its start, as both ends (a slider with one stop)
+    expect(winRange(g, [D('2026-01-05'), D('2026-01-10')])).toEqual([1, 1])
+    expect(winRange(series([]), [0, 1])).toEqual([-1, -1])
+  })
+
+  it('without a record reaches a year of steps back, further when the map is further back, never past the first', () => {
+    expect(extentReach(0, 15000)).toBe(365)
+    expect(extentReach(900, 15000)).toBe(900)
+    expect(extentReach(0, 120)).toBe(120)
+    expect(extentReach(0, 400, 24)).toBe(24)     // a monthly dataset: two years of months
+    expect(extentReach(5, 0)).toBe(0)
   })
 })
