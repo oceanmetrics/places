@@ -16,10 +16,17 @@ export function periodDays(t: string): [string, string] | null {
   return [`${m[1]}-${m[2]}-01`, `${m[1]}-${m[2]}-${pad(new Date(Date.UTC(y, Number(m[2]), 0)).getUTCDate())}`]
 }
 
-/** the stretch of the time axis read to find a period's step: the period and `pad` days either side (two steps of a monthly record) */
-export function stepWindow(t: string, padDays = 45): [string, string] | null {
+/**
+ * the stretch of the time axis read to find a period's step: from the first day of the month before the period to the
+ * last day of the month after it (a step either side on a monthly record). whole months, so every day of a month reads
+ * the same stretch: stepping day by day asks the server for its axis once a month, not once a step (it was a second
+ * request for every day stepped, slower than the slice itself on Coral Reef Watch's server)
+ */
+export function stepWindow(t: string): [string, string] | null {
   const d = periodDays(t)
-  return d ? [iso(Date.parse(`${d[0]}T00:00:00Z`) - padDays * 864e5), iso(Date.parse(`${d[1]}T00:00:00Z`) + padDays * 864e5)] : null
+  if (!d) return null
+  const [y0, m0] = d[0].split('-').map(Number), [y1, m1] = d[1].split('-').map(Number)
+  return [iso(Date.UTC(y0, m0 - 2, 1)), iso(Date.UTC(y1, m1 + 1, 0))]
 }
 
 /**

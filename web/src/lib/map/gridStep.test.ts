@@ -13,10 +13,23 @@ describe('the step a period draws', () => {
     expect(periodDays('March')).toBeNull()
   })
 
-  it('reads the time axis 45 days either side of the period', () => {
-    expect(stepWindow('2026-03')).toEqual(['2026-01-15', '2026-05-15'])
-    expect(stepWindow('2026-12-16', 2)).toEqual(['2026-12-14', '2026-12-18'])
+  it('reads the time axis from the month before the period to the month after it, in whole months', () => {
+    expect(stepWindow('2026-03')).toEqual(['2026-02-01', '2026-04-30'])
+    expect(stepWindow('2026-01')).toEqual(['2025-12-01', '2026-02-28'])
+    expect(stepWindow('2026')).toEqual(['2025-12-01', '2027-01-31'])
     expect(stepWindow('x')).toBeNull()
+  })
+
+  it('every day of a month reads the same stretch, so a step by day asks for the axis once a month and not once a step', () => {
+    expect(['2026-12-01', '2026-12-17', '2026-12-31'].map((d) => stepWindow(d))).toEqual([
+      ['2026-11-01', '2027-01-31'], ['2026-11-01', '2027-01-31'], ['2026-11-01', '2027-01-31']])
+  })
+
+  it('the stretch of a month the record skips holds the step either side of it', () => {
+    const [lo, hi] = stepWindow('2025-12')!
+    const read = MONTHLY.filter((s) => s.slice(0, 10) >= lo && s.slice(0, 10) <= hi)
+    expect(read).toEqual(['2025-11-16T00:00:00Z', '2026-01-16T00:00:00Z'])
+    expect(pickStep(read, '2025-12')?.day).toBe('2025-11-16')
   })
 
   it('regression: March on a record held at mid-month draws March, not the February step that is nearer its first day', () => {
