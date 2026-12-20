@@ -1,8 +1,8 @@
 import { PatientFetchError } from '@oceanmetrics/engine'
 import { describe, expect, it } from 'vitest'
 import {
-  axisSteps, boxCells, erddapEntries, gridCredit, gridKeyParts, gridTitle, isAuxVariable, layerChoices, legendLine, overBudget,
-  periodLabel, problemText, stepDate, toErddapLayer, unitLabel, withRetries,
+  axisSteps, boxCells, erddapEntries, gridCredit, gridKeyParts, gridTitle, isAuxVariable, layerTitle, overBudget,
+  periodLabel, periodOf, problemText, stageLine, stepDate, stepKind, stepLabel, toErddapLayer, unitLabel, withRetries,
 } from './gridLayer'
 
 const MUR = toErddapLayer('jplMURSST41mday', {
@@ -13,7 +13,6 @@ const MUR = toErddapLayer('jplMURSST41mday', {
   extent: { spatial: { bbox: [[-179.99, -89.99, 180, 89.99]] }, temporal: { interval: [['2002-06-16T00:00:00Z', '2026-09-16T00:00:00Z']] } },
   providers: [{ name: 'NASA JPL PO.DAAC', roles: ['producer'] }, { name: 'Ocean Metrics', roles: ['host'] }],
 })
-const BOTTLE = toErddapLayer('calcofi_bottle', { title: 'CalCOFI Bottle', 'erddap:protocol': 'tabledap', 'cube:variables': { temperature: { type: 'data' } } })
 const DHW = toErddapLayer('dhw_5km', { title: 'Coral Reef Watch', 'cube:variables': { CRW_SST: { type: 'data', description: 'sea surface temperature' } } })
 
 describe('the ERDDAP collections of the gazetteer catalog', () => {
@@ -34,19 +33,7 @@ describe('the ERDDAP collections of the gazetteer catalog', () => {
   })
 })
 
-describe('the layer picker', () => {
-  it('offers none, then each field of the gridded collections by title; no tabledap, no masks or counts', () => {
-    expect(layerChoices([MUR, BOTTLE, DHW], null)).toEqual([
-      { value: '', label: 'None' },
-      { value: 'grid:dhw_5km:CRW_SST', label: 'Sea surface temperature (CRW_SST)', group: 'Coral Reef Watch' },
-      { value: 'grid:jplMURSST41mday:sst', label: 'Sea surface temperature monthly mean (sst)', group: 'JPL MUR SST v4.1 — monthly mean' },
-    ])
-  })
-
-  it('keeps a layer the link names that the catalog does not list, right after none', () => {
-    expect(layerChoices([DHW], 'erddap:other:v').slice(0, 2)).toEqual([{ value: '', label: 'None' }, { value: 'grid:other:v', label: 'other:v', group: 'From the link' }])
-  })
-
+describe('the grid key and the fields offered', () => {
   it('knows the auxiliary bands', () => {
     expect(['mask', 'nobs', 'analysis_error', 'randomError', 'precipitationQualityIndex', 'sst', 'CRW_DHW'].map(isAuxVariable)).toEqual([true, true, true, true, true, false, false])
   })
@@ -85,14 +72,23 @@ describe('the period', () => {
   it('says a period as the legend does', () => {
     expect(['2024', '2024-07-01', '2024-07-15'].map(periodLabel)).toEqual(['2024', 'Jul 2024', '15 Jul 2024'])
   })
+
+  it('a layer is chosen by month when its record is monthly, else by day', () => {
+    expect(['P1M', 'P1D', 'P8D', null, undefined].map(stepKind)).toEqual(['month', 'day', 'day', 'day', 'day'])
+    expect([periodOf('2026-03-01', 'month'), periodOf('2026-03-01', 'day'), periodOf(null, 'month')]).toEqual(['2026-03', '2026-03-01', null])
+  })
+
+  it('says a step by its month on a monthly layer, by its day on any other', () => {
+    expect([stepLabel('2026-11-16', 'month'), stepLabel('2026-12-06', 'day')]).toEqual(['Nov 2026', '6 Dec 2026'])
+  })
 })
 
-describe('the legend line and the credit', () => {
-  const base = { title: 'Sea surface temperature from MUR', t: '2024-07-01', via: 'grid slice', problem: null, units: '°C' }
-  it('says loading until the slice is in, then the range', () => {
-    expect(legendLine(base)).toBe('Layer: Sea surface temperature from MUR at Jul 2024 · grid slice · loading the slice…')
-    expect(legendLine({ ...base, ramp: { min: 15.04, max: 20.2 } })).toBe('Layer: Sea surface temperature from MUR at Jul 2024 · grid slice · 15.0 to 20.2 °C')
-    expect(legendLine({ ...base, t: null, problem: 'no data: x' })).toBe('Layer: Sea surface temperature from MUR at the latest time · grid slice · no data: x')
+describe('the title and the credit', () => {
+  it('a title drops the catalog\'s "(pending)" mark; the fact stays in `pending`, and the server\'s address loses its last slash', () => {
+    expect(layerTitle('JPL MUR SST v4.1 — monthly mean (pending)')).toBe('JPL MUR SST v4.1 — monthly mean')
+    expect(layerTitle('Pending review (2015)')).toBe('Pending review (2015)')
+    const l = toErddapLayer('jplMURSST41mday', { title: 'JPL MUR SST v4.1 — monthly mean (pending)', 'erddap:base_url': 'https://erddap.oceanmetrics.io/erddap/', 'erddap-places:status': 'pending' })
+    expect([l.title, l.pending, l.baseUrl, l.links]).toEqual(['JPL MUR SST v4.1 — monthly mean', true, 'https://erddap.oceanmetrics.io/erddap', []])
   })
 
   it('titles and credits the layer from its dataset', () => {
@@ -132,3 +128,15 @@ describe('a server that drops requests', () => {
     await expect(withRetries(async () => 'never', 4, 0, c.signal)).rejects.toThrow('gone')
   })
 })
+
+describe('a layer as it loads', () => {
+  it('says what the slice is doing, with the server and the step once known', () => {
+    const step = { day: '2026-11-16', at: '2026-11-16T00:00:00Z', inPeriod: true }
+    expect(stageLine({ stage: 'grid', step: null }, 'erddap.oceanmetrics.io', 'month')).toBe('Reading the dataset\'s grid from erddap.oceanmetrics.io…')
+    expect(stageLine({ stage: 'grid', step: null }, null, 'day')).toBe('Reading the dataset\'s grid…')
+    expect(stageLine({ stage: 'cells', step: null }, 'erddap.oceanmetrics.io', 'month')).toBe('Finding the grid cells inside the place…')
+    expect(stageLine({ stage: 'slice', step }, 'erddap.oceanmetrics.io', 'month')).toBe('Reading Nov 2026 from erddap.oceanmetrics.io…')
+    expect(stageLine({ stage: 'slice', step: null }, 'pae-paha.pacioos.hawaii.edu', 'day')).toBe('Reading the latest step from pae-paha.pacioos.hawaii.edu…')
+  })
+})
+

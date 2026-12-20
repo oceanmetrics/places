@@ -55,7 +55,7 @@ with the indicators viewer; `web/src/lib/indicators.ts` only wires it) and bring
 `@oceanmetrics/map` ^0.3.4 is the map stack (MapLibre 6 setup, `composeStyle` and the GEBCO basemap, the `grid` slot; its tiers
 are read from the storage host: `web/src/lib/map/basemap.ts`) and
 `@oceanmetrics/engine` ^0.1.1 the grid slice in DuckDB-WASM 1.32 (pinned exactly; a lazy chunk). The Place page's rules are
-plain tested modules in `web/src/lib/` (`map/gridLayer.ts`, `layers.ts`, `species.ts`, `reports.ts`, `downloads.ts`); the
+plain tested modules in `web/src/lib/` (`map/gridLayer.ts`, `map/layerControl.ts`, `map/gridStep.ts`, `layers.ts`, `species.ts`, `reports.ts`, `downloads.ts`); the
 components only draw them.
 
 ```sh

@@ -16,7 +16,7 @@
   import { placesBeforeId, styleCredit, styleFor } from './map/basemap'
   import { setupMap } from './map/setup'
   import { gridKind } from './map/gridKind'
-  import { stepDate } from './map/gridLayer'
+  import { stepDate, type GridProgress } from './map/gridLayer'
   import { buildSearch, parseView, type LayerSel, type Projection } from './grammar'
   import { drawable, layerPath, pieceProps, sanitizeHtml, withBase, fmtDate, placePath } from './helpers'
   import { BASE } from './data.svelte'
@@ -44,8 +44,10 @@
     slicePlace?: string | null
     /** the layer's legend, each time it changes (null when there is none) */
     onlegend?: (legend: LegendSpec | null, credit: string | null) => void
+    /** the layer's slice as it loads: what it is doing, the step it draws, the record's last day (null with no layer) */
+    onprogress?: (progress: GridProgress | null) => void
   }
-  let { selected = [], layers = [], highlight = null, fit = null, popups = true, onpick, onlayererror, layerKey = null, t = null, slicePlace = null, onlegend }: Props = $props()
+  let { selected = [], layers = [], highlight = null, fit = null, popups = true, onpick, onlayererror, layerKey = null, t = null, slicePlace = null, onlegend, onprogress }: Props = $props()
 
   let el: HTMLDivElement
   let map: MlMap | undefined
@@ -379,13 +381,16 @@
     const key = layerKey, place = slicePlace
     const seq = ++slotSeq
     const spec = parseLayerKey(key)
-    if (!spec || spec.kind !== 'grid' || !place) { slot = null; untrack(() => onlegend?.(null, null)); return }
-    registerSlotKind('grid', gridKind(place))
+    if (!spec || spec.kind !== 'grid' || !place) { slot = null; untrack(() => { onlegend?.(null, null); onprogress?.(null) }); return }
+    // said at once: the catalog entry, the map and the engine are still to come before the first slice speaks
+    untrack(() => onprogress?.({ stage: 'grid', step: null, latest: null }))
+    registerSlotKind('grid', gridKind(place, (p) => { if (seq === slotSeq) onprogress?.(p) }))
     slotFor(spec, { onchange: () => { if (seq === slotSeq) legendNow() } })
       .then((s) => { if (seq === slotSeq) { slot = s; legendNow() } })
       .catch((e: unknown) => {
         if (seq !== slotSeq) return
         slot = null
+        onprogress?.(null)
         onlegend?.({ title: spec.id + (spec.variable ? ` (${spec.variable})` : ''), t: stepDate(untrack(() => t)), via: 'grid slice', problem: `not drawn: ${(e as Error)?.message ?? e}` }, null)
       })
   })

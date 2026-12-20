@@ -5,7 +5,10 @@
 // budget, the title, the legend line, the credit) are gridLayer.ts.
 import { defaultRampFor, gridSlot } from '@oceanmetrics/map'
 import type { LayerSlot, LayerSpec, SlotOptions } from '@oceanmetrics/map'
-import { GAZETTEER_STAC, erddapCollectionUrl, erddapEntries, gridCredit, gridTitle, gridVia, problemText, toErddapLayer, unitLabel, withRetries, type ErddapLayer } from './gridLayer'
+import {
+  GAZETTEER_STAC, erddapCollectionUrl, erddapEntries, gridCredit, gridTitle, gridVia, periodOf, problemText, stepKind, toErddapLayer, unitLabel, withRetries,
+  type ErddapLayer, type GridProgress, type GridStage, type StepPick,
+} from './gridLayer'
 import type { GridSource } from './gridSource'
 
 const collections = new Map<string, Promise<ErddapLayer>>()
@@ -28,8 +31,12 @@ export function loadErddapLayer(id: string, fetchFn: typeof fetch = fetch): Prom
 /** the pause before a dropped request is asked again (grows with each try: gridLayer.ts `withRetries`) */
 export const RETRY_MS = 1500
 
-/** the slot factory of the `grid` kind over one place (its id, read with its antimeridian split as the engine expects) */
-export function gridKind(placeId: string) {
+/**
+ * the slot factory of the `grid` kind over one place (its id, read with its antimeridian split as the engine expects).
+ * `onprogress` hears each slice: what it is doing, the step it draws and the record's last day; only the newest
+ * slice speaks, so one that a new period superseded says nothing more
+ */
+export function gridKind(placeId: string, onprogress?: (p: GridProgress) => void) {
   return async (spec: LayerSpec, opts: SlotOptions): Promise<LayerSlot> => {
     const layer = await loadErddapLayer(spec.id, opts.fetch ?? fetch)
     if (layer.protocol !== 'griddap') throw new Error(`erddap/${spec.id} is not a grid (${layer.protocol})`)
@@ -37,21 +44,36 @@ export function gridKind(placeId: string) {
     const v = layer.variables.find((x) => x.name === name)
     if (!name || !v) throw new Error(`erddap/${spec.id} has no variable ${spec.variable ?? 'to draw'}`)
     let prepared: Promise<GridSource> | null = null
+    let stage: ((s: GridStage) => void) | null = null
     const prepare = () => {
-      prepared ??= import('./gridSource').then((m) => m.prepareGridSource(layer.raw, name, placeId))
+      prepared ??= import('./gridSource').then((m) => m.prepareGridSource(layer.raw, name, placeId, (s) => stage?.(s)))
       prepared.catch(() => { prepared = null })
       return prepared
     }
     const source = () => withRetries(prepare, 4, RETRY_MS)
     const title = gridTitle(layer.title, v)
+    const kind = stepKind(layer.step)
+    let run = 0
     return gridSlot({ ...spec, variable: name }, {
       async slice(t, signal) {
-        let g: GridSource
-        try { g = await source() } catch (e) { throw new Error(problemText(e)) }
-        const s0 = performance.now()
-        const rows = await withRetries(() => g.source.slice(t, signal), 3, RETRY_MS, signal).catch((e) => { throw signal?.aborted ? e : new Error(problemText(e)) })
-        console.info(`[om] grid slice ${spec.id}:${name} at ${t ?? 'latest'}: ${rows.length} cells, ${g.lobes} lobes, ${Math.round(performance.now() - s0)} ms`)
-        return rows
+        const mine = ++run
+        let step: StepPick | null = null, latest: string | null = null
+        const say = (s: GridStage | null) => { if (mine === run) onprogress?.({ stage: s, step, latest }) }
+        stage = say
+        say('grid')
+        try {
+          let g: GridSource
+          try { g = await source() } catch (e) { throw new Error(problemText(e)) }
+          latest = g.latest
+          // the step the period draws, from the server's own time axis; when that does not answer the date is asked as it is
+          step = await g.stepFor(periodOf(t, kind)).catch(() => null)
+          say('slice')
+          const at = t && step ? step.at : t
+          const s0 = performance.now()
+          const rows = await withRetries(() => g.source.slice(at, signal), 3, RETRY_MS, signal).catch((e) => { throw signal?.aborted ? e : new Error(problemText(e)) })
+          console.info(`[om] grid slice ${spec.id}:${name} at ${at ?? 'latest'}: ${rows.length} cells, ${g.lobes} lobes, ${Math.round(performance.now() - s0)} ms`)
+          return rows
+        } finally { say(null) }
       },
     }, {
       title, credit: gridCredit(title, layer.producers, layer.host), units: unitLabel(v.unit), via: gridVia(layer.host), opacity: 0.9,

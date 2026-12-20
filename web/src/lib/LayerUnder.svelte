@@ -1,26 +1,36 @@
 <script lang="ts">
   // the "Layer under the map" control of the place page: the select (none, then each variable of the gazetteer's gridded
-  // ERDDAP collections, map/gridLayer.ts `layerChoices`), the period, and the legend line with the ramp. it writes
-  // `layer=` and `t=` into the query (grammar.ts); the map reads them back. beside the month, "Then vs Now" opens the
-  // indicators Map at the place with compare on (thenNow.ts `compareHref`). no rules here.
+  // ERDDAP collections, map/layerControl.ts `layerChoices`), the period (a month on a monthly layer, else a day; with
+  // none asked it shows the step drawn, the record's last), the legend line with the ramp, and where the data is. it
+  // writes `layer=` and `t=` into the query (grammar.ts); the map reads them back. beside the period, "Then vs Now"
+  // opens the indicators Map at the place with compare on (thenNow.ts `compareHref`). no rules here. Place.svelte loads
+  // it once a polygon place is shown, so it and layerControl.ts stay out of the page's first load.
   import type { LegendSpec } from '@oceanmetrics/map'
   import { buildSearch } from './grammar'
-  import { layerChoices, legendLine, type ErddapLayer } from './map/gridLayer'
+  import { stepKind, type ErddapLayer, type GridProgress } from './map/gridLayer'
+  import { atLabel, controlValue, layerChoices, legendLine, sourceLinks } from './map/layerControl'
   import { loc, navigate } from './router.svelte'
   import { compareHref, nowMonth } from './thenNow'
 
-  let { layers, layerKey, t, legend, placeId, coll = null }: {
+  let { layers, layerKey, t, legend, placeId, coll = null, progress = null }: {
     layers: ErddapLayer[]; layerKey: string | null; t: string | null; legend: LegendSpec | null; placeId: string; coll?: string | null
+    /** the slice as it loads (PlacesMap `onprogress`): the step it draws and the record's last day as the server has it */
+    progress?: GridProgress | null
   } = $props()
 
   const choices = $derived(layerChoices(layers, layerKey))
   const groups = $derived([...new Set(choices.slice(1).map((c) => c.group ?? ''))])
   const current = $derived(layers.find((l) => layerKey?.startsWith(`grid:${l.id}:`) || layerKey === `grid:${l.id}`) ?? null)
-  const month = $derived(!t ? '' : t.length >= 7 ? t.slice(0, 7) : `${t}-01`)
-  const bounds = $derived(current ? [current.time[0]?.slice(0, 7) ?? '', current.time[1]?.slice(0, 7) ?? ''] : ['', ''])
+  const kind = $derived(stepKind(current?.step))
+  const step = $derived(progress?.step ?? null)
+  // the catalog's last day can be months behind the server's: the live one wins once the slice has read it
+  const last = $derived(progress?.latest ?? current?.time[1] ?? null)
+  const value = $derived(controlValue(t, step?.day ?? null, last, kind))
+  const bound = (d: string | null | undefined) => (d ? d.slice(0, kind === 'month' ? 7 : 10) : undefined)
   const set = (v: { layer?: string | null; t?: string | null }) => navigate(loc.path + buildSearch(v, loc.search), { replace: true })
-  const thenNow = $derived(layerKey ? compareHref({ place: placeId, layer: layerKey, t: nowMonth(t, current?.time), coll }) : null)
+  const thenNow = $derived(layerKey ? compareHref({ place: placeId, layer: layerKey, t: nowMonth(t ?? step?.day, current?.time), coll }) : null)
   const gradient = $derived(legend?.ramp ? `linear-gradient(to right, ${legend.ramp.colors.join(', ')})` : '')
+  const sources = $derived(layerKey && current ? sourceLinks(current) : [])
 </script>
 
 <div class="under" id="layer-under">
@@ -37,8 +47,8 @@
   </label>
   {#if layerKey}
     <label>
-      <span>Month</span>
-      <input type="month" value={month} min={bounds[0] || undefined} max={bounds[1] || undefined}
+      <span>{kind === 'month' ? 'Month' : 'Day'}{!t && value ? ' (the latest)' : ''}</span>
+      <input type={kind === 'month' ? 'month' : 'date'} {value} min={bound(current?.time[0])} max={bound(last)}
         onchange={(e) => set({ t: (e.currentTarget as HTMLInputElement).value || null })} />
     </label>
     {#if t}<button class="btn secondary small" type="button" onclick={() => set({ t: null })}>Latest</button>{/if}
@@ -50,7 +60,13 @@
 {#if legend}
   <p class="legend muted" aria-live="polite">
     {#if gradient}<span class="ramp" style:background={gradient} aria-hidden="true"></span>{/if}
-    <span>{legendLine(legend)}</span>
+    <span>{legendLine(legend, atLabel(t, step, kind), !!progress?.stage)}</span>
+  </p>
+{/if}
+{#if sources.length}
+  <p class="legend muted">
+    <span>Data:</span>
+    {#each sources as s, i (s.href)}{#if i}<span aria-hidden="true">·</span>{/if}<a href={s.href} target="_blank" rel="noopener noreferrer">{s.label} ↗</a>{/each}
   </p>
 {/if}
 
