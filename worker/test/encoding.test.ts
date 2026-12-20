@@ -12,6 +12,8 @@ const PLAIN    = 'marine-atlas/v7/app/plain.json'
 const OBIS_GZ  = 'obis-h3/v1/species_flat/res=3/p=812a3ffffffffff.parquet'
 const JSON_TXT = JSON.stringify({ schema: 1, ver: 'v7', layers: Array.from({ length: 200 }, (_, i) => ({ id: i, name: `layer ${i}` })) })
 const PARQ     = new Uint8Array(50_000).map((_, i) => (i * 31 + 7) % 239)
+const BIG_GZ   = 'basemap/gebco/v20261023/names.pmtiles'
+const BIG_BYTES = new Uint8Array(9 * 1024 * 1024 + 11).map((_, i) => (i * 7 + 1) % 233)   // stored bytes over the 8 MiB cap
 
 async function gzip(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())
@@ -34,6 +36,7 @@ beforeAll(async () => {
   await env.BUCKET.put(BOOT, BOOT_GZ, { httpMetadata: { contentType: 'application/json', contentEncoding: 'gzip' } })
   await env.BUCKET.put(PLAIN, JSON_TXT, { httpMetadata: { contentType: 'application/json' } })
   await env.BUCKET.put(OBIS_GZ, PARQ_GZ, { httpMetadata: { contentType: 'application/vnd.apache.parquet', contentEncoding: 'gzip' } })
+  await env.BUCKET.put(BIG_GZ, BIG_BYTES, { httpMetadata: { contentType: 'application/vnd.pmtiles', contentEncoding: 'gzip' } })
 })
 
 describe('content-encoding: a gzip object is served with one layer', () => {
@@ -96,5 +99,26 @@ describe('content-encoding: a gzip object is served with one layer', () => {
     expect(ranged.status).toBe(206)
     expect(ranged.headers.get('x-om-cache')).toBe('hit')
     expect(await bytes(ranged)).toEqual(PARQ_GZ.slice(100, 200))
+  })
+
+  it('edge cache blocks: a range of a large encoded key is the stored bytes on the wire, on the miss and on the hit', async () => {
+    const B = 1024 * 1024, a = B - 50, b = B + 49
+    const init = { headers: { 'accept-encoding': 'gzip', range: `bytes=${a}-${b}` } }
+    const miss = await wire(BIG_GZ, init)
+    expect(miss.status).toBe(206)
+    expect(miss.headers.get('x-om-cache')).toBe('miss')
+    expect(miss.headers.get('content-encoding')).toBe('gzip')
+    expect(await bytes(miss)).toEqual(BIG_BYTES.slice(a, b + 1))
+    let hit: Response | null = null
+    for (let i = 0; i < 50 && !hit; i++) {
+      const r = await wire(BIG_GZ, init)
+      if (r.headers.get('x-om-cache') === 'hit') hit = r
+      else { await r.arrayBuffer(); await new Promise(ok => setTimeout(ok, 50)) }
+    }
+    expect(hit, 'no block hit after the miss').not.toBeNull()
+    expect(hit!.status).toBe(206)
+    expect(hit!.headers.get('content-encoding')).toBe('gzip')
+    expect(hit!.headers.get('content-range')).toBe(`bytes ${a}-${b}/${BIG_BYTES.length}`)
+    expect(await bytes(hit!)).toEqual(BIG_BYTES.slice(a, b + 1))
   })
 })
