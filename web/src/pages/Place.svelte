@@ -11,7 +11,7 @@
   import { obisColls } from '../lib/species'
   import type { Box } from '../lib/layers'
   import type { LegendSpec } from '@oceanmetrics/map'
-  import { loadErddapLayers } from '../lib/map/gridKind'
+  import { loadErddapLayers } from '../lib/map/erddapLayers'
   import { gridKeyParts, stageLine, stepKind, type ErddapLayer, type GridProgress } from '../lib/map/gridLayer'
   import { buildSearch, parseView } from '../lib/grammar'
   import { compareHref, DEFAULT_LAYER, EMPTY_LAYER_LINE, nowMonth, PAGE_ANCHORS, recordLayer } from '../lib/thenNow'
