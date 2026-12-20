@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { getPlace, layerLabel, samePlace, search, type IndexPlace, type PlaceFeature } from '@oceanmetrics/places'
-  import { onMount } from 'svelte'
+  import { layerLabel, type IndexPlace, type PlaceFeature } from '@oceanmetrics/places'
+  import { onDestroy, onMount } from 'svelte'
   import Credit from '../lib/Credit.svelte'
   import CopyButton from '../lib/CopyButton.svelte'
   import Indicators from '../lib/Indicators.svelte'
@@ -8,18 +8,19 @@
   import Reports from '../lib/Reports.svelte'
   import Species from '../lib/Species.svelte'
   import ValuesDownload from '../lib/ValuesDownload.svelte'
-  import { obisColls } from '../lib/species'
+  import { obisColls, obisTargets } from '../lib/species'
   import type { Box } from '../lib/layers'
   import type { LegendSpec } from '@oceanmetrics/map'
   import { loadErddapLayers } from '../lib/map/erddapLayers'
   import { gridKeyParts, stageLine, stepKind, type ErddapLayer, type GridProgress } from '../lib/map/gridLayer'
   import { buildSearch, parseView } from '../lib/grammar'
   import { compareHref, DEFAULT_LAYER, EMPTY_LAYER_LINE, nowMonth, PAGE_ANCHORS, recordLayer } from '../lib/thenNow'
-  import { handOver, movedPlace, movedUrl, readAliased, takeOver } from '../lib/oldLinks'
+  import { handOver, movedPlace, movedUrl, takeOver } from '../lib/oldLinks'
   import { loc, navigate } from '../lib/router.svelte'
   import { replacedBy } from '../lib/searchRank'
   import { placeTitle } from '../../scripts/shell-lib.mjs'
-  import { BASE, manifest, loadManifest } from '../lib/data.svelte'
+  import { BASE, findCopies, findPlace, manifest, loadManifest, shown } from '../lib/data.svelte'
+  import { searchText, type Found } from '../lib/placeRead'
   import {
     calcofiLink, derivedLine, erddapLink, fmtValue, geojsonSql, keepsGeometry, layerForPlace, layerPath, noFileLine, offersFiles, fileLinks, placePath, sanitizeHtml, viaTitle, withBase,
   } from '../lib/helpers'
@@ -32,6 +33,7 @@
   let copies = $state<IndexPlace[]>([])   // the same place in other layers (index group_id)
   let copiesRead = $state(false)
   let row = $state<IndexPlace | null>(null) // the index row: link back to the source, and all a reference place without per-place geometry has
+  let missingRow = $state(false)             // the index lists the id, but its collection's file does not hold it
 
   // the layer under the map and its period, from the query (grammar.ts); the ERDDAP collections of the gazetteer for the picker
   const view = $derived(parseView(loc.search))
@@ -45,19 +47,21 @@
     loadErddapLayers().then((ls) => { erddap = ls }).catch(() => { erddap = [] })
     await loadManifest()
     try {
-      type Read = [PlaceFeature | null, IndexPlace[]]
-      const read = (i: string): Promise<Read> => Promise.all([getPlace(i, { unwrap: true }), search(i, { limit: 20 }).catch(() => [] as IndexPlace[])])
-      const [f, hits] = takeOver<Read>(`p/${id}`) ?? await readAliased(id, read, (r) => r[0]?.id)
+      // the index first, by range (placeRead.ts): an id it does not hold is "not found" at once, with no collection read
+      const got = takeOver<Found>(`p/${id}`) ?? await findPlace(id)
       // an old link (/p/NMS:<CODE> once the gazetteer holds ONMS:<CODE>): the canonical place was read, so the
       // address takes its id without a history entry and what was read goes with it (oldLinks.ts)
-      const to = movedPlace(id, f?.id)
-      if (to) { handOver(`p/${to}`, [f, hits] satisfies Read); navigate(movedUrl(placePath(to), location), { replace: true }); return }
-      row = (f ? hits.find((h) => h.place_id === id && h.collection === f.collection) : hits.find((h) => h.place_id === id)) ?? null
-      const refOnly = !f && row && manifest.layers.some((l) => l.slug === row!.collection && keepsGeometry(l))
-      if (f || refOnly) {
-        feature = f; status = 'ok'
-        samePlace(id, { slug: f?.collection ?? row!.collection }).then((c) => { copies = c }).catch(() => { copies = [] }).finally(() => { copiesRead = true })
-      } else status = 'missing'
+      const to = movedPlace(id, got.id || null)
+      if (to) { handOver(`p/${to}`, got); navigate(movedUrl(placePath(to), location), { replace: true }); return }
+      row = got.row
+      const refOnly = !got.feature && !!got.row && manifest.layers.some((l) => l.slug === got.row!.collection && keepsGeometry(l))
+      if (got.feature || refOnly) {
+        feature = got.feature; status = 'ok'
+        findCopies(got.row!).then((c) => { copies = c }).catch(() => { copies = [] }).finally(() => { copiesRead = true })
+      } else {
+        status = 'missing'
+        missingRow = !!got.row
+      }
     } catch (e) {
       status = 'error'
       message = String((e as Error).message ?? e)
@@ -86,6 +90,9 @@
   const replacedLayer = $derived(replaced ? manifest.layers.find((l) => l.collection === replaced.collection) : undefined)
   // the gazetteer collections that hold the place (its own, then its copies'): the OBIS files and the report sets are by collection
   const placeColls = $derived(obisColls(ownColl, copies))
+  // where the place's exact OBIS counts may be: its own collection, its copies', a sanctuary's earlier id (species.ts)
+  const targets = $derived(obisTargets(id, ownColl, copies))
+  const collTitle = (c: string) => { const l = manifest.layers.find((x) => x.collection === c); return l ? layerLabel(l) : c }
   // the layer slot is offered on a polygon place; with none chosen the map says what can go under it, with one click to MUR SST
   const polygon = $derived(!!feature && /Polygon$/.test(feature.geometry?.type ?? ''))
   const murSst = $derived(erddap.find((l) => DEFAULT_LAYER.startsWith(`grid:${l.id}:`)) ?? null)
@@ -96,6 +103,9 @@
   // the Species section's EOV chip and taxon box are the query's `eov=` and `taxon=` (a replace, like the layer: no history entry per click)
   const setSpeciesFilter = (v: { eov?: string | null; taxon?: string | null }) => navigate(loc.path + buildSearch(v, loc.search) + location.hash, { replace: true })
   const bbox = $derived(((feature?.bbox ?? row?.bbox) as Box | undefined) ?? null)
+  // the bar's Atlas door opens the atlas on the place shown (App.svelte, navItems.ts)
+  $effect(() => { shown.place = status === 'ok' ? { id, name, bbox } : null })
+  onDestroy(() => { shown.place = null })
 </script>
 
 <main class="page">
@@ -114,7 +124,11 @@
   {#if status === 'loading'}
     <p class="muted">Loading…</p>
   {:else if status === 'missing'}
-    <p class="notice">No published collection contains the place <code>{id}</code>. The collection may not be published yet, or the id is wrong.</p>
+    <p class="notice">
+      {#if missingRow}The places index lists <code>{id}</code>, but its layer's file does not hold it yet: the layer may be being republished.
+      {:else}No published layer holds a place with the id <code>{id}</code>.{/if}
+      <a href={withBase(`/?q=${encodeURIComponent(searchText(id))}`, BASE)}>Search the places for “{searchText(id)}”</a>.
+    </p>
   {:else if status === 'error'}
     <p class="notice">The place could not be read: {message}</p>
   {/if}
@@ -158,7 +172,7 @@
     {#if polygon}
       <div class="under">
         {#await import('../lib/LayerUnder.svelte') then m}
-          <m.default layers={erddap} layerKey={view.layer} t={view.t} {legend} placeId={id} coll={ownColl} {progress} />
+          <m.default layers={erddap} layerKey={view.layer} t={view.t} {legend} placeId={id} coll={ownColl} {progress} {bbox} />
         {/await}
       </div>
       <!-- the place's record of that layer, tied to the map's date (a lazy chunk: timeBar.ts) -->
@@ -168,7 +182,7 @@
     <Indicators placeId={id} {layer} {copies} />
 
     {#if copiesRead}
-      <Species placeId={id} {name} eov={view.eov} taxon={view.taxon} onfilter={setSpeciesFilter} geometry={feature && /Polygon$/.test(feature.geometry?.type ?? '') ? feature.geometry as never : null} {bbox} colls={placeColls} />
+      <Species placeId={id} {name} eov={view.eov} taxon={view.taxon} onfilter={setSpeciesFilter} geometry={feature && /Polygon$/.test(feature.geometry?.type ?? '') ? feature.geometry as never : null} {bbox} {targets} coll={ownColl} {collTitle} />
     {/if}
 
     <Layers placeId={id} {name} {bbox} {erddap} />

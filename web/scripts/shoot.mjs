@@ -84,9 +84,9 @@ try {
         if (query.includes('layer=')) await page.waitForFunction(() => { const l = document.querySelector('.legend'); return l && !/loading the slice/.test(l.textContent ?? '') }, null, { timeout: 120000 })
         await page.waitForTimeout(2500)
         const base = `place_${id.replace(/[^\w.-]+/g, '_')}_${width}_${theme}`
-        // the top: the window is made as tall as the page down to the first row of cards (the map redraws at its real
+        // the top: the window is made as tall as the page down to the first metric row (the map redraws at its real
         // size, which a full-page capture of a short window does not give it), then shot as it is
-        const card = await page.locator('section.indicators article').first().boundingBox()
+        const card = await page.locator('section.indicators .rows li, section.indicators article').first().boundingBox()
         const ind = await page.locator('section.indicators').boundingBox()
         const end = card ? card.y + card.height : (ind?.y ?? 0) + Math.min(ind?.height ?? 900, 400)
         await page.setViewportSize({ width, height: Math.ceil(end + 16) })

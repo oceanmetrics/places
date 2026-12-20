@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { toErddapLayer } from './gridLayer'
 import { MISSING_DATASET } from './gridLayer'
 import { DEFAULT_LAYER } from '../thenNow'
-import { atLabel, controlValue, FALLBACK_LAYER, fallbackLayer, layerChoices, legendLine, sourceLinks } from './layerControl'
+import { atLabel, controlValue, FALLBACK_LAYER, fallbackLayer, fits, hiddenCount, layerChoices, legendLine, noDataLayers, sourceLinks, variableLabel } from './layerControl'
 
 const MUR = toErddapLayer('jplMURSST41mday', {
   title: 'JPL MUR SST v4.1 — monthly mean', 'erddap:protocol': 'griddap', 'erddap:base_url': 'https://erddap.oceanmetrics.io/erddap',
@@ -12,16 +12,63 @@ const BOTTLE = toErddapLayer('calcofi_bottle', { title: 'CalCOFI Bottle', 'erdda
 const DHW = toErddapLayer('dhw_5km', { title: 'Coral Reef Watch', 'cube:variables': { CRW_SST: { type: 'data', description: 'sea surface temperature' } } })
 
 describe('the layer picker', () => {
-  it('offers none, then each field of the gridded collections by title; no tabledap, no masks or counts', () => {
+  it('offers none, then each field of the gridded collections by title, in words (the code only behind them); no tabledap, no masks or counts', () => {
     expect(layerChoices([MUR, BOTTLE, DHW], null)).toEqual([
       { value: '', label: 'None' },
-      { value: 'grid:dhw_5km:CRW_SST', label: 'Sea surface temperature (CRW_SST)', group: 'Coral Reef Watch' },
-      { value: 'grid:jplMURSST41mday:sst', label: 'Sea surface temperature monthly mean (sst)', group: 'JPL MUR SST v4.1 — monthly mean' },
+      { value: 'grid:dhw_5km:CRW_SST', label: 'Sea surface temperature', group: 'Coral Reef Watch', code: 'dhw_5km:CRW_SST' },
+      { value: 'grid:jplMURSST41mday:sst', label: 'Sea surface temperature monthly mean', group: 'JPL MUR SST v4.1 — monthly mean', code: 'jplMURSST41mday:sst' },
     ])
   })
 
   it('keeps a layer the link names that the catalog does not list, right after none', () => {
-    expect(layerChoices([DHW], 'erddap:other:v').slice(0, 2)).toEqual([{ value: '', label: 'None' }, { value: 'grid:other:v', label: 'other:v', group: 'From the link' }])
+    expect(layerChoices([DHW], 'erddap:other:v').slice(0, 2)).toEqual([{ value: '', label: 'None' }, { value: 'grid:other:v', label: 'other:v', group: 'From the link', code: 'other:v' }])
+  })
+
+  it('names a variable in words: its description; one whose description is its code by the dataset when it is the only field, else code and unit (PLC-11)', () => {
+    const one = toErddapLayer('ds1', { title: 'Global Ocean OSTIA — Sea Ice Concentration (daily)', 'cube:variables': { siconc: { type: 'data', description: 'siconc' }, mask: { type: 'data' } } })
+    const two = toErddapLayer('ds2', { title: 'Two', 'cube:variables': { so: { type: 'data', unit: '1e-3' }, zos: { type: 'data', description: 'sea surface height above geoid' } } })
+    expect(variableLabel(one, one.variables[0])).toBe('Sea Ice Concentration')
+    expect(variableLabel(two, two.variables[0])).toBe('so (1e-3)')
+    expect(variableLabel(two, two.variables[1])).toBe('Sea surface height above geoid')
+    // regression: 'ph' described 'PH' was offered as "ph (1)"
+    const co2 = toErddapLayer('co2', { title: 'Carbon', 'cube:variables': { ph: { type: 'data', unit: '1', description: 'PH' }, talk: { type: 'data', description: 'Total Alkalinity' } } })
+    expect(variableLabel(co2, co2.variables[0])).toBe('PH')
+  })
+})
+
+describe('the layers that fit the place', () => {
+  const ARCTIC = toErddapLayer('ice', { title: 'Arctic ice', extent: { spatial: { bbox: [[-180, 60, 180, 90]] } }, 'cube:variables': { siconc: { type: 'data', description: 'sea ice concentration' } } })
+  const GLOBAL = toErddapLayer('glob', { title: 'Global', extent: { spatial: { bbox: [[-180, -90, 180, 90]] } }, 'cube:variables': {
+    thetao: { type: 'data', description: 'temperature' },
+    // a variable whose own extent the collection states (the sea ice of a global dataset)
+    sithick: { type: 'data', description: 'sea ice thickness', bbox: [-180, 45, 180, 90] },
+  } })
+  const KEYS: [number, number, number, number] = [-83.1, 24.2, -80.1, 25.8]
+
+  it('a dataset whose extent cannot reach the place box is not offered, nor a variable whose own extent cannot (no hand list)', () => {
+    expect(fits(ARCTIC, ARCTIC.variables[0], { box: KEYS })).toBe(false)
+    expect(fits(GLOBAL, GLOBAL.variables[0], { box: KEYS })).toBe(true)
+    expect(fits(GLOBAL, GLOBAL.variables[1], { box: KEYS })).toBe(false)
+    expect(fits(GLOBAL, GLOBAL.variables[1], { box: [-10, 50, 10, 70] })).toBe(true)
+    expect(layerChoices([ARCTIC, GLOBAL], null, { box: KEYS }).map((c) => c.value)).toEqual(['', 'grid:glob:thetao'])
+    expect(hiddenCount([ARCTIC, GLOBAL], { box: KEYS })).toBe(2)
+  })
+
+  it('a place with no box keeps every layer; one the metrics catalog has rows for but no value at the place is dropped', () => {
+    expect(layerChoices([ARCTIC], null, { box: null }).map((c) => c.value)).toEqual(['', 'grid:ice:siconc'])
+    expect(layerChoices([GLOBAL], null, { box: KEYS, noData: new Set(['grid:glob:thetao']) }).map((c) => c.value)).toEqual([''])
+  })
+
+  it('the variables without a value at the place: rows for it, none with a value', () => {
+    const rows = [
+      { place_id: 'P', indicator: 'erddap:glob:thetao:mean', last_value: null },
+      { place_id: 'P', indicator: 'erddap:glob:thetao:max', last_value: null },
+      { place_id: 'P', indicator: 'erddap:glob:so:mean', last_value: null },
+      { place_id: 'P', indicator: 'erddap:glob:so:max', last_value: 35.1 },
+      { place_id: 'Q', indicator: 'erddap:ice:siconc:mean', last_value: null },
+      { place_id: 'P', indicator: 'sst_mean', last_value: null },
+    ]
+    expect([...noDataLayers(rows, 'P')]).toEqual(['grid:glob:thetao'])
   })
 })
 

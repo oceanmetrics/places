@@ -1,7 +1,7 @@
 // the pure parts of the prerendered link-preview shells (scripts/shell-lib.mjs, scripts/prerender-shells.mjs)
 import { describe, expect, it } from 'vitest'
 import {
-  authorityName, baseOfIndex, chooseIds, creditOf, esc, geoBox, jsonScript, layerDescription, layerJsonLd, pageUrl, placeDescription,
+  authorityName, baseOfIndex, chooseIds, computedIds, creditOf, esc, geoBox, jsonScript, layerDescription, layerJsonLd, pageUrl, placeDescription,
   layerShells, legacyIdOf, placeJsonLd, placeTitle, renderShell, requireSanctuaries, shellFolder, shellPages, splitIds,
 } from '../../scripts/shell-lib.mjs'
 import { matchRoute } from './helpers'
@@ -141,6 +141,16 @@ describe('which places', () => {
     for (const ok of [TODAY, STAGE1, CUT]) expect(() => requireSanctuaries(ok, 'https://g/')).not.toThrow()
     expect(() => requireSanctuaries([...LONG, 'MPAINV:1'], 'https://g/')).toThrow('no sanctuary (ONMS:<CODE> or NMS:<CODE>) in the index at https://g/: refusing to publish without the sanctuaries')
     expect(() => requireSanctuaries([], 'https://g/')).toThrow(/refusing to publish/)
+  })
+  it('every place with computed metrics or statistics that the index holds, after the sanctuaries, each once (PLC-05)', () => {
+    expect(chooseIds(CUT, [], { computed: ['MRGID:1', 'ONMS:A', 'NOT:IN_INDEX'] }).slice(0, 3)).toEqual(['ONMS:A', 'ONMS:B'])
+    expect(chooseIds([...CUT, 'MRGID:1'], ['X:9'], { computed: ['MRGID:1', 'ONMS:A'] })).toEqual(['ONMS:A', 'ONMS:B', 'MRGID:1', 'X:9'])
+    expect(() => chooseIds([...CUT, 'MRGID:1'], [], { computed: ['MRGID:1'], limit: 2 })).toThrow('3 places to render is more than --limit 2')
+  })
+  it('the computed places: a coverage row with a value, or a place of the statistics collection', () => {
+    const rows = [{ place_id: 'A', last_value: 1 }, { place_id: 'B', last_value: null }, { place_id: 'A', last_value: 2 }, { place_id: 'C', last_value: 0 }]
+    expect(computedIds(rows, { summaries: { 'erddap-places:place_id': ['D', 'A'] } })).toEqual(['A', 'C', 'D'])
+    expect(computedIds([], null)).toEqual([])
   })
   it('the old id of a sanctuary is its code under the old prefix; no other id has one', () => {
     expect(legacyIdOf('ONMS:FKNMS')).toBe('NMS:FKNMS')

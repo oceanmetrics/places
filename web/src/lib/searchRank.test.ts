@@ -1,7 +1,7 @@
-import { createClient } from '@oceanmetrics/places'
-import { parquetWriteBuffer } from 'hyparquet-writer'
+import type { IndexPlace } from '@oceanmetrics/places'
 import { describe, expect, it } from 'vitest'
-import { byPreference, computedFirst, computedPrefer, computedRank, COMPUTED_COLLECTIONS, isComputedPlace, replacedBy, searchComputedFirst } from './searchRank'
+import { byPreference, computedFirst, computedPrefer, computedRank, COMPUTED_COLLECTIONS, isComputedPlace, replacedBy } from './searchRank'
+import { searchRows } from './searchIndex'
 
 const hit = (place_id: string, collection: string, name: string, group_id: string | null = null, area_km2 = 1) => ({ place_id, collection, name, group_id, area_km2 })
 const ids = (hs: readonly { place_id: string }[]) => hs.map((h) => h.place_id)
@@ -15,20 +15,10 @@ const ONMS = hit('ONMS:FKNMS', 'noaa_sanctuaries', FK, G, 11773)
 const MPA = hit('MPAINV:NMS4', 'mpa_inventory', FK, G, 9800)
 const STATES = { today: [LONG, UNIT, NMS, MPA], stage1: [ONMS, NMS, MPA], cut: [ONMS, MPA] }
 
-/** the places client over a synthetic gazetteer: an index parquet of `rows` and a layers.json of their collections */
-function clientOf(rows: ReturnType<typeof hit>[]) {
-  const col = (name: keyof ReturnType<typeof hit>, type: 'STRING' | 'DOUBLE') => ({ name, data: rows.map((r) => r[name]), type, nullable: true })
-  const index = parquetWriteBuffer({ columnData: [col('place_id', 'STRING'), col('name', 'STRING'), col('collection', 'STRING'), col('group_id', 'STRING'), col('area_km2', 'DOUBLE')] })
-  const rank: Record<string, number> = { noaa_sanctuaries: 0, mpa_inventory: 1, places: 2 }   // gazetteer/dedup.py SEARCH_RANK
-  const layers = [...new Set(rows.map((r) => r.collection))].map((slug) => ({ slug, collection: slug, title: slug, kind: 'vector', access: 'public', search_rank: rank[slug] ?? 0 }))
-  const fetch = (async (u: RequestInfo | URL) => {
-    const url = String(u)
-    if (url.endsWith('index/places_index.parquet')) return new Response(index.slice(0))
-    if (url.endsWith('index/layers.json')) return new Response(JSON.stringify(layers))
-    return new Response('', { status: 404 })
-  }) as typeof globalThis.fetch
-  return createClient({ base: 'https://gaz.test/', fetch })
-}
+/** the page's search (searchIndex.ts) over the rows of one state, the layers' search_rank as gazetteer/dedup.py SEARCH_RANK sets it */
+const RANK: Record<string, number> = { noaa_sanctuaries: 0, mpa_inventory: 1, places: 2 }
+const search = (rows: ReturnType<typeof hit>[], q: string, opts: { limit?: number; collection?: string[] } = {}) =>
+  searchRows(rows as unknown as IndexPlace[], q, { ...opts, rank: (p) => RANK[p.collection] ?? 0 }).hits as (IndexPlace & { also?: IndexPlace[] })[]
 
 describe('which place counts as computed', () => {
   it('the computed collections are noaa_sanctuaries then places, in that order of preference', () => {
@@ -48,32 +38,32 @@ describe('which place counts as computed', () => {
 })
 
 describe('the search in the three states of the index', () => {
-  it('today (47 long ONMS ids with nothing computed, 18 NMS computed): the NMS place leads, no long-id row does', async () => {
+  it('today (47 long ONMS ids with nothing computed, 18 NMS computed): the NMS place leads, no long-id row does', () => {
     expect(computedPrefer(STATES.today)).toEqual(['places'])
-    const [first, ...rest] = await searchComputedFirst(clientOf(STATES.today), 'florida keys')
+    const [first, ...rest] = search(STATES.today, 'florida keys')
     expect(first.place_id).toBe('NMS:FKNMS')
     expect(ids(first.also ?? [])).toEqual([LONG.place_id, 'MPAINV:NMS4'])
     expect(rest).toEqual([])
   })
 
-  it('stage 1 (18 ONMS:<CODE> beside the 18 NMS:<CODE>): the ONMS place leads, its NMS twin first among the copies', async () => {
+  it('stage 1 (18 ONMS:<CODE> beside the 18 NMS:<CODE>): the ONMS place leads, its NMS twin first among the copies', () => {
     expect(computedPrefer(STATES.stage1)).toEqual(['noaa_sanctuaries', 'places'])
-    const [first] = await searchComputedFirst(clientOf(STATES.stage1), 'florida keys')
+    const [first] = search(STATES.stage1, 'florida keys')
     expect(first.place_id).toBe('ONMS:FKNMS')
     expect(ids(first.also ?? [])).toEqual(['NMS:FKNMS', 'MPAINV:NMS4'])
   })
 
-  it('after the cut (ONMS:<CODE> alone): the ONMS place leads and no slug of the retired collection is asked for', async () => {
+  it('after the cut (ONMS:<CODE> alone): the ONMS place leads and no slug of the retired collection is asked for', () => {
     expect(computedPrefer(STATES.cut)).toEqual(['noaa_sanctuaries'])
-    const [first] = await searchComputedFirst(clientOf(STATES.cut), 'florida keys')
+    const [first] = search(STATES.cut, 'florida keys')
     expect(first.place_id).toBe('ONMS:FKNMS')
     expect(ids(first.also ?? [])).toEqual(['MPAINV:NMS4'])
   })
 
-  it('a search by id finds the place in every state, and the limit and the collections are passed on', async () => {
-    expect(ids(await searchComputedFirst(clientOf(STATES.stage1), 'NMS:FKNMS'))).toEqual(['ONMS:FKNMS'])   // "nms:fknms" is in both ids: one grouped hit
-    expect(ids(await searchComputedFirst(clientOf(STATES.stage1), 'florida keys', { collection: ['places'] }))).toEqual(['NMS:FKNMS'])
-    expect(await searchComputedFirst(clientOf(STATES.today), 'sanctuary', { limit: 1 })).toHaveLength(1)
+  it('a search by id finds the place in every state, and the limit and the collections are kept', () => {
+    expect(ids(search(STATES.stage1, 'NMS:FKNMS'))).toEqual(['ONMS:FKNMS'])   // "nms:fknms" is in both ids: one grouped hit
+    expect(ids(search(STATES.stage1, 'florida keys', { collection: ['places'] }))).toEqual(['NMS:FKNMS'])
+    expect(search(STATES.today, 'sanctuary', { limit: 1 })).toHaveLength(1)
   })
 })
 
