@@ -18,7 +18,7 @@ the BOEM/NOAA-AOA six (already published at 1.0.0, commit 28eb877 in the erddap-
 `~/Github/oceanmetrics/erddap-places/catalog/publish_places.sh`. Rules: `AGENTS.md` (licence tiers, `rashid check` gate,
 never `--delete` outside the collection being published).
 
-Collection set (30 configs in `sources/`): 6 BOEM/AOA (published), 2 CalCOFI, 7 `mr_*`, `mpa_inventory`, `gebco_undersea`,
+Collection set (30 configs in `sources/`): 6 BOEM/AOA (published), 2 CalCOFI, 10 `mr_*` (`download: false` since 2026-12-20), `mpa_inventory`, `gebco_undersea`,
 13 MarineCadastre first-15 layers (the 14th, `noaa_mpa_inventory`, was RETIRED 2026-10-08 in favour of `mpa_inventory`,
 `MPAINV:` ids).
 
@@ -26,13 +26,12 @@ Collection set (30 configs in `sources/`): 6 BOEM/AOA (published), 2 CalCOFI, 7 
 
 | collection(s) | status | why | action |
 |---|---|---|---|
-| `mr_eez`, `mr_territorial_seas`, `mr_contiguous_zones`, `mr_high_seas`, `mr_ecs`, `mr_goas`, `mr_world_heritage_marine` | PUBLISHED REFERENCE 1.0.0 (metadata only, 2026-10-19) | VLIZ (Bart Vanhoorne, 2026-10-16) asked us not to republish the products as-is, then agreed ("All fine", 22:49) to map display from their GeoWebCache tiles, single-feature WFS on demand, a public index and public derived tables | `publish_collections.sh` publishes collection.json / README / AGENTS / provenance / style and a ledger (`gazetteer/ledger.py`), never `places.parquet` / `places.pmtiles` (refused before upload); the data go to `~/data/oceanmetrics/places-internal/<slug>/` on the publishing machine, which `build_index.py` reads. Publish them FROM THE MAC MINI (or rsync that folder to it): the weekly sync's index refresh runs there. 2026-10-19: first published from the laptop, internal store rsynced to the mini |
+| `mr_eez`, `mr_territorial_seas`, `mr_contiguous_zones`, `mr_high_seas`, `mr_ecs`, `mr_goas`, `mr_world_heritage_marine` | PUBLISHED REFERENCE 1.0.0 / 1.0.1 (metadata only, 2026-10-19), MOVED to `download: false` 2026-12-20: republish as 1.1.0 with the vector files | owner's decision 2026-12-20 after speaking with the Marine Regions team at WCMB (AGENTS.md "Distribution tier"); written confirmation from the publisher is not on file yet | see "Publishing the `download: false` collections" below (supersedes the 2026-10-16 / 2026-10-22 arrangement) |
 | `fao_major_areas` | BUILT TO STAGING 2026-10-20, NOT PUBLISHED | Tier 1: CC BY 4.0 + FAO Statistical Database Terms of Use, from the FAO GeoNetwork record (edition 2026.1.0); the CWP codelist page says CC BY-NC-SA 4.0 but holds no geometry (both in the YAML notes). 19 MAJOR areas of `fifao:FAO_AREAS_ERASE`, 14.7 MB parquet / 4.2 MB PMTiles | publish with `publish_collections.sh fao_major_areas` after Ben's OK; the mandatory FAO citation is the attribution line |
 | `fao_high_seas` | BUILT ON THE MINI 2026-10-20, INTERNAL ONLY | derived: `mr_high_seas` (VLIZ reference) x `fao_major_areas`; `display: {via: fao_major_areas, id_from: fao_id}`, so `gazetteer:reference` is true and `publish_collections.sh` keeps its parquet in `places-internal/` and refuses to upload it | publish AFTER `fao_major_areas` (its `via`), from the mini (the parquet it needs is in the internal store); the index (`build_index.py --internal`) lists its pieces; web / client do not draw `kind: "derived"` rows yet |
 | `protectedseas_navigator` | RETIRED 2026-10-20, files DELETED 2026-10-22 (was PUBLISHED 1.0.0 2026-10-19; unlinked from catalog.json and versions.json, then its 9 objects, 2.1 GB, removed from the bucket on Ben's OK) | CC BY 4.0 (export readme); ProtectedSeas (Alex Driedger, 2026-10-16) welcomed it and sent the Direct Data Export for API users; the Terms of Use carry an indemnity for our distribution (Ben accepts by publishing). Built from the export in `cache/protectedseas_navigator/export/` (raw archive in Ben's Drive, see the YAML) | first published by hand from the laptop 2026-10-19 (30,111 sites; 982 MB parquet, 1.1 GB PMTiles; the export is not on the runner; the weekly detect reports it unchanged there); quarterly refresh by a new export or, later, the Navigator API sync |
 | `protectedseas_mpa`, `protectedseas_fisheries`, `protectedseas_jurisdiction`, `protectedseas_vessel`, `protectedseas_human_use`, `protectedseas_other` | PUBLISHED 1.0.0 (2026-10-20, from the laptop) | as `protectedseas_navigator` (one config per group of Navigator `category_name` values, shared keys in `sources/protectedseas/_navigator_base.yml`) | the split of `protectedseas_navigator`: one 30,111-site layer crashed the place page (spatial order, ~1 GB per lookup) and over-filled low-zoom tiles (300k vertices per tile). Id-sorted, `--low-detail=10` on the large-area groups. Published together 2026-10-20 (Ben's OK), then `protectedseas_navigator` was retired (runbook section 6); 13,061 / 6,163 / 545 / 1,313 / 3,130 / 5,899 sites |
-| `mr_internal_waters`, `mr_archipelagic_waters`, `mr_eez_iho` | PUBLISHED REFERENCE 1.0.0 (metadata only, 2026-10-20) | VLIZ CC BY 4.0, as the other `mr_*`; IHO Sea Areas v3 is CC BY-NC-SA and is NOT a collection (display through VLIZ's WMS only) | internal store rsynced to the mini 2026-10-20 |
-| the seven earlier `mr_*` | PUBLISHED REFERENCE 1.0.1 (metadata only, 2026-10-20) | as above | `restac --version 1.0.1`: `info_url` / `info_id` (click-to-identify) and search keywords; no data refetched |
+| `mr_internal_waters`, `mr_archipelagic_waters`, `mr_eez_iho` | PUBLISHED REFERENCE 1.0.0 (metadata only, 2026-10-20), MOVED to `download: false` 2026-12-20: republish as 1.1.0 | VLIZ CC BY 4.0, as the other `mr_*`; IHO Sea Areas v3 is CC BY-NC-SA and is NOT a collection | as the row above |
 | `noaa_efh`, `epa_ocean_disposal_sites`, `uscg_anchorages`, `boem_ocs_withdrawals`, `noaa_coral_protection_areas`, `noaa_narw_sma`, `noaa_cetacean_bia`, `boem_marine_minerals_leases`, `noaa_pilot_boarding_areas`, `noaa_lightering_zones`, `navy_operating_areas`, `navy_special_use_airspace` | PUBLISHED 1.0.0 (2026-10-20, Tier 1) | CC-PDDC (US government work; EFH item has no licenceInfo, NOAA work; BIA "public use, citation required", citation in attribution) | MarineCadastre scan `om/plans_todo/2026-10-20_marinecadastre-scan.md`; ids where no id field exists: EFH object id (as `noaa_hapc`), pilot boarding / lightering name slugs, SUA type+name (246 `:part-N`) |
 | `noaa_esa_critical_habitat` (NMFS) | HOLD | item `accessInformation` is EMPTY; attribution falls back to "NOAA Fisheries ..." (item owner), unverified; licenceInfo only says "not the official legal definitions" | confirm attribution wording with NMFS (or the item's InPort page) first; 129 MB parquet |
 | `mpa_inventory` | FLAG | licence text is a disclaimer ("not for navigation", "not legal documents"), public-domain statement is on InPort item 69506 not on the layer item; boundaries come from state/other managers | OK to publish after one human read of the README "licence" block; keep the not-for-navigation line in the description |
@@ -102,7 +101,7 @@ Suggested order (small and safe first, so a problem shows up cheap): `calcofi_st
 `noaa_sanctuaries`, `noaa_nerrs`, `noaa_marine_monuments`, `noaa_state_lateral_boundaries`, `noaa_maritime_limits`,
 `usace_danger_zones`, `noaa_submarine_cables`, `noaa_vessel_routing_measures`, `noaa_state_submerged_lands`, `gebco_undersea`,
 `fws_critical_habitat_proposed`, then (after the flags in step 0 are cleared) `mpa_inventory`, `noaa_hapc`; later
-`noaa_esa_critical_habitat`, `fws_critical_habitat_final` (simplified); `mr_*` (reference, metadata only) and `protectedseas_navigator` went up 2026-10-19.
+`noaa_esa_critical_habitat`, `fws_critical_habitat_final` (simplified); `mr_*` (then reference, metadata only; `download: false` from 2026-12-20) and `protectedseas_navigator` went up 2026-10-19.
 
 ## 4. index/ and layers.json LAST
 
@@ -167,16 +166,37 @@ would otherwise auto-create a patch version) and runs `portolan version bump`, s
 Refuses when the pulled ledger already has that version. Then rebuild index/ and layers.json (step 4; the manifest is published at
 `index/layers.json`, the client falls back to the root `layers.json`) and upload as in step 3.
 
-## Unlisted copies (Marine Regions GeoParquet + PMTiles, since 2026-10-22)
+## Publishing the `download: false` collections (the ten Marine Regions `mr_*`, since 2026-12-20)
 
-The reference collections (`mr_*`, and `fao_high_seas` derived from `mr_high_seas`) are never uploaded by
-`publish_collections.sh`. Their full-resolution `places.parquet` and `places.pmtiles` go to the second R2 bucket
-`oceanmetrics-io-unlisted-enam` instead, same key layout (`gazetteer/<slug>/places.parquet`, `places.pmtiles`, `provenance.json`,
-`README.md`), plus `gazetteer/index/unlisted.json` (slug, version, credit, the two hrefs relative to that file, rows). The
-contract is Ben's email to VLIZ of 2026-10-22 (notes `om/om_2026-10.md`, "VLIZ email sent"): one copy per release, unlisted,
-not offered for download, credit and DOI on every map, the public layers stay on VLIZ's raster tiles. Nothing in the public
-catalog, `layers.json` or the index links to them; the Worker serves them at `/unlisted/gazetteer/<slug>/...` with a key only
-(`worker/README.md`). `fao_high_seas` has no PMTiles by design.
+Owner's decision of 2026-12-20, after a conversation with the Marine Regions team at WCMB: the apps use the Marine Regions
+vector tiles and tables in code; the files are not offered for download; credit and DOI on every map. The arrangement of
+2026-10-16 and 2026-10-22 (raster tiles on VLIZ's GeoWebCache, unlisted copies only) is superseded for `mr_*`. **Written
+confirmation from the publisher: not on file yet (ask Ben).**
+
+These collections have no `reference:` block, so `publish_collections.sh` treats them like any vector collection: the staged
+`places.parquet` and `places.pmtiles` go to the public bucket with `collection.json` (data assets marked
+`gazetteer:download: false`), the README without a file link, and layers.json carries a `kind: "vector"` row with
+`"download": false`. Build and publish one slug at a time on the mini (the first publish is a republish of a published
+metadata-only collection, so `--republish`; the config's `version: 1.1.0` is ahead of the published 1.0.x):
+
+```sh
+uv run build.py build --slug mr_archipelagic_waters --version 1.1.0 && uv run build.py check --slug mr_archipelagic_waters
+uv run python -m gazetteer.store pull gazetteer catalog/pub --exclude '*.parquet' --exclude '*.pmtiles' --exclude '*.tif' --exclude '*.nc' --exclude '*/h3/*' --exclude 'stats/*' --exclude '_history/*'
+scripts/publish_collections.sh --republish --version 1.1.0 --note "vector tiles and parquet; download: false tier" mr_archipelagic_waters
+# or, through the workflow, one slug at a time: gh workflow run sync.yml -f slug=mr_archipelagic_waters -f force=true
+```
+
+Then rebuild the H3 membership, the index and layers.json (sync.yml's last step, or `workflow_dispatch` with `refresh`). Browse
+pages (`scripts/build_browse_pages.py`) list a `download: false` collection's data files without a link.
+
+## Unlisted copies (historical for `mr_*`; `fao_high_seas` still lives here)
+
+Until 2026-12-20 the reference collections (`mr_*`, and `fao_high_seas` derived from `mr_high_seas`) were never uploaded by
+`publish_collections.sh`; their full-resolution files went to the second R2 bucket `oceanmetrics-io-unlisted-enam`, listed by
+`gazetteer/index/unlisted.json` and served by the Worker at `/unlisted/gazetteer/<slug>/...` with a key only (`worker/README.md`).
+That was the contract of Ben's email to VLIZ of 2026-10-22 (notes `om/om_2026-10.md`, "VLIZ email sent"). The `mr_*` copies are
+superseded by the public ones and are not updated again; `fao_high_seas` (a `display` collection, no PMTiles by design) keeps
+its parquet here until it is made an ordinary derived collection (AGENTS.md).
 
 Per release, on the build machine (the files never enter the repo):
 

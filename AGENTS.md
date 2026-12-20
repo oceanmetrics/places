@@ -8,20 +8,39 @@ Rules for anyone (human or agent) changing this repo. Each rule is guarded by a 
 - **Tier 2: restricted or unclear terms.** Redistributed only after written confirmation from the licensor;
   keep the confirmation (email/link) in the source's `sources/<authority>/<layer>.yml` notes.
 - **Tier 3: no redistribution right.** Crosswalk ids only (`index/crosswalk.parquet`); never geometry in the bucket.
+- **Distribution tier `download: false`: published and read in code, not offered as files.** A top-level
+  `download: false` in the YAML (default `true`; `gazetteer/config.py` rejects a non-boolean, a missing `source_page` /
+  `source_home`, and the key beside `reference` or `display`) builds and publishes the collection like any vector
+  collection: `places.parquet` + `places.pmtiles` in the public bucket, an ordinary `kind: "vector"` layers.json row with
+  `"download": false` (written only when false), `h3` membership like any polygon layer. The apps read the PMTiles and
+  the parquet in code; no page, menu, README, AGENTS.md, browse page or credit **links** to either file. Where a file link
+  would be, one line says where the data comes from and that the files are available from the publisher (the
+  collection's `source_link` / `source_page`). Credit and DOI stay on every map. The STAC `collection.json` keeps the
+  data assets (portolan and the client need them) but marks collection and data assets `gazetteer:download: false`.
+  The ten Marine Regions collections (`mr_*`: EEZ, territorial seas, contiguous zones, ECS, EEZ x IHO, internal waters,
+  archipelagic waters, World Heritage marine, GOaS, high seas) moved to this tier on **2026-12-20**, on the owner's
+  (Ben Best) decision after a conversation with the Marine Regions team at WCMB: Ocean Metrics may use their vector
+  data in its apps, hosted as PMTiles and GeoParquet and read in code, but not offered to people as files. This
+  supersedes the earlier arrangement for `mr_*` (the publisher's request of 2026-10-16 and the owner's email of
+  2026-10-22: publisher's raster tiles, unlisted copies only). CC BY 4.0 and the "no legal value" disclaimer stay in each
+  config. **Written confirmation from the publisher: not on file yet (ask Ben).** A new collection takes this tier only on
+  the same kind of decision; keep the confirmation in its YAML notes once it exists.
 - **Reference collections: the publisher asks us not to republish (even under CC-BY).** A `reference:` block in the
   YAML: public metadata, index rows and a layers.json `kind: "raster"` row on the publisher's own tiles; one boundary
   at a time from its `feature_url`; the parquet/PMTiles stay on the build machine (`~/data/oceanmetrics/places-internal`)
-  for derived products. `publish_collections.sh` refuses to upload their data files (e.g. `mr_*`, VLIZ 2026-10-16).
-  A collection computed from a reference one (`kind: derive`, e.g. `fao_high_seas` = `mr_high_seas` x `fao_major_areas`)
+  for derived products. `publish_collections.sh` refuses to upload their data files. No collection uses a `reference:`
+  block since 2026-12-20 (the code path and its tests stay, for a publisher who asks again).
+  A collection computed from a reference one (`kind: derive`, `fao_high_seas` = `mr_high_seas` x `fao_major_areas`)
   inherits the restriction: it has a `display: {via, id_from}` block instead of `reference:`, so it is marked
   `gazetteer:reference` too, builds no PMTiles, and its layers.json row is `kind: "derived"` with `display`, drawn by
   the `via` collection's PMTiles (the piece's `source_id` is the `via` place_id). Public: metadata, index rows, and
-  derived values tables (no geometry). Unlisted copies of the Marine Regions data (`mr_*` parquet + PMTiles, the
-  `fao_high_seas` parquet) live in the R2 bucket `oceanmetrics-io-unlisted-enam` under the same `gazetteer/<slug>/` layout, listed
-  only by its own `gazetteer/index/unlisted.json` and served by the Worker at `/unlisted/gazetteer/...` with a valid key only
-  (no anonymous tier); nothing public links to them and the public `mr_*` rows stay `kind: "raster"`. Their contract is
-  Ben's email to VLIZ of 2026-10-22 (one copy per release, unlisted, not offered for download, credit and DOI on every map,
-  the public layers stay on VLIZ's tiles); upload per `catalog/staging/RUNBOOK_PUBLISH.md` "Unlisted copies".
+  derived values tables (no geometry). `fao_high_seas` is unchanged by the 2026-12-20 move: its parquet stays in the
+  unlisted R2 bucket `oceanmetrics-io-unlisted-enam` (`gazetteer/index/unlisted.json`, served by the Worker at
+  `/unlisted/gazetteer/...` with a valid key only). To make it an ordinary derived collection: drop its `display:` block,
+  set `download: false` (its pieces keep Marine Regions geometry, so the same tier), build it (`derive` reads
+  `mr_high_seas` from `PLACES_STAGING` / `PLACES_INTERNAL`) so it gets its own PMTiles, publish it, and rebuild layers.json
+  (`kind: "vector"`); then retire the unlisted copy. The old unlisted `mr_*` copies in that bucket are superseded by the
+  public ones and are not updated again.
 - **Link back to the source.** `source_page`/`source_home` and `source_title` give every layer a `source_link`; a
   `place_url` template gives every index row its own page at the source (`url`). Apps show both next to the credit.
 
@@ -52,7 +71,7 @@ Rules for anyone (human or agent) changing this repo. Each rule is guarded by a 
 
 - **`access: public | unlisted`** (optional top-level key of a `sources/<authority>/<layer>.yml`, default `public`; any other value
   is a config error). It is written to collection.json as `gazetteer:access` and to every layers.json row as `access`
-  (the manifest's field list: `... parquet`, `parquet_sha256`, `h3`, `access`). An `unlisted` collection is published and
+  (the manifest's field list: `... parquet`, `parquet_sha256`, `h3`, `access`, then `download` on a `download: false` row alone). An `unlisted` collection is published and
   reachable by link, and its layers.json row stays so the link works, but `build_index.py` leaves its places out of
   search and the client's `layers()` drops its row unless called with `{ includeUnlisted: true }`. The row schema is
   `packages/catalog/schemas/places-layers.schema.json` in oceanmetrics/platform (every row has `access`; a vector row with
