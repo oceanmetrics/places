@@ -3,7 +3,8 @@ import type { Env, KeyConfig } from './env'
 import { applyCors, originAllowed } from './cors'
 import { classify, creditsKey, GENERIC_TYPES, guessContentType, isImmutable, LICENSE_LINK, SERVED_MESSAGE, target } from './paths'
 import { conditionalStatus, ifRangeAllows, parseRange, preconditionStatus, resolveRange, type ByteRange } from './range'
-import { CACHE_STATUS_HEADER, EDGE_CACHE_MAX_BYTES, IMMUTABLE_CACHE_CONTROL, lookup, objectResponse, SIZE_HEADER, storeCopy, type Edge } from './edge'
+import { BLOCK_ENCODING_HEADER, BLOCK_HEADER, blockable, blockBody, CACHE_STATUS_HEADER, EDGE_CACHE_MAX_BYTES, IMMUTABLE_CACHE_CONTROL, lookup,
+  lookupBlocks, objectResponse, SIZE_HEADER, storeBlocks, storeCopy, type BlockLookup, type BlockReader, type Edge } from './edge'
 import { evaluateCap, getUsage, rollupUsage, secondsToNextMonth, writeMetric, type Metric } from './meter'
 import { BadCursor, LIST_LIMIT, LISTING_CACHE_CONTROL, ListRefused, listFlat, listFolder, listingHtml, pageLimit, wantsJson, wantsRecursive } from './listing'
 
@@ -169,7 +170,7 @@ export async function handle(request: Request, env: Env, now: Date = new Date(),
 
   // object (serve() reclassifies m.cls to `fullfile` for a flagged un-ranged parquet read) ----
   // immutable keys (public data whose key names its content) go through the edge cache; key and limit checks are above,
-  // so a copy is only ever served to a request that passed them, and the unlisted bucket is never cached
+  // so a copy (whole or a block) is only ever served to a request that passed them, and the unlisted bucket is never cached
   const immutable = isImmutable(objKey, t.store)
   const served = await serve(request, bucket, objKey, m, env, await linkP, immutable, immutable ? edgeFor(url, opts) : null)
   // anonymous full-file reads (flagged by serve) draw on their own, lower budget on top of the general one
@@ -297,17 +298,53 @@ async function fromCopy(request: Request, copy: Response, objKey: string, m: Met
   return { res: objectResponse(copy.body, { status: 200, headers: h }), bytes: size }
 }
 
+/** a ranged GET answered from the cached blocks of a large immutable object: the preconditions against the stored ETag
+ *  and Last-Modified as from the whole copy, the same headers as from R2, no R2 call. null when If-Range does not allow
+ *  the range (the whole object is then read from R2, as before) */
+async function fromBlocks(request: Request, hit: Extract<BlockLookup, { hit: true }>, link: string | null): Promise<Served | null> {
+  const h = new Headers(hit.headers)
+  const enc = h.get(BLOCK_ENCODING_HEADER)
+  for (const k of [SIZE_HEADER, BLOCK_HEADER, BLOCK_ENCODING_HEADER]) h.delete(k)
+  // a range of an encoded object is a range of the stored bytes, with the stored Content-Encoding (as R2/S3 serve it)
+  if (enc) h.set('content-encoding', enc)
+  h.set('cache-control', IMMUTABLE_CACHE_CONTROL)
+  h.set('accept-ranges', 'bytes')
+  h.set(CACHE_STATUS_HEADER, 'hit')
+  if (link) h.set('link', link); else h.delete('link')
+  const etag = h.get('etag') ?? ''
+  const lastModified = h.get('last-modified') ?? ''
+
+  const pre = conditionalStatus(request.headers, etag, lastModified)
+  if (pre) { h.delete('content-length'); return { res: objectResponse(null, { status: pre, headers: h }), bytes: 0 } }
+  if (!ifRangeAllows(request.headers, etag, lastModified)) return null
+
+  const len = hit.end - hit.start + 1
+  h.set('content-range', `bytes ${hit.start}-${hit.end}/${hit.size}`)
+  h.set('content-length', String(len))
+  return { res: objectResponse(blockBody(hit), { status: 206, headers: h }), bytes: len }
+}
+
 async function serve(request: Request, bucket: R2Bucket, objKey: string, m: Metric, env: Env, link: string | null,
   immutable = false, edge: Edge | null = null): Promise<Served> {
   const isHead = request.method === 'HEAD'
   let range    = parseRange(request.headers.get('range'))
 
+  // a bounded single range of a GET may be answered from the blocks of a large object (looked up alongside the whole
+  // copy: the size is not known before either answers)
+  const span = edge ? blockable(request.method, range) : null
+  let found = new Map<number, string>()
   if (edge) {
-    const copy = await lookup(edge, objKey)
+    const [copy, blocks] = await Promise.all([lookup(edge, objKey), span ? lookupBlocks(edge, objKey, span.start, span.end) : null])
     if (copy) return fromCopy(request, copy, objKey, m, env, link)
+    if (blocks?.hit) {
+      const served = await fromBlocks(request, blocks, link)
+      if (served) return served   // else If-Range asked for the whole object: from R2 below
+    } else if (blocks) found = blocks.found
   }
-  // edge status of an R2 answer for an immutable key; a copy is stored after the response for an object within the cap
-  const cacheStatus = (size: number): string => edge && size <= EDGE_CACHE_MAX_BYTES ? 'miss' : 'pass'
+  // edge status of an R2 answer for an immutable key: `miss` when a copy is stored after the response (the whole object
+  // within the cap, or the blocks of a bounded range of a larger one), else `pass`
+  const cacheStatus = (size: number, ranged = false): string =>
+    edge && (size <= EDGE_CACHE_MAX_BYTES || (ranged && span !== null)) ? 'miss' : 'pass'
   const fillLater = (obj: R2Object, h: Headers) => {
     if (edge && obj.size <= EDGE_CACHE_MAX_BYTES) storeCopy(edge, objKey, h, obj.size, async () => {
       const full = await bucket.get(objKey)
@@ -354,7 +391,7 @@ async function serve(request: Request, bucket: R2Bucket, objKey: string, m: Metr
   if (!obj) return notFound()
 
   const h = baseHeaders(obj, objKey, link, immutable)
-  if (immutable) h.set(CACHE_STATUS_HEADER, cacheStatus(obj.size))
+  if (immutable) h.set(CACHE_STATUS_HEADER, cacheStatus(obj.size, range !== null && 'body' in obj))
   if (!('body' in obj)) {
     // precondition failed inside R2: say which one
     const pre = preconditionStatus(request.headers, obj.httpEtag) ?? 304
@@ -371,6 +408,17 @@ async function serve(request: Request, bucket: R2Bucket, objKey: string, m: Metr
     h.set('content-range', `bytes ${r.start}-${r.end}/${obj.size}`)
     h.set('content-length', String(len))
     if (immutable) fillLater(obj, h)
+    if (edge && span && obj.size > EDGE_CACHE_MAX_BYTES) {
+      // the blocks this range touches that the cache lacks, one aligned R2 read per run, only from the same version
+      const etag = obj.httpEtag
+      const read: BlockReader = async (offset, length) => {
+        const part = await bucket.get(objKey, { range: { offset, length }, onlyIf: new Headers({ 'if-match': etag }) })
+        if (!part || !('body' in part)) return null
+        if (part.httpEtag !== etag) { await part.body.cancel(); return null }
+        return part.arrayBuffer()
+      }
+      storeBlocks(edge, objKey, h, obj.size, span.start, span.end, found, read)
+    }
     return { res: objectResponse(obj.body, { status: 206, headers: h }), bytes: len }
   }
 

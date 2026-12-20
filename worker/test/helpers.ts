@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test'
 import type { Env, KeyConfig } from '../src/env'
+import { handle } from '../src/index'
 
 export const ORIGIN = 'https://apps.example.org'
 export const HOST   = 'https://storage.oceanmetrics.io'
@@ -66,3 +67,20 @@ export async function seed(): Promise<void> {
 export const get = (path: string, init: RequestInit = {}) => new Request(`${HOST}${path}`, init)
 
 export const now = new Date('2026-10-15T12:00:00Z')
+
+// a fresh cache, a ctx whose waitUntil promises can be awaited, and an R2 bucket that counts reads (with their options)
+export async function edgeRig(over: Parameters<typeof rig>[0] = {}) {
+  const r = rig(over)
+  const calls = { get: [] as string[], head: [] as string[], opts: [] as (R2GetOptions | undefined)[] }
+  const real = r.env.BUCKET
+  r.env.BUCKET = {
+    get:  (k: string, o?: R2GetOptions) => { calls.get.push(k); calls.opts.push(o); return real.get(k, o) },
+    head: (k: string) => { calls.head.push(k); return real.head(k) },
+  } as unknown as R2Bucket
+  const cache = await caches.open(`edge-test-${crypto.randomUUID()}`)
+  const pending: Promise<unknown>[] = []
+  const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p) } }
+  const run = async (req: Request) => handle(req, r.env, now, { ctx, cache })
+  const settle = async () => { while (pending.length) await pending.shift() }
+  return { ...r, calls, cache, run, settle }
+}
