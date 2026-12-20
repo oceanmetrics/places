@@ -8,7 +8,7 @@
   import type { LegendSpec } from '@oceanmetrics/map'
   import { buildSearch } from './grammar'
   import { stepKind, type ErddapLayer, type GridProgress } from './map/gridLayer'
-  import { atLabel, controlValue, layerChoices, legendLine, sourceLinks } from './map/layerControl'
+  import { atLabel, controlValue, FALLBACK_LABEL, fallbackLayer, layerChoices, legendLine, sourceLinks } from './map/layerControl'
   import { loc, navigate } from './router.svelte'
   import { compareHref, nowMonth } from './thenNow'
 
@@ -31,6 +31,8 @@
   const thenNow = $derived(layerKey ? compareHref({ place: placeId, layer: layerKey, t: nowMonth(t ?? step?.day, current?.time), coll }) : null)
   const gradient = $derived(legend?.ramp ? `linear-gradient(to right, ${legend.ramp.colors.join(', ')})` : '')
   const sources = $derived(layerKey && current ? sourceLinks(current) : [])
+  // the default layer's server without the dataset: another sea surface temperature layer one press away
+  const alt = $derived(fallbackLayer(layerKey, legend?.problem, layers))
 </script>
 
 <div class="under" id="layer-under">
@@ -61,6 +63,7 @@
   <p class="legend muted" aria-live="polite">
     {#if gradient}<span class="ramp" style:background={gradient} aria-hidden="true"></span>{/if}
     <span>{legendLine(legend, atLabel(t, step, kind), !!progress?.stage)}</span>
+    {#if alt}<button class="btn small" type="button" onclick={() => set({ layer: alt, t: null })}>{FALLBACK_LABEL}</button>{/if}
   </p>
 {/if}
 {#if sources.length}

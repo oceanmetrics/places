@@ -229,10 +229,27 @@ export function unitLabel(unit: string | null | undefined): string | null {
 
 // ---- a server that drops requests ----
 
+/** what the legend says of a server that does not hold the dataset asked for, after its host */
+export const MISSING_DATASET = 'does not have this dataset right now'
+
+/**
+ * whether a failure says the server does not hold the dataset: ERDDAP's 404 "Currently unknown datasetID", as it reads
+ * after the engine's own tries ("HTTP 404 Not Found (unknown datasetID), 6 tries"). the mirror answers it for as long as
+ * its pointer to the source ERDDAP is down (hours), so asking again from the page does not help
+ */
+export function datasetMissing(e: unknown): boolean {
+  return /unknown datasetID/i.test(String((e as Error)?.message ?? e))
+}
+
+/** whether a legend's problem line is that one (the control then offers another layer: layerControl.ts `fallbackLayer`) */
+export const saysDatasetMissing = (problem: string | null | undefined): boolean => !!problem?.includes(MISSING_DATASET)
+
 /**
  * `fn` again after a pause when it fails, at most `tries` times in all: the ERDDAP mirror answers the same request 404 and
  * 200 by turns (two backends, one without the dataset; seen 2026-10-23), so one failure is not an answer. an aborted
- * signal stops at once
+ * signal stops at once, and so does a server that says it does not hold the dataset: the engine has asked it six times
+ * already, and four rounds of that kept the page reading "the dataset's grid" for 60 s before it said anything (seen
+ * live 2026-12-20, with the monthly MUR pointer down)
  */
 export async function withRetries<T>(fn: () => Promise<T>, tries = 4, ms = 1500, signal?: AbortSignal): Promise<T> {
   let last: unknown
@@ -240,16 +257,20 @@ export async function withRetries<T>(fn: () => Promise<T>, tries = 4, ms = 1500,
     if (signal?.aborted) throw signal.reason ?? new DOMException('aborted', 'AbortError')
     try { return await fn() } catch (e) {
       last = e
-      if (signal?.aborted) throw e
+      if (signal?.aborted || datasetMissing(e)) throw e
       if (i < tries - 1 && ms > 0) await new Promise((r) => setTimeout(r, ms * (i + 1)))
     }
   }
   throw last
 }
 
-/** a failure as the legend says it: the host and the status, never the whole request url */
+/**
+ * a failure as the legend says it: the host and the status, never the whole request url; a server without the dataset is
+ * said as that (`MISSING_DATASET`), not as a status and a count of tries
+ */
 export function problemText(e: unknown): string {
   const m = String((e as Error)?.message ?? e)
+  if (datasetMissing(e)) return `${(e as { host?: string })?.host ?? /^(\S+) did not answer/.exec(m)?.[1] ?? 'the server'} ${MISSING_DATASET}`
   const url = /https?:\/\/([^/\s]+)\S*/.exec(m)
   const status = /:\s*(\d{3})\b/.exec(m)?.[1]
   return url ? `${url[1]} did not answer${status ? ` (HTTP ${status})` : ''}; try again later` : m
