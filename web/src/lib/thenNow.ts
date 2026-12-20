@@ -8,6 +8,15 @@ import { isComputedPlace } from './searchRank'
 export const INDICATORS_APP = 'https://oceanmetrics.io/indicators/'
 /** the one-click layer under the map: MUR SST, monthly (t absent = the dataset's latest month) */
 export const DEFAULT_LAYER = 'grid:jplMURSST41mday:sst'
+/** the layer a computed sanctuary has its record of: Coral Reef Watch SST, daily (the time bar draws the series, `t` a day) */
+export const RECORD_LAYER = 'grid:dhw_5km:CRW_SST'
+/**
+ * the layer a place's empty map leads with, one click away: for a computed sanctuary the layer its record is of, when the
+ * catalog holds its dataset (`ids`), so the first click shows the map and its series together; null for any other place,
+ * which is offered MUR SST at the latest month alone (a sanctuary keeps that button too, after this one)
+ */
+export const recordLayer = (coll: string | null | undefined, place: string, ids: readonly string[]): string | null =>
+  coll && isComputedPlace({ collection: coll, place_id: place }) && ids.includes(RECORD_LAYER.split(':')[1]) ? RECORD_LAYER : null
 /** the indicator the compare view opens on: sea surface temperature, the sanctuaries' lead series */
 export const COMPARE_IND = 'erddap:dhw_5km:CRW_SST:mean'
 /** Then is this many years before Now (July 2024 against July 2016, as the shoot script's compare view) */

@@ -58,7 +58,7 @@ export function gridKind(placeId: string, onprogress?: (p: GridProgress) => void
       async slice(t, signal) {
         const mine = ++run
         let step: StepPick | null = null, latest: string | null = null
-        const say = (s: GridStage | null) => { if (mine === run) onprogress?.({ stage: s, step, latest }) }
+        const say = (s: GridStage | null) => { if (mine === run) onprogress?.({ stage: s, step, latest, kind }) }
         stage = say
         say('grid')
         try {

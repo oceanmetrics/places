@@ -10,13 +10,14 @@
   import type { GeoJSONSource, IControl, MapGeoJSONFeature, Point, LngLat, StyleSpecification } from 'maplibre-gl'
   import 'maplibre-gl/dist/maplibre-gl.css'
   import { basemapLayerIds, carryLayers, isSlotLayer, parseLayerKey, registerSlotKind, seaSurfaceId, slotFor } from '@oceanmetrics/map'
-  import type { LayerSlot, LegendSpec } from '@oceanmetrics/map'
+  import type { GridSlot, LayerSlot, LegendSpec } from '@oceanmetrics/map'
   import { addLayer, creditsFor, displaySource, identify, layerLabel, removeLayer, layerId, DRAW_KINDS, type BBox, type DerivedPiece, type Layer, type PlaceFeature } from '@oceanmetrics/places'
   import { onMount, untrack } from 'svelte'
   import { placesBeforeId, styleCredit, styleFor } from './map/basemap'
   import { setupMap } from './map/setup'
   import { gridKind } from './map/gridKind'
-  import { stepDate, type GridProgress } from './map/gridLayer'
+  import { cellWords } from './map/cellReadout'
+  import { stepDate, stepLabel, type GridProgress } from './map/gridLayer'
   import { buildSearch, parseView, type LayerSel, type Projection } from './grammar'
   import { drawable, layerPath, pieceProps, sanitizeHtml, withBase, fmtDate, placePath } from './helpers'
   import { BASE } from './data.svelte'
@@ -72,7 +73,9 @@
       this.btn.textContent = 'i'
       this.btn.title = 'Data credits'
       this.btn.setAttribute('aria-label', 'Show or hide data credits')
-      this.btn.addEventListener('click', () => this.box.classList.toggle('open'))
+      this.btn.setAttribute('aria-expanded', 'false')
+      // closed until asked for, at every width (Ben 2026-12-20: open, the box covered a third of a place's map)
+      this.btn.addEventListener('click', () => this.btn.setAttribute('aria-expanded', String(this.box.classList.toggle('open'))))
       this.body.className = 'credits-body'
       this.box.append(this.body, this.btn)
       this.set('')
@@ -93,9 +96,12 @@
   const escapeHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
   // fit padding that keeps the fitted bounds clear of the zoom/projection buttons (right) and the credits box (bottom) ----
+  // (with a layer under the map the date control sits over the bottom edge, TimeBar.svelte `.onmap`: 36 px, 8 px up on a
+  // wide map and 38 px up, above the scale and the credits button, on a narrow one)
   const fitPadding = () => {
     const h = el?.clientHeight ?? 0
-    return { top: 32, left: 32, right: 56, bottom: Math.min(Math.max(32, credits.box.offsetHeight + 16), Math.round(h / 3)) }
+    const ctl = !untrack(() => layerKey) ? 0 : typeof matchMedia === 'function' && matchMedia('(max-width: 760px)').matches ? 84 : 56
+    return { top: 32, left: 32, right: 56, bottom: Math.min(Math.max(32, ctl, credits.box.offsetHeight + 16), Math.round(h / 3)) }
   }
 
   // projection: globe by default, mercator with ?proj=mercator; the button writes the URL, the URL drives the map ----
@@ -337,6 +343,14 @@
         return piece && layer ? { properties: pieceProps(piece, layer), source: f.source } : f
       }
       const interactive = () => m.getStyle().layers.filter((l) => l.id.startsWith('places:') && l.type !== 'raster').map((l) => l.id)
+      // the layer under the map: a click on one of its cells pins the cell's popup, a click off them closes it
+      m.on('click', (e) => {
+        if (!slot) return
+        if (!cellUnder(e.lngLat.lng, e.lngLat.lat).cell) return unpin()
+        pinned = { lng: e.lngLat.lng, lat: e.lngLat.lat }
+        pinCell(m)
+      })
+      if (!popups) m.on('mousemove', (e) => { m.getCanvas().style.cursor = slot && cellUnder(e.lngLat.lng, e.lngLat.lat).cell ? 'pointer' : '' })
       if (popups) {
         m.on('click', async (e) => {
           const ids = interactive()
@@ -376,15 +390,59 @@
   let slot = $state<LayerSlot | null>(null)
   let mounted: LayerSlot | null = null
   let slotSeq = 0
-  const legendNow = () => { credits.setSlot(slot?.credit ?? ''); onlegend?.(slot?.legend() ?? null, slot?.credit ?? null) }
+  const legendNow = () => { credits.setSlot(slot?.credit ?? ''); onlegend?.(slot?.legend() ?? null, slot?.credit ?? null); if (map) pinCell(map) }
+
+  // ---- a clicked cell of that layer: its value at the step drawn and the share of the cell inside the place ----
+  // (erddap-places' cell popup; Ben 2026-12-20). the popup stays on its cell while the date moves, so a press of ▶ or
+  // Play shows that cell's next value; a click off every cell closes it
+  let cellPop: Popup | null = null
+  let pinned: { lng: number; lat: number } | null = null
+  // the step of the slice on the map: the step a slice names is the one shown once that slice has come back
+  let comingStep: string | null = null, shownStep: string | null = null, slicing = false
+  const cellUnder = (lng: number, lat: number) => {
+    const g = slot as (LayerSlot & Partial<Pick<GridSlot, 'cellAt'>>) | null
+    const lg = g?.legend()
+    return lg && !lg.problem ? { cell: g?.cellAt?.(lng, lat) ?? null, units: lg.units ?? null } : { cell: null, units: null }
+  }
+  const unpin = () => { cellPop?.remove(); cellPop = null; pinned = null }
+  /** the popup of the pinned cell, written again from the slice now drawn (not while the next one is on its way) */
+  function pinCell(m: MlMap) {
+    if (!pinned || slicing) return
+    const { cell, units } = cellUnder(pinned.lng, pinned.lat)
+    if (!cell) return unpin()
+    const w = cellWords({ cell, units, when: shownStep })
+    const box = document.createElement('div')
+    box.className = 'cell-pop'
+    for (const [tag, text] of [['strong', w.value], ['span', w.when ? `on ${w.when}` : ''], ['span', w.where], ['span', w.share]] as const) {
+      if (!text) continue
+      const el = document.createElement(tag)
+      el.textContent = text
+      box.append(el)
+    }
+    let pop = cellPop
+    if (!pop) {
+      pop = cellPop = new Popup({ maxWidth: '260px', closeOnClick: false })
+      pop.on('close', () => { cellPop = null; pinned = null })   // its own close button
+    }
+    pop.setLngLat([pinned.lng, pinned.lat]).setDOMContent(box)
+    if (!pop.isOpen()) pop.addTo(m)
+  }
+  const heard = (p: GridProgress) => {
+    if (p.step) comingStep = stepLabel(p.step.day, p.kind ?? 'day')
+    slicing = p.stage !== null
+    if (!slicing) shownStep = comingStep
+    onprogress?.(p)
+  }
   $effect(() => {
     const key = layerKey, place = slicePlace
     const seq = ++slotSeq
     const spec = parseLayerKey(key)
+    comingStep = shownStep = null
+    unpin()
     if (!spec || spec.kind !== 'grid' || !place) { slot = null; untrack(() => { onlegend?.(null, null); onprogress?.(null) }); return }
     // said at once: the catalog entry, the map and the engine are still to come before the first slice speaks
     untrack(() => onprogress?.({ stage: 'grid', step: null, latest: null }))
-    registerSlotKind('grid', gridKind(place, (p) => { if (seq === slotSeq) onprogress?.(p) }))
+    registerSlotKind('grid', gridKind(place, (p) => { if (seq === slotSeq) heard(p) }))
     slotFor(spec, { onchange: () => { if (seq === slotSeq) legendNow() } })
       .then((s) => { if (seq === slotSeq) { slot = s; legendNow() } })
       .catch((e: unknown) => {
@@ -444,9 +502,8 @@
   :global(.credits-ctrl.open .credits-body) { display: block; }
   :global(.credits-ctrl .credits-btn) { all: unset; cursor: pointer; width: 24px; height: 24px; text-align: center; font: italic 600 14px/24px Georgia, serif; color: var(--text); }
   :global(.credits-ctrl a) { color: var(--link); }
-  @media (min-width: 900px) {
-    :global(.credits-ctrl .credits-body) { display: block; }
-  }
+  :global(.cell-pop strong) { display: block; font: 600 15px var(--mono); color: var(--text); }
+  :global(.cell-pop span) { display: block; font-size: 12px; color: var(--text-muted); }
   :global(.maplibregl-popup-content) { background: var(--bg-card); color: var(--text); border-radius: 6px; padding: 10px 12px; font: 13px/1.4 var(--font); }
   :global(.maplibregl-popup-anchor-top .maplibregl-popup-tip), :global(.maplibregl-popup-anchor-top-left .maplibregl-popup-tip), :global(.maplibregl-popup-anchor-top-right .maplibregl-popup-tip) { border-bottom-color: var(--bg-card); }
   :global(.maplibregl-popup-anchor-bottom .maplibregl-popup-tip), :global(.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip), :global(.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip) { border-top-color: var(--bg-card); }

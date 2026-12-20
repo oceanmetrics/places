@@ -194,7 +194,7 @@ export function stepLabel(day: string, kind: 'month' | 'day'): string {
 /** what the slice is doing: reading the dataset's grid and time extent, finding the place's cells, reading the step */
 export type GridStage = 'grid' | 'cells' | 'slice'
 /** the slice's progress as the map reports it: `stage` null once drawn or failed; the step drawn and the record's last day when known */
-export interface GridProgress { stage: GridStage | null; step: StepPick | null; latest: string | null }
+export interface GridProgress { stage: GridStage | null; step: StepPick | null; latest: string | null; /** how the layer's steps are named (gridKind says it; absent reads as a day) */ kind?: 'month' | 'day' }
 
 /** the line over the map while a layer loads */
 export function stageLine(p: Pick<GridProgress, 'stage' | 'step'>, host: string | null, kind: 'month' | 'day'): string {

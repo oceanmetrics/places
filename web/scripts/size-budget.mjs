@@ -6,7 +6,7 @@
 //   map JS     PlacesMap.svelte's chunk and what only it reaches: MapLibre 6, @oceanmetrics/map, the basemap and the slot
 //   engine JS  map/gridSource.ts's chunk (on the first slice of a layer under the map): @oceanmetrics/engine, Apache Arrow,
 //              the mask, DuckDB-WASM's JS API
-//   rest JS    the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map
+//   rest JS    the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map, the time bar
 // outside every line, and printed: DuckDB-WASM's worker scripts and wasm (fetched by the engine's worker), MapLibre's
 // worker (.mjs), and geotiff's decoders that @oceanmetrics/map's COG protocol would import (never: no cog slot here).
 //   node scripts/size-budget.mjs      (after npm run build)
@@ -16,7 +16,9 @@ import { gzipSync } from 'node:zlib'
 
 const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // set 2026-10-23 from a measurement (entry 155.7, map 299.3, engine 63.2, rest 17.8, CSS 3.5, map CSS 10.4 kB) with about 10 % headroom
-const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 24_000, css: 5_000, cssMap: 12_000 }   // bytes, gzip
+// raised 2026-12-20 with the time bar (README "Size budget"): rest 24 -> 34 kB (its lazy chunk, 10.0 kB, beside the control under the map's),
+// CSS 5 -> 5.7 kB (the line also sums the lazy chunks' stylesheets: the time bar's, 0.95 kB with the date control inside the map; first load 3.8 kB)
+const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 34_000, css: 5_700, cssMap: 12_000 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))
