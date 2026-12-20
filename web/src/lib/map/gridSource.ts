@@ -12,6 +12,7 @@ import mvpWorker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url
 import { Engine, connectBrowser, fetchTimeExtent, lobeAxes, lobeMasks, patientFetch, placeLobes, sliceSource, toDataset } from '@oceanmetrics/engine'
 import type { SliceSource } from '@oceanmetrics/engine'
 import { getPlace } from '@oceanmetrics/places'
+import { collectionOf } from '../indexRead'
 import { axisSteps, overBudget, type GridStage, type StepPick } from './gridLayer'
 import { pickStep, stepWindow } from './gridStep'
 
@@ -71,7 +72,9 @@ export async function prepareGridSource(collection: unknown, variableName: strin
   const ds = toDataset(collection)
   const variable = ds.variables.find((v) => v.name === variableName)
   if (!variable) throw new Error(`${ds.id} has no variable ${variableName}`)
-  const f = await getPlace(placeId)
+  // pinned to the collection the page found the place in (indexRead.ts): an unpinned read walks the index and every layer
+  const slug = collectionOf(placeId)
+  const f = await getPlace(placeId, slug ? { slug } : {})
   if (!f?.geometry || !/Polygon$/.test(f.geometry.type)) throw new Error('the place has no polygon to mask the grid with')
   const lobes = placeLobes({ place_id: placeId, geometry: f.geometry })
   const over = overBudget(lobes, axisSteps(collection as Parameters<typeof axisSteps>[0]))

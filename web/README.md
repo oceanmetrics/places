@@ -8,10 +8,12 @@ client-side routing. Data comes from the `@oceanmetrics/places` client (since 20
 a client change is made and released there, then the range in `package.json` is bumped here), which reads `layers.json`, the places index, GeoParquet and PMTiles straight from object storage.
 
 The top bar is the shared Ocean Metrics bar, `<om-nav current="places">` from `@oceanmetrics/nav` (`src/App.svelte`: the doors Places / Dashboards /
-Atlas, the place search, What changed, Docs; it collapses to the mark and a menu button below 860 px). The site's own links (Map, Credits, Data) and the
-theme toggle sit in its slot, styled in `src/app.css` (`.app-nav`, `.theme-toggle`); the bar follows `<html data-theme>` itself. Its search is
+Atlas, the place search, What changed, Docs; it collapses to the mark and a menu button below 860 px). The site's own links (Map, Credits, Data,
+Feedback) and the theme toggle sit in its slot, styled in `src/app.css` (`.app-nav`, `.theme-toggle`); the bar follows `<html data-theme>` itself. Its search is
 cancelled in `App.svelte` (`navSearchTarget`, `helpers.ts`) and routed in-app to `/?q=<text>`, which the home page's search field starts from
-(`queryOf`); `changes-href` points at oceanmetrics.io/docs/ until the change feed page exists.
+(`queryOf`). `src/lib/navItems.ts` holds the rest (audit PLC-09, PLC-10): `changes-href` is https://oceanmetrics.io/alerts/, as the Dashboards
+app sets it; Feedback is a new GitHub issue on this repo (the Dashboards app has Feedback in its slot too, with its Help menu; the Atlas has
+no second row); on a Place page the bar's `items` are its defaults with the Atlas door opening the atlas on the place (`navItems`, `atlasHref`).
 
 | route | page |
 |---|---|
@@ -126,7 +128,10 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    `map/cellReadout.ts`, the cell from `@oceanmetrics/map` `GridSlot.cellAt`): its value at the step drawn, that step,
    the cell's centre and the share of the cell inside the place, which is its weight in the place's mean. The popup stays
    on its cell while the date moves and is written again from each new slice; a click off the cells closes it. **The
-   credits** of every map of the site are closed until the `i` is pressed, at every width.
+   credits** of every map of the site are closed until the `i` is pressed, at every width. **Copy the picture** (audit row 12; `src/lib/map/picture.ts`, a
+   button under the map's zoom buttons on every map): the map as drawn, with a credit line under it (the place, the layer
+   under the map, every source's credit once, the page's url and the day: `pictureCredit`), copied to the clipboard as a
+   PNG, else saved as `<place id>_map_<day>.png`.
    A layer with no record of the place (MUR SST: none is computed) keeps the step controls over the dataset's own time
    extent, its last step asked of the dataset's ERDDAP (`latestStep`, `time[last]`), says in words that no series is
    computed, and offers the layer that has one; a categorical record (classes, not a mean) is not charted. **The lead
@@ -141,13 +146,27 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    examples are in the Dashboards viewer's and the atlas's Help and on oceanmetrics.io `/docs/`; `tryThese.test.ts` reads
    every link with the grammar that owns it.
 3. **Metrics** (below; the section was called Indicators until 2026-12-20): led by the roll-up line (`src/lib/reports.ts` `summaryLine` over `@oceanmetrics/catalog`
-   `rollups`): "N metrics with a value: a above, w within, b below the place's own record, n without a status; latest
-   <period>".
+   `rollups`): "N metrics with a value: a above, w within, b below the place's own record, n without a status; the newest
+   data are of <period>". **The newest period is the one that ends last** (`newestPeriod`, `periodEnd`; audit PLC-04): the
+   package's roll-up orders periods by their first day, so a year (`2025-01-01`) read older than its own February and the
+   Florida Keys said "latest 2025-02" with months to 2026-11. Each metric is **a row** (IND-10: the page listed 45 full
+   cards), grouped by its section (`sectionsOf`: the manifest's series, in the order its first card comes, "Other
+   metrics" last) and stamped **"data through <period>"**, the newest of the metric's rows at the place over every grain
+   (`dataThrough`); a click opens the row to its full card (sentence, method, citation, Reproduce, Open in Dashboards).
 4. **Species** (`src/lib/species.ts`, the reads in the lazy `speciesRead.ts`):
    - *OBIS records in the place*: the obis-h3 release (`obis-h3/latest.json` -> `place_exact/coll=<coll>/indicators.parquet`,
      the place's own collection first, then its copies'), the `eov='all'` rows: records `n`, species `sp` and ES(50) `es`
      for every year and by decade, the latest decade in the line, species by EOV group, with Reproduce (the file and a
      DuckDB query). They are counted point-in-polygon on the place itself.
+     **Where the counts are** (audit PLC-03; `species.ts` `obisTargets`, `speciesRead.ts` `readObis`): the targets are the
+     place's collection under its id, each copy's collection under the copy's id, and for `ONMS:<CODE>` the legacy collection
+     under `NMS:<CODE>` (the package's alias constants). They are tried in the newest release, then in the earlier ones the
+     storage host keeps under `obis-h3/_history/<date>/latest.json` (its JSON listing, newest first, at most 3 releases): on
+     2026-12-20 v20261101 counts `mr_eez`, `mr_high_seas` and `fao_high_seas` only, and v20261012 still holds the sanctuaries
+     as `coll=places`, `NMS:<CODE>`. The section then says "These counts are from release v20261012: the latest, v20261101,
+     has none for this place yet. They are kept under NMS:FKNMS in ..., the same place." (`obisFromLine`), and the species
+     list and SQL read the same file under that id. With no release holding the place it says what the latest counts and
+     that the place waits on an obis-h3 release that counts its layer (`obisWaitLine`).
      **Species with records in the place** (since 2026-10-23): the same folder's `species.parquet` (`place_id, aphiaid,
      name_key, n, year_min, year_max`, the exact per-place species of the same pass, all places of the collection in one
      file sorted by `place_id`). `readPlaceSpeciesRows` reads the footer (the last 64 kB), then only the row groups whose
@@ -229,10 +248,22 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    (`atlas/catalog.json`, its MarineSensitivity children by reference) and the gazetteer's ERDDAP layers whose extent meets
    the place's box (either may cross ±180 or be unwrapped), regional ones listed, the global ones folded with the line
    saying how many are global, since a box says little about where a global layer has data; a check by data cell waits
-   on the atlas collections' H3 cells. Atlas links open the collection with the place by reference:
-   `https://oceanmetrics.io/atlas/?c=<collection>#pl=<p. token>` (`placeToken`, the `g1` encoding of atlas
-   `docs/gazetteer-places.md`, escaped once more for the atlas's `URLSearchParams`); gridded ERDDAP layers open under this
-   page's map.
+   on the atlas collections' H3 cells. **Every Atlas link passes the place and its box** (audit PLC-10, `atlasHref`):
+   `https://oceanmetrics.io/atlas/?c=<collection>&map=<lon,lat,zoom>#pl=<p. token>`, the keys the atlas's main reads
+   (oceanmetrics/atlas `src/lib/state/codec.ts`: `c` and `map` in the query, `pl` in the hash; the camera is
+   `cameraForBbox`, the atlas's OBIS-link rule; `placeToken`, the `g1` encoding of atlas `docs/gazetteer-places.md`,
+   escaped once more for the atlas's `URLSearchParams`), here, in the AquaMaps links and in the bar's Atlas door; gridded
+   ERDDAP layers open under this page's map.
+   **The layer under the map** offers only what can have data at the place (`map/layerControl.ts` `fits`, `hiddenCount`):
+   the dataset's extent (`extent.spatial.bbox` of its collection) and, when a collection states one, the variable's own
+   (`cube:variables.<v>.bbox`) must meet the place's box, and a variable the metrics catalog has rows for at the place
+   without a value is left out (`noDataLayers`); the line under the control says how many are not offered. Variables are
+   named in words (`variableLabel`: the description, else the dataset's title for its one field; the code is the option's
+   tooltip). Below 600 px the menu is a sheet over the bottom of the page. **Not yet:** the sea ice of a tropical place.
+   The sea-ice variables are fields of global datasets (`cmems_altimetry`: `siconc`, `sithick`, ...; MUR's
+   `sea_ice_fraction`) whose collections state one global extent and no per-variable one, and no metric of them is
+   computed at the sanctuaries, so no published metadata says the Florida Keys have none; the rule reads a variable's
+   `bbox` as soon as the ERDDAP collections carry one (erddap-places), with no hand list.
 6. **Reports** (`src/lib/reports.ts`): the Dashboards app's Report view (`#view=report&pi=<id>`) for the place alone, the
    default selection (the sanctuaries) when the place's values are in the sanctuaries' collection (`noaa_sanctuaries`, or
    its legacy slug `places`), each manifest `place_sets` entry whose groups hold one of the place's collections (`set:political`
@@ -244,6 +275,45 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    concatenated with a `source` column; Parquet by hyparquet-writer with `time` as an ISO date string; FGBNMS: 13,458 values
    from 80 files), then the boundary as before (the collection's GeoParquet, the place's GeoJSON, the DuckDB SQL).
 
+## The places index, read by range
+
+`index/places_index.parquet` is 5.26 MB (49,489 rows in 10 row groups of 5,000, sorted by collection; 2026-12-19). The
+client reads it whole with one GET, and until 0.2.0 every page that touched it paid that, and an id it did not hold walked
+every collection's parquet before "not found" (100 s and more). `src/lib/indexRead.ts` reads it as a sparse buffer instead
+(audit PLC-06, PLC-07): one suffix range brings the footer (64 kB; the file's size from `content-range`), then only the
+column chunks a reader asks for, chunks closer than 8 kB as one range, up to 32 ranges at once, each byte once a page load.
+The ranges skip the browser's HTTP cache (`cache: 'no-store'`): Chrome lets one request of a url use its cache entry at a
+time, so 30 ranges of the one file ran one after another (9.7 s for the search's columns, against 0.6 s outside the
+browser). A server that ignores ranges sends the whole file once, which is kept.
+
+- **One place** (`lookupPlace`, `src/lib/placeRead.ts` `readPlace`; the Place page and the home page's `?place=`): the row
+  groups whose `place_id` statistics can hold the id (or its canonical form, `NMS:` -> `ONMS:`), their `place_id` and
+  `collection`, then every column of the group that holds it. No row: the page says "No published layer holds a place
+  with the id ..." at once and links to a search for the id without its authority (`searchText`). A row: the boundary is
+  read from its own layer, pinned (`getPlace(id, { slug })`), a reference layer's from its publisher (`referenceFeature`),
+  a derived layer's is none; the collection is remembered for the grid slice (`collectionOf`), so nothing later walks
+  the index. The copies in other layers are the rows of the same `group_id` (`copiesOf`: that column of every group,
+  14 kB, then the copies' rows).
+- **Search** (`src/lib/searchIndex.ts`, audit PLC-08): the seven columns `place_id, name, place_type, collection, area_km2,
+  group_id, keywords` of every group, read once (on the search box's focus). A hit's tier comes first: the name or id
+  exactly, the name's start, every word the start of a word of the name, inside the name or id, a keyword, then one typo
+  (a letter added, dropped, changed or two swapped, for words of four letters or more, against the words of the name and
+  of the id); the place's area only orders equal tiers, so a huge EEZ that merely contains the text no longer leads. The
+  copies of one place are one hit, the computed copy shown (`searchRank.ts`), and the page says "12 of N places" with
+  "Show 12 more". The layer list has its own filter box; the place search no longer filters it (with no index published,
+  the search text still does). Two hits of one name show where each is (`centresOf`: the centroid columns of their groups).
+- **The client** keeps its own whole-file read for what it still does itself (a derived layer's pieces, a reference
+  layer's place under a click, the bbox that narrows a big layer's row groups): `configure({ fetch: indexFetch(...),
+  indexColumns: CLIENT_COLUMNS })` answers that GET from the same sparse file with only its six columns, about 3.1 MB.
+
+Measured on 2026-12-20 against the live storage host (Playwright, Chrome, a cold page each; `index` bytes on the wire):
+
+| page | before (0.1.0, the live site) | after (0.2.0, `vite preview` of the build) |
+|---|--:|--:|
+| `/p/ONMS:FKNMS/` (the row, its boundary, its 3 copies) | 5.27 MB in 1 request; title at 2.8 s | 1.03 MB in 26 ranges (footer 64 kB, the row's group 0.46 MB, `group_id` 14 kB, the copies' columns 0.4 MB); title at 2.1 to 2.7 s |
+| `/?q=monterey` (the first hits) | 5.27 MB; 1.1 s | 1.61 MB in 32 ranges; 1.4 s (16 s before the ranges skipped the cache) |
+| `/p/ONMS:FKNMX/` (a wrong id) | 5.27 MB, then every layer's parquet; no answer in 150 s | 0.14 MB in 6 ranges; "No published layer holds ..." at 0.9 to 2.0 s |
+
 ## The sanctuaries under two ids
 
 The 18 national marine sanctuaries are `ONMS:<CODE>` of the collection `noaa_sanctuaries` (since its 2.0.0). Before it
@@ -254,7 +324,7 @@ scripts spells a sanctuary slug or id prefix as a value (`src/lib/aliasOnce.test
 does), so no rule special-cases a place. The rules hold in all three states of the index (`src/lib/searchRank.ts`, one
 test per state in `searchRank.test.ts`):
 
-| index | search (`searchComputedFirst`) | the pages |
+| index | search (`searchIndex.ts` `searchRows`: `computedPrefer`, `computedFirst`) | the pages |
 |---|---|---|
 | before: `noaa_sanctuaries` 1.x (47 long ids, nothing computed) and `places` (18 `NMS:<CODE>`) | the NMS place leads; the long-id row is one of its copies | a long-id page names its NMS twin in Indicators |
 | stage 1: `noaa_sanctuaries` 2.0.0 (18 `ONMS:<CODE>`) beside `places` | the ONMS place leads, its NMS twin first among the copies | an old link opens the ONMS page (the alias holds from the day the ONMS place is published: "Old links" below); the ONMS page names the indicators still under its NMS twin until the catalog is rebuilt |
@@ -285,7 +355,8 @@ A link written before the change opens the same place or layer, and the address 
 `history.replaceState` (no history entry, so Back does not bounce). The rules are `src/lib/oldLinks.ts`, tested in
 `oldLinks.test.ts` with the client in front of a gazetteer in each of the three states. **A place's old id is an alias from
 the day its canonical place is published** (`readAliased`: the page asks for the canonical place first and for the id as
-asked only when there is none, or when that read fails), even while the old row is still in the index: once the
+asked only when there is none, or when that read fails; since 0.2.0 the pages apply the rule in the index lookup,
+`indexRead.ts` `lookupPlace`, which reads the canonical id's row when the index holds one), even while the old row is still in the index: once the
 indicators catalog is keyed by the new ids the old row is the same sanctuary with no indicators of its own (seen live
 on 2026-12-19, hence the rule). A layer's old slug stays its own page while the manifest lists it:
 
@@ -346,7 +417,7 @@ exists in the router has the status 404, one shared `<title>`, and nothing for a
 `pages.yml` runs it too): it writes `dist/<route>/index.html` for a chosen set of pages, each the built `index.html` with the
 page's own head, and the app mounts over it as usual. A folder with an `index.html` answers 200 (Pages redirects `/p/ONMS:CINMS` to
 `/p/ONMS:CINMS/`; `matchRoute` takes the trailing slash, and the built asset urls are absolute under the base, so they resolve from
-the deeper path). Every other place still goes through `404.html`.
+the deeper path). Every other place still goes through `404.html`: since 0.2.0 that is only a place with nothing computed (audit PLC-05).
 
 Each shell has `<title>` ("<name> · Places · Ocean Metrics"), `<meta name="description">`, `<link rel="canonical">`, Open Graph
 (`og:title`, `og:description`, `og:url`, `og:type` website, `og:image`, `og:site_name`), the Twitter card and a JSON-LD
@@ -357,7 +428,7 @@ the script is the next step. The app sets the same title once it has mounted (`P
 
 | shell | pages | from |
 |---|---|---|
-| `/p/<id>/` | the 18 sanctuaries (`NMSAS`, `HIHWNMS`, `FGBNMS`, `OCNMS`, `MBNMS`, `CBNMS`, `GFNMS`, `CHNMS`, `CINMS`, `MNMS`, `MBPR`, `SBNMS`, `LONMS`, `WSCNMS`, `TBNMS`, `PMNM`, `GRNMS`, `FKNMS`) as `ONMS:<CODE>` (the long ids of `noaa_sanctuaries` 1.x are never prerendered), plus any you add | the published index (`places_index.parquet`) read with the `@oceanmetrics/places` client |
+| `/p/<id>/` | the 18 sanctuaries (`NMSAS`, `HIHWNMS`, `FGBNMS`, `OCNMS`, `MBNMS`, `CBNMS`, `GFNMS`, `CHNMS`, `CINMS`, `MNMS`, `MBPR`, `SBNMS`, `LONMS`, `WSCNMS`, `TBNMS`, `PMNM`, `GRNMS`, `FKNMS`) as `ONMS:<CODE>` (the long ids of `noaa_sanctuaries` 1.x are never prerendered), then **every place with computed metrics or statistics** the index holds (`computedIds`: the places of the metrics catalog's `coverage.parquet` with a value, and `erddap-places:place_id` of the statistics collection's summaries): 320 places on 2026-12-20 (281 `mr_eez`, 18 `fao_high_seas`, 18 `noaa_sanctuaries`, one each of `mr_high_seas`, `noaa_nerrs`, `protectedseas_mpa`), about 3.7 kB a shell, 1.3 MB in `dist/p/` with the old paths; plus any you add | the published index (`places_index.parquet`) read with the `@oceanmetrics/places` client; the metrics catalog (`--indicators` / `PRERENDER_INDICATORS`, else `VITE_INDICATORS_BASE`, else the storage host's `indicators/`); `gazetteer/stats/collection.json`. If the catalog cannot be read the build warns and writes the sanctuaries' shells |
 | `/p/NMS:<CODE>/` | the old path of each of the 18: the shell of the new page (its title, description, JSON-LD, and `<link rel="canonical">` and `og:url` of `/p/ONMS:<CODE>/`), so an old link answers 200, loads the app and names the new page (`shellPages`). Written as soon as the index holds `ONMS:<CODE>`, whether or not it still holds `NMS:<CODE>`; before that the old id is its own page | the same index row as the new page |
 | `/l/<slug>/` | every public layer (52 on 2026-10-23); JSON-LD `Dataset`. Once the manifest lists `noaa_sanctuaries` without `places`, also `/l/places/` as the shell of the new layer's page (`layerShells`) | `layers.json` |
 | `/credits/`, `/docs/` | the two static pages | the script |
@@ -367,7 +438,7 @@ The home page is `index.html` itself. The pure parts (titles, descriptions, esca
 
 To add places: `PRERENDER_IDS="MPAINV:NMS9 <more ids>" npm run build`, or `node scripts/prerender-shells.mjs --ids=MPAINV:NMS9,<more ids>`
 on a built `dist/`; for a standing addition put the id in the `pages.yml` build step's `env: PRERENDER_IDS`. An id that is not
-in the index is skipped with a warning; the build fails if the set is over `--limit` (default 100, raise it on purpose) or the
+in the index is skipped with a warning; the build fails if the set is over `--limit` (default 1000 since 0.2.0, raised from 100 for the 320 computed places; raise it on purpose) or the
 index holds no sanctuary under either id form (`requireSanctuaries`: `ONMS:<CODE>` or `NMS:<CODE>`; either set is enough). The old paths are written on top of the chosen set and do not count against `--limit`; the script's last line counts them (`N old paths`). Other flags and env: `--data` / `PRERENDER_BASE` (the gazetteer url; default the storage host,
 `https://storage.oceanmetrics.io/gazetteer/`, as the app reads it), `--origin` / `PRERENDER_ORIGIN` (default `https://oceanmetrics.io`), `--dist`, `PRERENDER_SKIP=1` to build
 offline with no shells. The shells are written at build time, so a renamed place shows its old name until the next deploy.
@@ -380,11 +451,11 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 
 | line | what | measured | budget |
 |---|---|--:|--:|
-| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs, the indicator cards | 166.1 kB (2026-12-20, built with an analytics id as the deploy is; the layer list's loader apart from the slot factory, below) | 172 kB |
+| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs, the indicator cards, the range reader and the search (0.2.0) | 171.4 kB (0.2.0, 2026-12-20, built with an analytics id as the deploy is) | 172 kB |
 | map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 305.7 kB (2026-12-20, with the slot factory that had sat in the entry) | 330 kB |
 | engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice) | 63.2 kB | 70 kB |
-| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, 2.5 kB), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.0 kB) | 32.1 kB (2026-12-20) | 34 kB |
-| CSS | the site's styles: the first load's (3.8 kB) and those of the lazy chunks under the map (the control 0.4 kB, the time bar 0.95 kB) | 5.1 kB (2026-12-20) | 5.7 kB |
+| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.0 kB) | 33.6 kB (0.2.0) | 34 kB |
+| CSS | the site's styles: the first load's and those of the lazy chunks under the map (the control with its phone sheet 0.8 kB, the time bar 0.95 kB) | 5.6 kB (0.2.0) | 5.7 kB |
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
 
 Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 kB: the bar is a lazy chunk of 10.0 kB
@@ -404,6 +475,10 @@ imported the layer list's loader from `map/gridKind.ts`, and a module the first 
 factory and `@oceanmetrics/map`'s `gridSlot` came with it. The loader is now `map/erddapLayers.ts`; the entry went from
 172.0 to 166.1 kB and the map's chunk took the 5.6 kB (`entryImports.test.ts` holds the rule: nothing the first load
 imports may import `map/gridKind.ts`, `map/gridSource.ts` or `@oceanmetrics/map`).
+
+0.2.0 (2026-12-20) raised no line: the entry took the range reader, the search and the metric rows (166.6 -> 171.4 kB),
+the rest the OBIS release fallback and the layer sheet (32.1 -> 33.6 kB), and the CSS the rows and the sheet (5.1 -> 5.6
+kB; the sheet's rules were cut to fit). The first two lines are now within 1 kB of their budgets.
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG

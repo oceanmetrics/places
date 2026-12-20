@@ -100,11 +100,40 @@ export function placeToken(id: string, name = ''): string | null {
   return `p.${enc}.${fitName(name.trim(), 60)}`
 }
 
-/** the atlas opened on a collection with the place: `?c=<id>#pl=<token>` (the hash value as the atlas's URLSearchParams reads it back) */
-export function atlasHref(collectionId: string, placeId: string, name = '', app = ATLAS_APP): string {
-  const q = new URLSearchParams({ c: collectionId }).toString()
+// the camera that frames a place's box, as the atlas's `map=lon,lat,zoom` reads it (oceanmetrics/atlas
+// `src/lib/state/codec.ts` parseMapView; the rule is the atlas's obisPlace.ts, ported in obisLink.ts) ----
+const round = (v: number, d: number) => Number(v.toFixed(d))
+
+/** the camera that frames a box: centre and zoom (see the header), or null for a malformed box */
+export function cameraForBbox(bbox: readonly number[] | null | undefined): { lon: number; lat: number; zoom: number } | null {
+  if (!bbox || bbox.length !== 4 || !bbox.every(Number.isFinite)) return null
+  const [w, s, e0, n] = bbox
+  if (s > n || s < -90 || n > 90) return null
+  const e = e0 < w ? e0 + 360 : e0 // across the antimeridian
+  const dLon = Math.max(e - w, 1e-6)
+  const dLat = Math.max(n - s, 1e-6)
+  let lon = (w + e) / 2
+  if (lon > 180) lon -= 360
+  const lat = (s + n) / 2
+  // a 1280 px map at zoom z spans 1280/512 * 360 / 2^z degrees of longitude (512 px tiles); the side fills 2/3
+  const span = Math.max(dLon, dLat / Math.max(Math.cos((lat * Math.PI) / 180), 0.2))
+  const zoom = Math.log2((2.5 * 360 * (2 / 3)) / span)
+  return { lon: round(lon, 3), lat: round(lat, 3), zoom: round(Math.min(10, Math.max(1, zoom)), 2) }
+}
+
+/**
+ * the atlas opened with the place (audit PLC-10): on a collection when one is given (`?c=<id>`), the camera on the place's box
+ * (`map=lon,lat,zoom`, `cameraForBbox`) and the place by reference in the hash (`#pl=<token>`). the keys are those the
+ * atlas's main reads (`src/lib/state/codec.ts`: `c`, `map` in the query, `pl` in the hash), written the way it writes them
+ */
+export function atlasHref(collectionId: string | null, placeId: string, name = '', app = ATLAS_APP, bbox?: readonly number[] | null): string {
+  const q = new URLSearchParams()
+  if (collectionId) q.set('c', collectionId)
+  const cam = cameraForBbox(bbox)
+  if (cam) q.set('map', `${cam.lon},${cam.lat},${cam.zoom}`)
   const tok = placeToken(placeId, name)
-  return `${app}?${q}${tok ? '#' + new URLSearchParams({ pl: tok }).toString() : ''}`
+  const query = q.toString().replace(/%2C/g, ',')
+  return `${app}${query ? `?${query}` : ''}${tok ? '#' + new URLSearchParams({ pl: tok }).toString() : ''}`
 }
 
 // ---- the collections ----

@@ -3,29 +3,84 @@
 // line, and where the data is. plain functions; the catalog entry, the period's words and the step's are gridLayer.ts.
 import { parseLayerParam } from '../grammar'
 import { DEFAULT_LAYER } from '../thenNow'
-import { capital, hostOf, isAuxVariable, periodLabel, periodOf, saysDatasetMissing, stepDate, stepLabel, type ErddapLayer, type StepPick } from './gridLayer'
+import { boxesMeet, type Box } from '../layers'
+import { capital, hostOf, isAuxVariable, periodLabel, periodOf, saysDatasetMissing, stepDate, stepLabel, type ErddapLayer, type GridVariable, type StepPick } from './gridLayer'
 
 // ---- the picker ----
 
-export interface LayerChoice { value: string; label: string; group?: string }
+export interface LayerChoice { value: string; label: string; group?: string; /** the code behind the words (`dataset:variable`), for a tooltip */ code?: string }
+
+/** what the picker knows of the place: its box, and the variables the metrics catalog has rows for here but no value (`grid:<dataset>:<variable>`) */
+export interface PlaceFit { box: Box | null; noData?: ReadonlySet<string> }
+
+/**
+ * a variable in words (audit PLC-11): its description, capitalised (as the publisher wrote it: `PH` for `ph`); a variable
+ * with no description, or one that is its code exactly (`siconc`), is named by its dataset's title when it is the dataset's
+ * one field, else by its code and unit
+ */
+export function variableLabel(l: Pick<ErddapLayer, 'title' | 'variables'>, v: Pick<GridVariable, 'name' | 'description' | 'unit'>): string {
+  const d = (v.description ?? '').trim()
+  if (d && d !== v.name) return capital(d)
+  const fields = l.variables.filter((x) => !isAuxVariable(x.name))
+  if (fields.length === 1) return capital(l.title.replace(/^.*?\s[—-]\s/, '').replace(/\s*\(.*\)\s*$/, '')) || l.title
+  return v.unit ? `${v.name} (${v.unit})` : v.name
+}
+
+/**
+ * whether a layer can have data at the place (row "Layers that fit the place"): the dataset's own extent meets the place's
+ * box, and so does the variable's when the collection states one; and the metrics catalog does not say the place has no
+ * value of it. a place with no box keeps every layer
+ */
+export function fits(l: Pick<ErddapLayer, 'id' | 'bbox'>, v: Pick<GridVariable, 'name' | 'bbox'>, fit: PlaceFit | null | undefined): boolean {
+  if (!fit) return true
+  if (fit.noData?.has(`grid:${l.id}:${v.name}`)) return false
+  if (!fit.box) return true
+  if (l.bbox && !boxesMeet(fit.box, l.bbox)) return false
+  return !v.bbox || boxesMeet(fit.box, v.bbox)
+}
 
 /**
  * "Layer under the map": none, then one entry per variable of each gridded ERDDAP collection (tabledap stations are not a
- * grid), the collections by title; a layer the link names that is not among them comes right after none
+ * grid), named in words (`variableLabel`; the code is the entry's `code`), the collections by title; with `fit`, only the
+ * layers that can have data at the place (`fits`). a layer the link names that is not among them comes right after none
  */
-export function layerChoices(layers: readonly ErddapLayer[], current: string | null): LayerChoice[] {
+export function layerChoices(layers: readonly ErddapLayer[], current: string | null, fit?: PlaceFit | null): LayerChoice[] {
   const out: LayerChoice[] = [{ value: '', label: 'None' }]
   const grids = layers.filter((l) => l.protocol === 'griddap').sort((a, b) => a.title.localeCompare(b.title))
   const listed: LayerChoice[] = []
   for (const l of grids) {
     for (const v of l.variables) {
-      if (isAuxVariable(v.name)) continue
-      listed.push({ value: `grid:${l.id}:${v.name}`, label: `${capital(v.description || v.name)} (${v.name})`, group: l.title })
+      if (isAuxVariable(v.name) || !fits(l, v, fit)) continue
+      listed.push({ value: `grid:${l.id}:${v.name}`, label: variableLabel(l, v), group: l.title, code: `${l.id}:${v.name}` })
     }
   }
   const cur = parseLayerParam(current)
-  if (cur && !listed.some((c) => c.value === cur)) out.push({ value: cur, label: cur.replace(/^grid:/, ''), group: 'From the link' })
+  if (cur && !listed.some((c) => c.value === cur)) {
+    const [, id, name] = /^grid:([^:]+):?(.*)$/.exec(cur) ?? []
+    const l = layers.find((x) => x.id === id), v = l?.variables.find((x) => x.name === name)
+    out.push({ value: cur, label: l && v ? variableLabel(l, v) : cur.replace(/^grid:/, ''), group: l ? l.title : 'From the link', code: cur.replace(/^grid:/, '') })
+  }
   return [...out, ...listed]
+}
+
+/** how many gridded variables the place's fit leaves out ("7 layers whose data cannot reach this place are not offered") */
+export function hiddenCount(layers: readonly ErddapLayer[], fit: PlaceFit | null | undefined): number {
+  let n = 0
+  for (const l of layers) if (l.protocol === 'griddap') for (const v of l.variables) if (!isAuxVariable(v.name) && !fits(l, v, fit)) n++
+  return n
+}
+
+/** the variables the metrics catalog has rows for at the place, all without a value (`erddap:<dataset>:<variable>:<stat>` ids) */
+export function noDataLayers(rows: readonly { place_id: string; indicator: string; last_value: number | null }[], placeId: string): Set<string> {
+  const seen = new Map<string, boolean>()
+  for (const r of rows) {
+    if (r.place_id !== placeId) continue
+    const m = /^erddap:([^:]+):([^:]+):/.exec(r.indicator)
+    if (!m) continue
+    const k = `grid:${m[1]}:${m[2]}`
+    seen.set(k, (seen.get(k) ?? false) || r.last_value != null)
+  }
+  return new Set([...seen].filter(([, has]) => !has).map(([k]) => k))
 }
 
 // ---- the period control ----

@@ -17,6 +17,7 @@
   import { setupMap } from './map/setup'
   import { gridKind } from './map/gridKind'
   import { cellWords } from './map/cellReadout'
+  import { copyOrSave, mapPicture, pictureCredit, pictureName } from './map/picture'
   import { stepDate, stepLabel, type GridProgress } from './map/gridLayer'
   import { buildSearch, parseView, type LayerSel, type Projection } from './grammar'
   import { drawable, layerPath, pieceProps, sanitizeHtml, withBase, fmtDate, placePath } from './helpers'
@@ -129,6 +130,39 @@
     onRemove() { this.box.remove() }
   }
   const projCtrl = new ProjectionControl()
+
+  // copy the picture (audit row 12): the map as drawn, with its credit line under it, to the clipboard or a file ----
+  class PictureControl implements IControl {
+    box = document.createElement('div')
+    btn = document.createElement('button')
+    constructor() {
+      this.box.className = 'maplibregl-ctrl maplibregl-ctrl-group'
+      this.btn.type = 'button'
+      this.btn.className = 'picture-btn'
+      this.btn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M4 4h3l2-2h6l2 2h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m8 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10m0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6"/></svg>'
+      this.btn.title = 'Copy the picture (with its credits)'
+      this.btn.setAttribute('aria-label', 'Copy the map as a picture with its credits')
+      this.btn.addEventListener('click', () => void this.take())
+      this.box.append(this.btn)
+    }
+    async take() {
+      if (!map) return
+      const date = new Date().toISOString().slice(0, 10)
+      const text = pictureCredit({
+        title: highlight?.properties?.name ? String(highlight.properties.name) : null,
+        layer: credits.slot || null,
+        // the place's own layer is credited too: on a place page it is drawn as the highlight, not as a layer of the list
+        credits: [credits.layers, String(highlight?.properties?.attribution ?? ''), credits.base],
+        url: location.href, date,
+      })
+      const how = await copyOrSave(mapPicture(map, text, theme.dark), pictureName(slicePlace ?? highlight?.id ?? null, date)).catch(() => null)
+      this.btn.title = how === 'copied' ? 'Copied: paste the picture anywhere' : how === 'saved' ? 'Saved as a file' : 'The picture could not be made'
+      this.btn.dataset.done = how ?? 'error'
+      setTimeout(() => { this.btn.title = 'Copy the picture (with its credits)'; delete this.btn.dataset.done }, 2500)
+    }
+    onAdd() { return this.box }
+    onRemove() { this.box.remove() }
+  }
 
   const refreshCredits = async () => {
     const slugs = selected.map((s) => s.slug).filter((s) => layers.some((l) => l.slug === s && drawable(l, layers)))
@@ -310,6 +344,7 @@
       styledDark = d
       m.addControl(new NavigationControl({ showCompass: false }), 'top-right')
       m.addControl(projCtrl, 'top-right')
+      m.addControl(new PictureControl(), 'top-right')
       m.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-left')
       m.addControl(credits, 'bottom-right')
       ro = new ResizeObserver(() => m.resize())
@@ -502,6 +537,9 @@
   :global(.credits-ctrl.open .credits-body) { display: block; }
   :global(.credits-ctrl .credits-btn) { all: unset; cursor: pointer; width: 24px; height: 24px; text-align: center; font: italic 600 14px/24px Georgia, serif; color: var(--text); }
   :global(.credits-ctrl a) { color: var(--link); }
+  /* the control group is MapLibre's white in both themes, so the icon keeps its dark ink */
+  :global(.maplibregl-ctrl-group .picture-btn) { display: grid; place-items: center; color: rgb(0 0 0 / 0.8); }
+  :global(.maplibregl-ctrl-group .picture-btn[data-done='copied']), :global(.maplibregl-ctrl-group .picture-btn[data-done='saved']) { box-shadow: inset 0 0 0 2px #0c7288; }
   :global(.cell-pop strong) { display: block; font: 600 15px var(--mono); color: var(--text); }
   :global(.cell-pop span) { display: block; font-size: 12px; color: var(--text-muted); }
   :global(.maplibregl-popup-content) { background: var(--bg-card); color: var(--text); border-radius: 6px; padding: 10px 12px; font: 13px/1.4 var(--font); }

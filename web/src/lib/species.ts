@@ -21,6 +21,8 @@
 //   whose lineage CONTAINS the id (the atlas's `list_contains(lineage, id)`), not a prefix of it. both ride in the
 //   query string (`eov=`, `taxon=`, grammar.ts).
 // the reading is speciesRead.ts (hyparquet, a lazy chunk).
+import { LEGACY_SANCTUARIES_COLL, LEGACY_SANCTUARIES_PREFIX, SANCTUARIES_PREFIX } from '@oceanmetrics/places/alias'
+import { isSanctuaryId } from './sanctuaries.mjs'
 import { store } from './storage'
 
 // ---- OBIS, exact ----
@@ -35,6 +37,54 @@ export const placeExactUrl = (release: Pick<ObisRelease, 'base'>, coll: string) 
 /** the collections whose place_exact file may hold the place: its own, then those of its copies in other layers, each once */
 export function obisColls(own: string | null | undefined, copies: readonly { collection: string }[] = []): string[] {
   return [...new Set([own, ...copies.map((c) => c.collection)].filter((c): c is string => !!c))]
+}
+
+/** a collection whose place_exact files may hold the place, and the id the place has there */
+export interface ObisTarget { coll: string; id: string }
+
+/**
+ * where the place's exact counts may be (audit PLC-03): its own collection under its own id, then each copy's collection
+ * under the copy's id, then, for a sanctuary (`ONMS:<CODE>`), the legacy collection under its earlier id (`NMS:<CODE>`,
+ * @oceanmetrics/places' alias): the obis-h3 releases before the one sanctuary collection counted the sanctuaries there.
+ * each collection once, the first id kept
+ */
+export function obisTargets(placeId: string, own: string | null | undefined, copies: readonly { collection: string; place_id: string }[] = []): ObisTarget[] {
+  const out: ObisTarget[] = []
+  const add = (coll: string | null | undefined, id: string) => { if (coll && !out.some((t) => t.coll === coll)) out.push({ coll, id }) }
+  add(own, placeId)
+  for (const c of copies) add(c.collection, c.place_id)
+  if (isSanctuaryId(placeId) && placeId.startsWith(SANCTUARIES_PREFIX)) add(LEGACY_SANCTUARIES_COLL, LEGACY_SANCTUARIES_PREFIX + placeId.slice(SANCTUARIES_PREFIX.length))
+  return out
+}
+
+/** obis-h3's earlier `latest.json` pointers: `_history/<date>/latest.json`, the newest first (folders from the storage host's JSON listing) */
+export function historyPointers(listing: { folders?: string[] } | null | undefined, root = store('obis-h3/')): string[] {
+  return (listing?.folders ?? []).map((f) => f.replace(/\/+$/, '')).filter((f) => /^[\w.-]+$/.test(f)).sort().reverse()
+    .map((f) => `${root}_history/${f}/latest.json`)
+}
+
+/** the collections a release counted exactly (`place_exact/coll=<slug>/` folders of its JSON listing) */
+export const countedColls = (listing: { folders?: string[] } | null | undefined): string[] =>
+  (listing?.folders ?? []).map((f) => /^coll=([^/]+)\/?$/.exec(f)?.[1]).filter((c): c is string => !!c).sort()
+
+/**
+ * the Species section's line when no release has exact counts for the place: what the release counts, and that the place
+ * waits on a release that counts its layer. `counted` empty: the release's folders could not be listed
+ */
+export function obisWaitLine(release: Pick<ObisRelease, 'release' | 'obis_snapshot'>, counted: readonly string[], placeColl: string | null | undefined, title: (coll: string) => string = (c) => c): string {
+  const which = counted.length ? `counts species point-in-polygon for ${counted.map(title).join(', ')}` : 'has no exact counts for this place'
+  const layer = placeColl ? ` This place's layer, ${title(placeColl)}, is not counted yet` : ' This place is not counted yet'
+  return `The latest OBIS release (${release.release}${release.obis_snapshot ? `, OBIS snapshot ${release.obis_snapshot}` : ''}) ${which}.${layer}: its species wait on an obis-h3 release that counts it.`
+}
+
+/** the line over counts read from an earlier release than the latest, or under another id than the page's */
+export function obisFromLine(r: { release: Pick<ObisRelease, 'release'>; latest: Pick<ObisRelease, 'release'>; coll: string; placeId: string }, pageId: string, title: (coll: string) => string = (c) => c): string | null {
+  const older = r.release.release !== r.latest.release
+  const other = r.placeId !== pageId
+  if (!older && !other) return null
+  const from = older ? `These counts are from release ${r.release.release}: the latest, ${r.latest.release}, has none for this place yet.` : ''
+  const id = other ? ` They are kept under ${r.placeId} in ${title(r.coll)}, the same place.` : ''
+  return (from + id).trim()
 }
 
 export interface ObisRow { place_id: string; eov: string; decade: number | null; n: number | null; sp: number | null; es: number | null }

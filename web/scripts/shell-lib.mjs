@@ -132,13 +132,37 @@ export function baseOfIndex(html) {
 
 /**
  * the ids to render: the sanctuaries the index holds (`ONMS:<CODE>` and the legacy `NMS:<CODE>`, each only if it is
- * there: sanctuaries.mjs; never the long ids of noaa_sanctuaries 1.x), then --ids / PRERENDER_IDS; a guard against a
- * runaway list.
+ * there: sanctuaries.mjs; never the long ids of noaa_sanctuaries 1.x), then every place with computed metrics or
+ * statistics that the index holds (`computed`: `computedIds`; audit PLC-05: such a page answered 404 on GitHub Pages),
+ * then --ids / PRERENDER_IDS; a guard against a runaway list.
  */
-export function chooseIds(indexIds, extra, { limit = 100 } = {}) {
-  const all = [...new Set([...indexIds.filter((i) => isSanctuaryId(i)), ...extra])]
+/**
+ * @param {string[]} indexIds
+ * @param {string[]} extra
+ * @param {{ limit?: number, computed?: string[] }} [opts]
+ * @returns {string[]}
+ */
+export function chooseIds(indexIds, extra, { limit = 100, computed = [] } = {}) {
+  const held = new Set(indexIds)
+  const all = [...new Set([...indexIds.filter((i) => isSanctuaryId(i)), ...computed.filter((i) => held.has(i)), ...extra])]
   if (all.length > limit) throw new Error(`${all.length} places to render is more than --limit ${limit}: raise --limit on purpose`)
   return all
+}
+
+/**
+ * the places with something computed: every place of the metrics catalog's coverage.parquet with a value
+ * (`last_value`), and every place erddap-places' statistics collection lists (`erddap-places:place_id` of its
+ * summaries), each once, in that order
+ */
+/**
+ * @param {{ place_id: string, last_value: number | null }[]} [coverageRows]
+ * @param {{ summaries?: Record<string, unknown[]> } | null} [statsCollection]
+ * @returns {string[]}
+ */
+export function computedIds(coverageRows = [], statsCollection = null) {
+  const fromCoverage = coverageRows.filter((r) => r.last_value != null && r.place_id).map((r) => String(r.place_id))
+  const fromStats = statsCollection?.summaries?.['erddap-places:place_id'] ?? []
+  return [...new Set([...fromCoverage, ...fromStats.map(String)])]
 }
 
 /**

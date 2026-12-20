@@ -1,7 +1,7 @@
 // which copy of a place leads: in search, and on the pages of its twins. the same sanctuary can be in the gazetteer in
 // two computed collections (`noaa_sanctuaries`, ids ONMS:<CODE>, and the legacy `places`, ids NMS:<CODE>) and in layers
-// that re-use its lines (the MPA Inventory ...), and the index orders hits by name match then area. plain rules: no
-// client is imported (the home page's entry chunk), the search takes the client it runs on. the two slugs are
+// that re-use its lines (the MPA Inventory ...). plain rules: no client is imported (the home page's entry chunk); the
+// search that applies them is searchIndex.ts `searchRows`. the two slugs are
 // @oceanmetrics/places' alias (0.6.0), never spelled here.
 //
 // three states of the index, one rule:
@@ -9,7 +9,7 @@
 //              places holds the 18 NMS:<CODE>: the NMS place leads, its page says nothing
 //   stage 1    noaa_sanctuaries 2.0.0 (18 ONMS:<CODE>) beside places: the ONMS place leads, the NMS page says it is replaced
 //   the cut    noaa_sanctuaries alone: the ONMS place leads, no twin is left to say anything
-import type { IndexPlace, SearchOptions } from '@oceanmetrics/places'
+import type { IndexPlace } from '@oceanmetrics/places'
 import { LEGACY_SANCTUARIES_COLL, SANCTUARIES_COLL } from '@oceanmetrics/places/alias'
 import { isSanctuaryId } from './sanctuaries.mjs'
 
@@ -82,16 +82,3 @@ export function replacedBy<C extends Row>(me: Row, copies: readonly C[], compute
 }
 
 /** the part of the places client a search runs on */
-export interface SearchClient {
-  loadIndex(): Promise<IndexPlace[]>
-  search(q: string, opts?: SearchOptions): Promise<IndexPlace[]>
-}
-
-/**
- * the search of the pages: one hit per place (its copies in other layers in the hit's `also`), the copy shown being the
- * computed one of the preferred collection, and computed places ahead of the twins that share no group with them.
- */
-export async function searchComputedFirst(client: SearchClient, q: string, opts: Pick<SearchOptions, 'limit' | 'collection'> = {}): Promise<IndexPlace[]> {
-  const prefer = computedPrefer(await client.loadIndex())
-  return computedFirst(await client.search(q, { ...opts, group: true, prefer }))
-}

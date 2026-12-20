@@ -1,0 +1,36 @@
+# Changelog
+
+The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
+
+## 0.2.0 (2026-12-20)
+
+The audit's open rows for the Places site.
+
+- **The places index is read by range, not whole** (PLC-07). A page reads the index's footer, then only the column chunks
+  it needs (`src/lib/indexRead.ts`): the Place page of a sanctuary reads about 0.7 to 0.8 MB of the 5.26 MB file, a
+  search about 1.6 MB (its seven columns), a wrong id 0.14 MB. The `@oceanmetrics/places` client's own whole-file read is
+  answered from the same sparse file with only its six columns (`configure({ fetch, indexColumns })`).
+- **A wrong id fails fast** (PLC-06): the id is looked up in the index first (`src/lib/placeRead.ts`); one it does not hold
+  says so in about 2 s, not after 100 s or more of reading every layer, with a link to search for it. A place the index
+  holds is read from its own layer only; the grid slice under the map is pinned to that layer too.
+- **Search** (PLC-08): best match first (exact, name start, word starts, inside the name, keyword, then one typo), the
+  place's size only to order equal matches; "12 of N places" with "Show 12 more"; a layer filter of its own above the
+  layer list, apart from the place search. Two hits of one name say where each is.
+- **Species of a sanctuary** (PLC-03): the OBIS counts are read from the newest obis-h3 release that has them, under the
+  id the place had there (`NMS:<CODE>` in the legacy collection for an `ONMS:<CODE>` page), and the section says which
+  release and id they come from. With none, it says what the latest release counts and that the place waits on one that
+  counts its layer.
+- **Metrics** (PLC-04, IND-10): the summary names the newest period by when periods end (a year ends in December), not
+  "latest 2025-02" on a place whose months ran to 2026-11; each metric is a row grouped by its section and stamped "data
+  through <period>", opened on click to its full card.
+- **Every place with computed metrics has its own page shell** (PLC-05): 320 places plus the 18 old sanctuary paths
+  answer 200 on GitHub Pages (36 before); `--limit` defaults to 1000.
+- **The shared bar** (PLC-09): "What changed" goes to https://oceanmetrics.io/alerts/, as in the Dashboards app; a Feedback
+  link joins Map, Credits and Data.
+- **Links to the Atlas pass the place and its box** (PLC-10): `?c=<collection>&map=<lon,lat,zoom>#pl=<place>`, and on a
+  Place page the bar's Atlas door opens on the place.
+- **The layer under the map** (PLC-11, layers that fit the place): variables are named in words (the code is a tooltip),
+  only the layers whose extent can reach the place are offered (the dataset's extent, a variable's own when its collection
+  states one, and none the metrics catalog has rows for without a value at the place), with a line saying how many are
+  left out; on a phone the menu is a sheet.
+- **Copy the picture** (row 12): a map button copies the map with its credit line under it, or saves it as a PNG.

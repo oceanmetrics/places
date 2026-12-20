@@ -29,7 +29,8 @@ export function erddapEntries(catalog: { links?: { rel?: string; href?: string; 
   return out
 }
 
-export interface GridVariable { name: string; description: string | null; unit: string | null }
+/** a data variable: its name (a code), its description in words, its unit, and its own spatial extent when the collection states one */
+export interface GridVariable { name: string; description: string | null; unit: string | null; bbox?: [number, number, number, number] | null }
 
 /** what the page reads of an ERDDAP collection: enough for the picker, the layers list and the slot */
 export interface ErddapLayer {
@@ -61,7 +62,7 @@ interface StacCollection {
   'erddap:protocol'?: string
   'erddap:base_url'?: string
   'erddap-places:status'?: string
-  'cube:variables'?: Record<string, { type?: string; description?: string; unit?: string | null }>
+  'cube:variables'?: Record<string, { type?: string; description?: string; unit?: string | null; bbox?: unknown }>
   'cube:dimensions'?: Record<string, { step?: number | string | null } | undefined>
   extent?: { spatial?: { bbox?: number[][] }; temporal?: { interval?: (string | null)[][] } }
   providers?: { name?: string; roles?: string[] }[]
@@ -69,6 +70,9 @@ interface StacCollection {
 }
 
 const day = (s: string | null | undefined) => (s ? s.slice(0, 10) : null)
+/** a [w, s, e, n] box, or null for anything else */
+const boxOf = (b: unknown): [number, number, number, number] | null =>
+  Array.isArray(b) && b.length === 4 && b.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (b as [number, number, number, number]) : null
 
 /**
  * a dataset's title as the page says it: the catalog marks an entry whose statistics are not computed with a trailing
@@ -87,7 +91,7 @@ export function toErddapLayer(id: string, c: StacCollection): ErddapLayer {
   return {
     id, title: layerTitle(c.title ?? id), protocol: c['erddap:protocol'] ?? 'griddap',
     variables: Object.entries(c['cube:variables'] ?? {}).filter(([, v]) => (v.type ?? 'data') === 'data')
-      .map(([name, v]) => ({ name, description: v.description ?? null, unit: v.unit ?? null })),
+      .map(([name, v]) => ({ name, description: v.description ?? null, unit: v.unit ?? null, bbox: boxOf(v.bbox) })),
     bbox: b && b.length === 4 && b.every(Number.isFinite) ? (b as [number, number, number, number]) : null,
     time: [day(iv[0]), day(iv[1])],
     step: typeof t === 'string' ? t : null,
