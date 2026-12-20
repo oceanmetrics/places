@@ -120,7 +120,7 @@ Staged builds in `catalog/staging/<slug>/` are integrated into `catalog/pub/` (a
 tree, git-ignored) and uploaded by `scripts/publish_collections.sh [--republish --version V] <slug>`, which guards known
 `portolan add` 0.8.0 quirks (it rewrites other collections' JSON, auto-bumps ledgers, leaves stale checksums) and runs
 the `rashid check` gate. Read `catalog/staging/RUNBOOK_PUBLISH.md` first: it has the hold/flag table of collections that
-must not be published yet (e.g. `noaa_esa_critical_habitat`) and the reference collections (`mr_*`, metadata only). `.github/workflows/sync.yml` is the weekly detect ->
+must not be published yet (e.g. `noaa_esa_critical_habitat`) and the reference collections (metadata only; none since 2026-12-20: the `mr_*` are `download: false`, published with their parquet and PMTiles and never linked as files; AGENTS.md "Distribution tier"). `.github/workflows/sync.yml` is the weekly detect ->
 rebuild -> publish (through `publish_collections.sh --republish`) -> H3 / index / layers.json job on the self-hosted
 `macmini` runner (Mondays 07:43 UTC; this repo is the only publisher of the place collections since 2026-10-16, when the
 BOEM / NOAA AOA ones moved here from erddap-places); it reads the published catalog straight from the store through the same om-publish.sh (`get` and `ls`, `gazetteer/store.py`: exit 4 is "not published yet", any other failure stops the job), never from a host in front of it and no longer from the S3 bucket, which is retired; `pages.yml` deploys `web/` on pushes touching `web/` (npm ci, check, test, build, the size budget `npm run size`); `validate-contribution.yml` checks PRs adding `contrib/OM-<ulid>/` (see CONTRIBUTING.md).

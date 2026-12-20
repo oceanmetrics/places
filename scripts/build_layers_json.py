@@ -33,6 +33,11 @@ status and versions (all null when unknown, so an older collection still makes a
                            cell inside; scripts/build_h3_membership.py), only while it was built from this row's
                            parquet_sha256; else null. a row has h3 exactly when it is a vector polygon layer whose
                            membership is current (platform packages/catalog/schemas/places-layers.schema.json)
+  download                 only on a row whose collection is `download: false` (then always `false`): an ordinary
+                           `kind: "vector"` row (pmtiles, parquet, h3) that apps read in code but must not offer as
+                           files: no link to `pmtiles` or `parquet` in a page, a menu or a credit; show the
+                           `source_link` and say the files come from the publisher (web/src/lib/downloads.ts `offersFiles`).
+                           Absent = files offered. e.g. the Marine Regions `mr_*` since 2026-12-20
   access                   "public" or "unlisted", the collection's `gazetteer:access` (the source YAML's `access`,
                            default public). an unlisted layer is in the manifest, so a link to it works, but apps
                            leave it out of lists unless asked (client: layers({ includeUnlisted: true })) and
@@ -298,6 +303,9 @@ def layer_row(coll: dict, style: dict | None = None, version: str | None = None,
     "parquet_sha256"  : parquet_sha256(coll, ver, ledger) if parquet_asset(coll) else None,
     "h3"              : None,
     "access"          : coll.get("gazetteer:access") or "public",
+    # `download: false` (source YAML; collection.json `gazetteer:download`): the parquet and PMTiles are read by the apps in
+    # code but never offered as files to people. written only when false, so every other row keeps its shape
+    **({"download": False} if coll.get("gazetteer:download") is False else {}),
   }
 
 

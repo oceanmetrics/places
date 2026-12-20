@@ -212,3 +212,32 @@ def test_access_is_public_or_unlisted_and_defaults_to_public(cfg):
 def test_no_configured_layer_is_unlisted_yet():
   # the Marine Regions copies become unlisted on Day 3 (2026-10-23); until then every layer is public
   assert {slug for slug, c in CFGS.items() if c.get("access", "public") != "public"} == set()
+
+
+def test_download_is_a_boolean_default_true_and_false_needs_a_source_page(cfg):
+  # `download: false` (2026-12-20): built and published like any vector collection, files not offered to people
+  validate_config(cfg)
+  validate_config({**cfg, "download": True})
+  validate_config({**cfg, "download": False, "source_page": "https://example.test/downloads"})
+  validate_config({**cfg, "download": False, "source_home": "https://example.test/"})
+  for bad in ("false", "no", 0, None, [], {}):
+    with pytest.raises(ValueError, match="download must be true or false"):
+      validate_config({**cfg, "download": bad, "source_page": "https://example.test/downloads"})
+  with pytest.raises(ValueError, match="needs source_page or source_home"):
+    validate_config({**{k: v for k, v in cfg.items() if k not in ("source_page", "source_home")}, "download": False})
+
+
+def test_download_false_excludes_reference_and_display_collections(cfg):
+  src = {"source_page": "https://example.test/downloads"}
+  with pytest.raises(ValueError, match="publishes no data files at all"):
+    validate_config({**cfg, **src, "download": False, "reference": {"tiles": "https://t/{z}/{x}/{y}.png"}})
+  with pytest.raises(ValueError, match="publishes no data files at all"):
+    validate_config({**cfg, **src, "download": False, "display": {"via": "other", "id_from": "fid"}})
+
+
+def test_only_the_ten_marine_regions_collections_are_download_false():
+  assert {slug for slug, c in CFGS.items() if c.get("download") is False} == {s for s in CFGS if s.startswith("mr_")}
+  assert len([s for s in CFGS if s.startswith("mr_")]) == 10
+  # no other collection still carries a `reference:` block (the code path stays for one that needs it); fao_high_seas keeps `display`
+  assert [s for s, c in CFGS.items() if c.get("reference")] == []
+  assert [s for s, c in CFGS.items() if c.get("display")] == ["fao_high_seas"]

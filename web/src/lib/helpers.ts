@@ -214,6 +214,27 @@ export function sanitizeHtml(html: string): string {
 }
 
 // derived layers (layers.json kind "derived": pieces computed from a reference collection, drawn as another layer's features) ----
+// layers read in code but not offered as files (layers.json `download: false`, the Marine Regions mr_* since 2026-12-20) ----
+type Downloadable = object | undefined | null   // a manifest row; `download` is not in the client's Layer type yet
+
+/** true unless the layer's row says `download: false`: the apps read its PMTiles and parquet in code, but no page, menu or
+ *  credit may link to either file (the manifest's own `pmtiles` and `parquet` URLs stay for the map and the client). */
+export const offersFiles = (layer: Downloadable) => (layer as { download?: boolean } | undefined | null)?.download !== false
+
+/** the file links a page may show for a layer: the collection parquet and the PMTiles, each null when the layer is
+ *  `download: false` (or has none). the one rule every page uses, so none builds a file link of its own. */
+export function fileLinks(layer: Pick<Layer, 'pmtiles' | 'collection'> | undefined, base: string): { parquet: string | null; pmtiles: string | null } {
+  if (!layer || !offersFiles(layer)) return { parquet: null, pmtiles: null }
+  return { parquet: parquetUrl(base, layer.collection), pmtiles: layer.pmtiles || null }
+}
+
+/** the one line that takes the place of a file link on a `download: false` layer: where the data come from, and that the
+ *  files are the publisher's to give. */
+export function noFileLine(layer: { source_link?: { title?: string | null } | null; title?: string } | undefined): string {
+  const from = layer?.source_link?.title || layer?.title || 'the publisher'
+  return `Data from ${from}; the files are available from the publisher. This site draws and reads them in code and does not offer them as downloads.`
+}
+
 /** a layer with no copy of its geometry here: a raster (reference) layer or a derived one. */
 export const keepsGeometry = (layer: Pick<Layer, 'kind'> | undefined) => layer?.kind === 'raster' || layer?.kind === 'derived'
 

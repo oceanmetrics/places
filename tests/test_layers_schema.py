@@ -74,3 +74,21 @@ def test_missing_access_and_unknown_keys_are_rejected(validator):
   bad = copy.deepcopy(doc)
   bad["layers"][1]["access"] = "private"
   assert not validator.is_valid(bad)
+
+
+def test_a_download_false_row_validates_once_the_platform_schema_knows_the_key(validator):
+  """layers.json `download: false` (the Marine Regions mr_*, 2026-12-20). the row schema is oceanmetrics/platform's
+  (`additionalProperties: false`): until its release lists `download`, a row carrying it fails here, and the builder test
+  (test_layers_json.py) is the guard. no other key of the row may be the cause."""
+  from test_layers_json import MR_DL
+  row = bl.attach_h3([bl.layer_row(MR_DL)], {"mr_archipelagic_waters": {"places_sha256": "c" * 64}})[0]
+  doc = built_manifest()
+  doc["layers"].append(row)
+  errors = [e for e in validator.iter_errors(doc)]
+  known = "download" in json.dumps(json.loads((SCHEMAS_DIR / NAME).read_text()).get("$defs") or json.loads((SCHEMAS_DIR / NAME).read_text()))
+  if known:
+    assert errors == [], [f"{list(e.path)}: {e.message}" for e in errors]
+  else:
+    assert errors, "the installed schema already accepts the row: drop this branch"
+    assert all("download" in e.message for e in errors), [e.message for e in errors]
+    pytest.xfail("platform packages/catalog places-layers.schema.json does not list `download` yet (needs a catalog release)")

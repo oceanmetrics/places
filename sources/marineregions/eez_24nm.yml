@@ -12,7 +12,7 @@ description: >-
   https://www.marineregions.org/. https://doi.org/10.14284/630.
 authority: MRGID
 place_type: contiguous_zone
-version: 1.0.0
+version: 1.1.0
 cadence: monthly
 license: CC-BY-4.0
 license_url: https://creativecommons.org/licenses/by/4.0/
@@ -33,19 +33,12 @@ place_url: "https://www.marineregions.org/gazetteer.php?p=details&id={mrgid}"
 # neighbouring zones share borders: simplify each shared edge once, so they meet without slivers at low zooms
 # (mr_eez z3 over Europe: 31 overlapping neighbour pairs -> 10, the same archive size; 2026-10-21)
 tile_args: ["--detect-shared-borders"]
-# reference collection: VLIZ asked us not to republish the products as-is and to refer to marineregions.org (Bart
-# Vanhoorne, 2026-10-16 12:40), then agreed to map display from their GeoWebCache tiles, single-feature WFS on demand,
-# a public index and derived tables ("All fine", 2026-10-16 22:49; always use the cached tiles, not plain WMS). the
-# parquet and PMTiles stay internal (catalog/staging and the build machine's places-internal store)
-reference:
-  tiles: "https://geo.vliz.be/geoserver/MarineRegions/gwc/service/wmts?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&LAYER=eez_24nm&STYLE=&TILEMATRIXSET=EPSG:900913&TILEMATRIX=EPSG:900913:{z}&TILEROW={y}&TILECOL={x}&FORMAT=image/png"
-  maxzoom: 12
-  link: "https://doi.org/10.14284/630"
-  feature_url: "https://geo.vliz.be/geoserver/MarineRegions/wfs?service=WFS&version=1.0.0&request=GetFeature&typeName=MarineRegions:eez_24nm&outputFormat=application/json&srsName=EPSG:4326&CQL_FILTER=mrgid={source_id}"
-  # identify on click (one small JSON per click, PROPERTYNAME so no geometry comes back; plain WMS, not GWC, which
-  # ignores PROPERTYNAME): 2026-10-20
-  info_url: "https://geo.vliz.be/geoserver/MarineRegions/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetFeatureInfo&LAYERS=MarineRegions:eez_24nm&QUERY_LAYERS=MarineRegions:eez_24nm&STYLES=&SRS=EPSG:4326&BBOX={bbox}&WIDTH=101&HEIGHT=101&X=50&Y=50&INFO_FORMAT=application/json&FEATURE_COUNT=5&PROPERTYNAME=mrgid,geoname"
-  info_id: mrgid
+# distribution tier `download: false` (2026-12-20): Ocean Metrics hosts these vector tiles and the GeoParquet and the apps
+# read them in code, but the files are not offered to people (no link to them in any page, README or STAC item); the
+# page shows the publisher's downloads page instead. owner's decision after a conversation with the Marine Regions team
+# at WCMB; written confirmation from the publisher is not on file yet (AGENTS.md "Distribution tiers"). supersedes the
+# `reference:` arrangement of 2026-10-16 / 2026-10-22 for this collection
+download: false
 place_id:
   template: "MRGID:{mrgid}{mr_part}"
   pattern: '^MRGID:\d+(:[a-z0-9-]+)?$'

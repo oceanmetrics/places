@@ -281,57 +281,104 @@ def test_staged_goas_mrgids_are_the_configured_ones():
   assert {r["name_src"]: r["place_id"] for r in t} == {k: f"MRGID:{v}" for k, v in m.items()}
 
 
-# reference collections (VLIZ: no republished products; map tiles, WFS and index are fine, 2026-10-16) ----
-def test_every_mr_config_is_a_reference_collection_on_the_gwc_tiles_with_links_back():
-  from gazetteer.config import load_all
-  for slug, cfg in load_all("sources").items():
-    if not slug.startswith("mr_"):
-      continue
-    ref = cfg["reference"]
-    assert "/gwc/service/wmts?" in ref["tiles"] and "{z}" in ref["tiles"], slug     # cached tiles, never plain WMS
-    assert ref["maxzoom"] <= 12 and ref["link"].startswith("https://doi.org/10.14284/"), slug
+# distribution tier `download: false` (owner's decision 2026-12-20; replaces the reference tier of 2026-10-16) ----
+MR_SLUGS = ["mr_archipelagic_waters", "mr_contiguous_zones", "mr_ecs", "mr_eez", "mr_eez_iho", "mr_goas", "mr_high_seas",
+            "mr_internal_waters", "mr_territorial_seas", "mr_world_heritage_marine"]
+# a reference block as the retired mr_* YAMLs had it: kept working for any collection whose publisher still asks
+REFERENCE_BLOCK = {"tiles": "https://geo.example/gwc/service/wmts?LAYER=eez&TILEMATRIX=EPSG:900913:{z}&TILEROW={y}&TILECOL={x}",
+                   "maxzoom": 12, "link": "https://doi.org/10.14284/632",
+                   "feature_url": "https://geo.example/wfs?CQL_FILTER=mrgid={source_id}"}
+
+
+def test_the_ten_mr_configs_are_download_false_vector_collections_with_credit_doi_and_links_back():
+  from gazetteer.config import load_all, validate_config
+  mr = {slug: cfg for slug, cfg in load_all("sources").items() if slug.startswith("mr_")}
+  assert sorted(mr) == MR_SLUGS
+  for slug, cfg in mr.items():
+    assert cfg["download"] is False and "reference" not in cfg and "display" not in cfg, slug
     assert cfg["place_url"] == "https://www.marineregions.org/gazetteer.php?p=details&id={mrgid}", slug
-    # one global polygon per place is too heavy to fetch per view
-    assert (ref.get("feature_url") is None) == (slug in ("mr_goas", "mr_high_seas")), slug
+    assert cfg["source_home"] == "https://www.marineregions.org/" and cfg["source_page"], slug   # the line that replaces a file link
+    assert cfg["license"] == "CC-BY-4.0" and "doi.org/10.14284/" in cfg["attribution"], slug
+    assert "no legal value" in " ".join(cfg["description"].split()), slug
+    assert cfg["version"] == "1.1.0", slug
+    validate_config(cfg, slug)
 
 
-def test_reference_collection_stac_has_no_data_assets_and_names_its_tiles(tmp_path):
-  from gazetteer.config import validate_config
-  from gazetteer.stac import agents, reference_fields, source_link
-  cfg = load_layer_config(next(p for p in Path("sources/marineregions").glob("*.yml") if "mr_eez" in p.read_text()))
-  rf = reference_fields(cfg)
-  assert rf["gazetteer:reference"] is True and rf["gazetteer:raster"]["tiles"] == [cfg["reference"]["tiles"]]
-  assert "{source_id}" in rf["gazetteer:raster"]["feature_url"]
+def test_mr_stac_is_an_ordinary_vector_collection_marked_download_false(tmp_path):
+  from gazetteer.stac import agents, download_fields, offers_files, reference_fields, source_link
+  cfg = load_layer_config(next(p for p in Path("sources/marineregions").glob("*.yml") if "slug: mr_eez\n" in p.read_text()))
+  assert reference_fields(cfg) == {} and not offers_files(cfg)
+  assert download_fields(cfg) == {"gazetteer:download": False} and download_fields({}) == {}
   assert source_link(cfg) == {"href": "https://www.marineregions.org/", "title": "Marine Regions (VLIZ)"}
+  text = agents(cfg)
+  assert "no parquet or PMTiles here" not in text
+  assert "available from the publisher" in text and "marineregions.org" in text
+  assert "places.parquet" not in text and "places.pmtiles" not in text   # no file URL in the agents' guide either
+
+
+def test_download_false_collection_json_keeps_data_assets_marked_and_the_readme_names_no_file(tmp_path):
+  import pyarrow as pa
+  from gazetteer import stac
+  cfg = load_layer_config(next(p for p in Path("sources/marineregions").glob("*.yml") if "slug: mr_eez\n" in p.read_text()))
+  d = tmp_path / "mr_eez"
+  (d / "styles").mkdir(parents=True)
+  for f, body in (("styles/default.json", "{}"), ("provenance.json", "{}"), ("README.md", ""), ("places.parquet", "PAR1"), ("places.pmtiles", "PMT")):
+    (d / f).write_text(body)
+  table = pa.table({"place_id": ["MRGID:1"], "name": ["x"], "geometry": [b""]})
+  geo = {"columns": {"geometry": {"bbox": [-1, -1, 1, 1], "geometry_types": ["MultiPolygon"]}}}
+  prov = {"sources": [{"source_url": "https://geo.vliz.be/wfs", "component": None, "retrieved": "2026-12-20", "record_count": 1,
+                       "checksum": "a" * 64}], "version": "1.1.0"}
+  coll = stac.build_collection(cfg, table, geo, prov, d, {"min_zoom": 0, "max_zoom": 5, "center": [0, 0, 0]}, "2026-12-20T00:00:00Z", {})
+  assert coll["gazetteer:download"] is False and "gazetteer:reference" not in coll and "gazetteer:raster" not in coll
+  assert coll["assets"]["places"]["gazetteer:download"] is False and coll["assets"]["places-tiles"]["gazetteer:download"] is False
+  assert "gazetteer:download" not in coll["assets"]["provenance"]
+  assert coll["pmtiles:layers"] == ["mr_eez"]
+  (d / "README.md").write_text(stac.readme(cfg, table, prov, coll, "1.1.0"))
+  text = (d / "README.md").read_text()
+  assert "available from the publisher" in text and "https://www.marineregions.org/downloads.php" in text
+  assert "## Files" not in text and "places.parquet" not in text and "places.pmtiles" not in text
+  # an ordinary collection still lists its files
+  plain = stac.build_collection({**cfg, "download": True}, table, geo, prov, d, {"min_zoom": 0, "max_zoom": 5, "center": [0, 0, 0]}, "2026-12-20T00:00:00Z", {})
+  assert "gazetteer:download" not in plain and "gazetteer:download" not in plain["assets"]["places"]
+  assert "## Files" in stac.readme({**cfg, "download": True}, table, prov, plain, "1.1.0")
+
+
+def test_reference_block_still_works_for_a_collection_that_keeps_it():
+  from gazetteer.config import validate_config
+  from gazetteer.stac import agents, reference_fields
+  cfg = {**load_layer_config(next(p for p in Path("sources/marineregions").glob("*.yml") if "slug: mr_eez\n" in p.read_text())),
+         "reference": REFERENCE_BLOCK}
+  cfg.pop("download")
+  rf = reference_fields(cfg)
+  assert rf["gazetteer:reference"] is True and rf["gazetteer:raster"]["tiles"] == [REFERENCE_BLOCK["tiles"]]
+  assert "{source_id}" in rf["gazetteer:raster"]["feature_url"]
   assert "no parquet or PMTiles here" in agents(cfg)
-  assert reference_fields({**cfg, "reference": None}) == {}
+  validate_config(cfg)
   with pytest.raises(ValueError, match="reference.tiles needs"):
     validate_config({**cfg, "reference": {"tiles": "https://x.example/tile.png"}})
   with pytest.raises(ValueError, match="feature_url needs"):
-    validate_config({**cfg, "reference": {**cfg["reference"], "feature_url": "https://x.example/wfs"}})
+    validate_config({**cfg, "reference": {**REFERENCE_BLOCK, "feature_url": "https://x.example/wfs"}})
   with pytest.raises(ValueError, match="place_url"):
     validate_config({**cfg, "place_url": "https://www.marineregions.org/"})
 
 
 @pytest.mark.parametrize("slug", ["mr_eez"])
-def test_staged_reference_collection_json_lists_metadata_only(slug):
+def test_staged_mr_collection_json_is_download_false_with_data_assets(slug):
   cj = STAGING / slug / "collection.json"
   if not cj.exists():
     pytest.skip("not staged")
   coll = json.loads(cj.read_text())
-  assert sorted(coll["assets"]) == ["documentation", "provenance", "styles/default"]
-  assert not [l for l in coll["links"] if l["rel"] == "pmtiles"] and "pmtiles:layers" not in coll
-  assert coll["gazetteer:raster"]["maxzoom"] == 12
+  if "gazetteer:reference" in coll:
+    pytest.skip("staged before 2026-12-20 as a reference collection: rebuild or restac it")
+  assert coll["gazetteer:download"] is False
+  assert {"places", "places-tiles"} <= set(coll["assets"]) and coll["pmtiles:layers"] == [slug]
 
 
 def test_the_three_2026_10_20_additions_identify_and_search_like_the_others():
   """internal waters, archipelagic waters (Maritime Boundaries v4) and the EEZ-IHO intersect v5 (named by `marregion`,
-  with both parent MRGIDs): reference collections with click-to-identify and country keywords."""
+  with both parent MRGIDs): searchable by country keywords (they were click-to-identify reference layers until 2026-12-20,
+  when the map moved to their vector tiles, whose features carry the attributes)."""
   for slug in ("mr_internal_waters", "mr_archipelagic_waters", "mr_eez_iho"):
     c = CFGS[slug]
-    ref = c["reference"]
-    tn = c["sources"][0]["type_name"]
-    assert f"LAYER={tn.split(':')[1]}&" in ref["tiles"] and f"typeName={tn}&" in ref["feature_url"], slug
-    assert f"QUERY_LAYERS={tn}&" in ref["info_url"] and ref["info_id"] == "mrgid", slug
     assert "territory1" in c["search_fields"], slug
   assert CFGS["mr_eez_iho"]["name"] == "{marregion}" and "iho_sea" in CFGS["mr_eez_iho"]["search_fields"]
