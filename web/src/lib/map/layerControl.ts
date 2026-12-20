@@ -40,9 +40,13 @@ export function controlValue(t: string | null, drawn: string | null, last: strin
   return t ? (stepDate(t) ?? '') : v.slice(0, 10)
 }
 
-/** "at <when>" of the legend line: the step drawn when known, "(the latest)" when no period was asked, and a period without a step said so */
+/**
+ * "at <when>" of the legend line: the step drawn when known, "(the latest)" when no period was asked, and a period
+ * without a step said so. before the step is known (the time axis is being read) it is the period asked, so a new
+ * date does not read as the one still drawn; null when none was asked
+ */
 export function atLabel(t: string | null, step: StepPick | null, kind: 'month' | 'day'): string | null {
-  if (!step) return null
+  if (!step) return t ? stepLabel(t, kind) : null
   const drawn = stepLabel(step.day, kind)
   if (!t) return `${drawn} (the latest)`
   return step.inPeriod ? drawn : `${drawn}, the nearest step (none in ${periodLabel(periodOf(t, kind) ?? t)})`

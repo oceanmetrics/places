@@ -49,7 +49,8 @@ describe('the legend line', () => {
     expect(atLabel('2026-11-01', nov, 'month')).toBe('Nov 2026')
     expect(atLabel('2025-12-01', { ...nov, day: '2025-11-16', inPeriod: false }, 'month')).toBe('Nov 2025, the nearest step (none in Dec 2025)')
     expect(atLabel('2026-06-13', { day: '2026-06-10', at: '', inPeriod: false }, 'day')).toBe('10 Jun 2026, the nearest step (none in 13 Jun 2026)')
-    expect(atLabel('2026-11-01', null, 'month')).toBeNull()
+    expect(atLabel('2026-11-01', null, 'month')).toBe('Nov 2026')   // the step not yet known: the period asked
+    expect(atLabel('2026-12-01', null, 'day')).toBe('1 Dec 2026')
     const base = { title: 'SST from MUR', t: null, via: 'grid slice', problem: null, units: '°C', ramp: { min: 26.4, max: 28.1 } }
     expect(legendLine(base, atLabel(null, nov, 'month'))).toBe('Layer: SST from MUR at Nov 2026 (the latest) · grid slice · 26.4 to 28.1 °C')
     expect(legendLine(base, null)).toBe('Layer: SST from MUR at the latest time · grid slice · 26.4 to 28.1 °C')
@@ -60,6 +61,10 @@ describe('the legend line', () => {
     const next = { day: '2026-12-17', at: '2026-12-17T12:00:00Z', inPeriod: true }
     expect(legendLine(drawn, atLabel('2026-12-17', next, 'day'), true)).toBe('Layer: SST at 17 Dec 2026 · grid slice · loading the slice…')
     expect(legendLine({ ...drawn, ramp: { min: 24.0, max: 27.2 } }, atLabel('2026-12-17', next, 'day'), false)).toBe('Layer: SST at 17 Dec 2026 · grid slice · 24.0 to 27.2 °C')
+    // before the step is known the period asked is named, never the one still drawn
+    expect(legendLine({ ...drawn, t: null }, atLabel('2026-12-17', null, 'day'), true)).toBe('Layer: SST at 17 Dec 2026 · grid slice · loading the slice…')
+    expect(atLabel('2026-03-01', null, 'month')).toBe('Mar 2026')
+    expect(atLabel(null, null, 'day')).toBeNull()
     // a problem is said whether or not something is on its way
     expect(legendLine({ ...drawn, problem: 'no data: x' }, null, true)).toBe('Layer: SST at 18 Dec 2026 · grid slice · no data: x')
   })
