@@ -4,7 +4,6 @@
   import Credit from '../lib/Credit.svelte'
   import CopyButton from '../lib/CopyButton.svelte'
   import Indicators from '../lib/Indicators.svelte'
-  import LayerUnder from '../lib/LayerUnder.svelte'
   import Layers from '../lib/Layers.svelte'
   import Reports from '../lib/Reports.svelte'
   import Species from '../lib/Species.svelte'
@@ -13,7 +12,7 @@
   import type { Box } from '../lib/layers'
   import type { LegendSpec } from '@oceanmetrics/map'
   import { loadErddapLayers } from '../lib/map/gridKind'
-  import type { ErddapLayer } from '../lib/map/gridLayer'
+  import { gridKeyParts, stageLine, stepKind, type ErddapLayer, type GridProgress } from '../lib/map/gridLayer'
   import { buildSearch, parseView } from '../lib/grammar'
   import { compareHref, DEFAULT_LAYER, EMPTY_LAYER_LINE, nowMonth, PAGE_ANCHORS } from '../lib/thenNow'
   import { handOver, movedPlace, movedUrl, readAliased, takeOver } from '../lib/oldLinks'
@@ -38,6 +37,9 @@
   const view = $derived(parseView(loc.search))
   let erddap = $state<ErddapLayer[]>([])
   let legend = $state<LegendSpec | null>(null)
+  // the layer's slice as it loads (PlacesMap `onprogress`): the line over the map, and the step the period control shows
+  let progress = $state<GridProgress | null>(null)
+  const under = $derived(erddap.find((l) => l.id === gridKeyParts(view.layer)?.id) ?? null)
 
   onMount(async () => {
     loadErddapLayers().then((ls) => { erddap = ls }).catch(() => { erddap = [] })
@@ -126,10 +128,16 @@
         <p class="muted">Loading the map…</p>
       {:then m}
         <m.default highlight={feature} popups={false} selected={sel} layers={manifest.layers} fit={!feature && row ? row.bbox : null}
-          layerKey={feature ? view.layer : null} t={view.t} slicePlace={feature ? id : null} onlegend={(l) => { legend = l }} />
+          layerKey={feature ? view.layer : null} t={view.t} slicePlace={feature ? id : null} onlegend={(l) => { legend = l }} onprogress={(p) => { progress = p }} />
       {/await}
+      {#if polygon && view.layer && progress?.stage}
+        <div class="note loading" role="status">
+          <span>{stageLine(progress, under?.host ?? null, stepKind(under?.step))}</span>
+          <span class="bar" aria-hidden="true"></span>
+        </div>
+      {/if}
       {#if polygon && !view.layer}
-        <div class="empty" role="note">
+        <div class="note empty" role="note">
           <span>{EMPTY_LAYER_LINE}</span>
           {#if murSst}
             <span class="acts">
@@ -143,7 +151,11 @@
       {/if}
     </div>
     {#if polygon}
-      <LayerUnder layers={erddap} layerKey={view.layer} t={view.t} {legend} placeId={id} coll={ownColl} />
+      <div class="under">
+        {#await import('../lib/LayerUnder.svelte') then m}
+          <m.default layers={erddap} layerKey={view.layer} t={view.t} {legend} placeId={id} coll={ownColl} {progress} />
+        {/await}
+      </div>
     {/if}
 
     <Indicators placeId={id} {layer} {copies} />
@@ -225,13 +237,21 @@
   .source { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 4px 0 0; }
   .jump { margin: 2px 0 0; font-size: 14px; color: var(--text-muted); }
   .mapbox { position: relative; height: 22rem; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin: 12px 0; }
-  /* the map's empty state: what can go under it, on the card surface over the top left of the map */
-  .empty {
+  /* a note on the card surface over the top left of the map: the empty state (what can go under it), or the layer loading */
+  .note {
     position: absolute; top: 10px; left: 10px; z-index: 2; max-width: min(24rem, calc(100% - 70px)); display: flex; flex-direction: column; gap: 6px;
     padding: 8px 10px; background: var(--bg-card); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
     font-size: 13.5px; line-height: 1.35; color: var(--text);
   }
   .empty .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* the control under the map arrives a moment after the page: its row's height is kept, so nothing below it moves */
+  .under { min-height: 3.6rem; }
+  /* the bar moves by transform alone, so it keeps moving while the page's own work holds the main thread */
+  .loading { overflow: hidden; padding-bottom: 11px; }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--border); }
+  .bar::after { content: ''; position: absolute; inset: 0; width: 40%; background: var(--link); animation: slide 1.3s ease-in-out infinite; will-change: transform; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  @media (prefers-reduced-motion: reduce) { .bar::after { animation: none; width: 100%; opacity: 0.6; } }
   :global(section[id]), .mapbox { scroll-margin-top: 12px; }
-  @media (max-width: 600px) { .mapbox { height: 16rem; } .empty { font-size: 12.5px; padding: 6px 8px; } }
+  @media (max-width: 600px) { .mapbox { height: 16rem; } .note { font-size: 12.5px; padding: 6px 8px; } .loading { padding-bottom: 9px; } }
 </style>

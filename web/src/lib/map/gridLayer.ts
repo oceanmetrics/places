@@ -1,7 +1,10 @@
 // the layer under the place map, its rules in plain functions: the ERDDAP collections of the gazetteer's STAC catalog
-// (`erddap/<dataset id>/collection.json`), the "Layer under the map" choices, the cell budget of one place's lobes, the
-// date a period asks for, the title, the legend line and the credit. the wiring (`@oceanmetrics/map` `gridSlot` over the
-// engine's `sliceSource` in DuckDB-WASM) is gridKind.ts and the lazy gridSource.ts. no MapLibre, no DuckDB here.
+// (`erddap/<dataset id>/collection.json`), the cell budget of one place's lobes, the date a period asks for, the words
+// of a slice as it loads, the title and the credit. this module is in the page's first load, so what only the control
+// under the map needs is layerControl.ts (loaded with LayerUnder.svelte: the choices, the legend line, the period
+// control, the links to the data) and what only the slice needs is gridStep.ts (loaded with the engine: the step a
+// period draws). the wiring (`@oceanmetrics/map` `gridSlot` over the engine's `sliceSource` in DuckDB-WASM) is
+// gridKind.ts and the lazy gridSource.ts. no MapLibre, no DuckDB here.
 //
 // the slice is the place's own lobes (one ERDDAP request per lobe, each masked by the place itself, `placeLobes`), as the
 // indicators Map slices its places: never a box over the whole map.
@@ -43,6 +46,10 @@ export interface ErddapLayer {
   step: string | null
   spacing: number | null
   host: string
+  /** the ERDDAP that serves it ("https://erddap.oceanmetrics.io/erddap"), '' when the entry names none */
+  baseUrl: string
+  /** the entry's links to the data: the producer's page of the product (`about`), the server it is copied from (`via`) */
+  links: { rel: string; href: string; title: string | null }[]
   producers: string[]
   pending: boolean
   /** the collection as published (the engine's `toDataset` reads it) */
@@ -58,9 +65,17 @@ interface StacCollection {
   'cube:dimensions'?: Record<string, { step?: number | string | null } | undefined>
   extent?: { spatial?: { bbox?: number[][] }; temporal?: { interval?: (string | null)[][] } }
   providers?: { name?: string; roles?: string[] }[]
+  links?: { rel?: string; href?: string; title?: string }[]
 }
 
 const day = (s: string | null | undefined) => (s ? s.slice(0, 10) : null)
+
+/**
+ * a dataset's title as the page says it: the catalog marks an entry whose statistics are not computed with a trailing
+ * "(pending)", which says nothing about the layer drawn from it (`pending` keeps the fact)
+ */
+export const layerTitle = (title: string) => title.replace(/\s*\(pending\)\s*$/i, '')
+const web = (href: string | undefined) => (/^https?:\/\//.test(href ?? '') ? (href as string) : null)
 
 /** an ERDDAP collection.json as the page reads it */
 export function toErddapLayer(id: string, c: StacCollection): ErddapLayer {
@@ -70,7 +85,7 @@ export function toErddapLayer(id: string, c: StacCollection): ErddapLayer {
   const steps = [d.longitude?.step ?? d.lon?.step, d.latitude?.step ?? d.lat?.step].map(Number).filter((x) => x > 0)
   const t = d.time?.step
   return {
-    id, title: c.title ?? id, protocol: c['erddap:protocol'] ?? 'griddap',
+    id, title: layerTitle(c.title ?? id), protocol: c['erddap:protocol'] ?? 'griddap',
     variables: Object.entries(c['cube:variables'] ?? {}).filter(([, v]) => (v.type ?? 'data') === 'data')
       .map(([name, v]) => ({ name, description: v.description ?? null, unit: v.unit ?? null })),
     bbox: b && b.length === 4 && b.every(Number.isFinite) ? (b as [number, number, number, number]) : null,
@@ -78,6 +93,11 @@ export function toErddapLayer(id: string, c: StacCollection): ErddapLayer {
     step: typeof t === 'string' ? t : null,
     spacing: steps.length ? Math.min(...steps) : null,
     host: hostOf(c['erddap:base_url'] ?? ''),
+    baseUrl: (web(c['erddap:base_url']) ?? '').replace(/\/+$/, ''),
+    links: (c.links ?? []).flatMap((l) => {
+      const href = web(l.href)
+      return href && (l.rel === 'about' || l.rel === 'via') ? [{ rel: l.rel, href, title: l.title ?? null }] : []
+    }),
     producers: producersOf(c),
     pending: c['erddap-places:status'] === 'pending',
     raw: c,
@@ -94,28 +114,7 @@ export function producersOf(c: { providers?: { name?: string; roles?: string[] }
 /** variables that are not a field to look at: masks, observation counts, error and quality bands */
 export const isAuxVariable = (name: string) => /^(mask|nobs)$|error$|qualityindex$/i.test(name)
 
-export interface LayerChoice { value: string; label: string; group?: string }
-
-/**
- * "Layer under the map": none, then one entry per variable of each gridded ERDDAP collection (tabledap stations are not a
- * grid), the collections by title; a layer the link names that is not among them comes right after none
- */
-export function layerChoices(layers: readonly ErddapLayer[], current: string | null): LayerChoice[] {
-  const out: LayerChoice[] = [{ value: '', label: 'None' }]
-  const grids = layers.filter((l) => l.protocol === 'griddap').sort((a, b) => a.title.localeCompare(b.title))
-  const listed: LayerChoice[] = []
-  for (const l of grids) {
-    for (const v of l.variables) {
-      if (isAuxVariable(v.name)) continue
-      listed.push({ value: `grid:${l.id}:${v.name}`, label: `${capital(v.description || v.name)} (${v.name})`, group: l.title })
-    }
-  }
-  const cur = parseLayerParam(current)
-  if (cur && !listed.some((c) => c.value === cur)) out.push({ value: cur, label: cur.replace(/^grid:/, ''), group: 'From the link' })
-  return [...out, ...listed]
-}
-
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** the slot key's parts: `grid:<id>:<variable>` -> { id, variable } (null for another kind or a bad key) */
 export function gridKeyParts(key: string | null): { id: string; variable: string | null } | null {
@@ -164,6 +163,15 @@ export function stepDate(t: string | null | undefined): string | null {
   return /^\d{4}$/.test(y) ? `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}` : null
 }
 
+/** how a layer's time is chosen: by month for a monthly dataset (`P1M`), else by day */
+export const stepKind = (step: string | null | undefined): 'month' | 'day' => (step === 'P1M' ? 'month' : 'day')
+
+/** the period a date asks for on a layer: its month on a monthly layer ("2026-03-01" -> "2026-03"), else the date itself */
+export const periodOf = (t: string | null, kind: 'month' | 'day') => (t && kind === 'month' ? t.slice(0, 7) : t)
+
+/** the step a period draws: its day, the instant the server holds it at, and whether it lies inside the period asked */
+export interface StepPick { day: string; at: string; inPeriod: boolean }
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /** a period as the legend says it: "2024", "Jul 2024", "15 Jul 2024" */
@@ -174,7 +182,29 @@ export function periodLabel(t: string): string {
   return d && d !== '01' ? `${Number(d)} ${mon} ${y}` : `${mon} ${y}`
 }
 
-// ---- the title, the legend line and the credit ----
+/** a step as the page says it: its month on a monthly layer ("Nov 2026"), else its day ("16 Dec 2026") */
+export function stepLabel(day: string, kind: 'month' | 'day'): string {
+  const [y, m, d] = day.slice(0, 10).split('-')
+  const mon = MONTHS[Number(m) - 1] ?? m
+  return kind === 'month' || !d ? `${mon} ${y}` : `${Number(d)} ${mon} ${y}`
+}
+
+// ---- loading ----
+
+/** what the slice is doing: reading the dataset's grid and time extent, finding the place's cells, reading the step */
+export type GridStage = 'grid' | 'cells' | 'slice'
+/** the slice's progress as the map reports it: `stage` null once drawn or failed; the step drawn and the record's last day when known */
+export interface GridProgress { stage: GridStage | null; step: StepPick | null; latest: string | null }
+
+/** the line over the map while a layer loads */
+export function stageLine(p: Pick<GridProgress, 'stage' | 'step'>, host: string | null, kind: 'month' | 'day'): string {
+  const from = host ? ` from ${host}` : ''
+  if (p.stage === 'cells') return 'Finding the grid cells inside the place…'
+  if (p.stage === 'slice') return `Reading ${p.step ? stepLabel(p.step.day, kind) : 'the latest step'}${from}…`
+  return `Reading the dataset's grid${from}…`
+}
+
+// ---- the title and the credit (the legend line is layerControl.ts) ----
 
 /** how the slice is drawn: in the browser, from the dataset's own server */
 export const gridVia = (host: string) => `grid slice in the browser (DuckDB-WASM) from ERDDAP at ${host}`
@@ -195,30 +225,6 @@ export function unitLabel(unit: string | null | undefined): string | null {
   if (!u || u === '1' || u.toLowerCase() === 'none') return null
   if (/^(c|celsius|deg(ree)?s?_?c(elsius)?|°c|k|kelvin|degree_?k(elvin)?)$/i.test(u)) return '°C'
   return u
-}
-
-const num = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2))
-
-/** what the line reads of the slot's legend (`@oceanmetrics/map` LegendSpec) */
-export interface LegendLike {
-  title: string
-  t: string | null
-  via: string
-  problem: string | null
-  units?: string | null
-  ramp?: { min: number; max: number } | null
-  classes?: unknown[] | null
-}
-
-/**
- * "Layer: <title> at <period> · <via>", then its range ("12.3 to 30.1 °C") once the slice is in, "loading the slice…"
- * until then, and "· <problem>" when something went wrong
- */
-export function legendLine(l: LegendLike): string {
-  const at = l.t ? periodLabel(l.t) : 'the latest time'
-  const range = l.ramp ? ` · ${num(l.ramp.min)} to ${num(l.ramp.max)}${l.units ? ` ${l.units}` : ''}` : ''
-  const state = l.problem ? ` · ${l.problem}` : l.ramp || l.classes?.length ? '' : ' · loading the slice…'
-  return `Layer: ${l.title} at ${at} · ${l.via}${range}${state}`
 }
 
 // ---- a server that drops requests ----

@@ -72,8 +72,20 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    **The layer under the map**: `?layer=grid:<dataset>:<variable>&t=<period>` (`src/lib/grammar.ts`; `t` is a year, month
    or day, absent = the latest; both are carried from page to page like `proj`). The "Layer under the map" select lists
    every variable of the gridded ERDDAP collections of the gazetteer's STAC catalog (`erddap/<id>/collection.json`,
-   `src/lib/map/gridLayer.ts` `layerChoices`; masks, counts and error bands left out), with a month and the legend line
-   (`legendLine`: title, period, how it is drawn, the range). The slot is `@oceanmetrics/map` `gridSlot` over
+   `src/lib/map/layerControl.ts` `layerChoices`; masks, counts and error bands left out), with a period and the legend line
+   (`legendLine`: title, the step drawn, how it is drawn, the range). **The period is the layer's own** (2026-12-20): a
+   month field on a monthly record (`stepKind`), else a day; with no `t` it shows the step drawn, the record's last
+   ("Month (the latest)", `controlValue`), never an empty field. **The step drawn is picked from the server's time axis**
+   (`src/lib/map/gridStep.ts` `pickStep` over `gridSource.ts` `timeSteps`, one small cached request per period): the
+   first step inside the period, else the nearest to its first day, said as such ("Nov 2025, the nearest step (none in
+   Dec 2025)", `atLabel`). ERDDAP answers the step nearest the instant asked, and a monthly record held at mid-month
+   drew February for a link to March: the first of March is nearer 16 February than 16 March. **A slice says what it is
+   doing** over the map (`GridProgress`, `stageLine`: reading the grid, finding the cells inside the place, reading the
+   step from its server; `gridKind(placeId, onprogress)`; a bar that moves by `transform` alone, so it keeps moving
+   while the mask holds the main thread), and **the line "Data:" links the dataset** (`sourceLinks`: its page on the
+   ERDDAP that serves it, the producer's page from the entry's `about` link, and the server it is copied from, its
+   `via` link, when that is another host). `LayerUnder.svelte` is loaded once a polygon place is shown and
+   `layerControl.ts` with it, so the control's rules are not in the first load. The slot is `@oceanmetrics/map` `gridSlot` over
    `@oceanmetrics/engine` `sliceSource` of the place's own lobes (`placeLobes` on the polygon as published, split at ±180;
    `lobeAxes`, `lobeMasks`, `fetchTimeExtent`), registered with `registerSlotKind('grid', gridKind(placeId))`
    (`src/lib/map/gridKind.ts`). The engine and DuckDB-WASM 1.32 (self-hosted mvp and eh bundles, `?url`) are the lazy
@@ -334,10 +346,10 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 
 | line | what | measured | budget |
 |---|---|--:|--:|
-| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs, the indicator cards | 161.2 kB (2026-10-23, with the shared bar `@oceanmetrics/nav`, about +3 kB) | 172 kB |
+| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs, the indicator cards | 171.4 kB (2026-12-20; the control under the map left for its own chunk to stay under the line) | 172 kB |
 | map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 299.3 kB | 330 kB |
 | engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice) | 63.2 kB | 70 kB |
-| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer) | 17.8 kB | 24 kB |
+| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, 2.5 kB since 2026-12-20) | 21.2 kB (2026-12-20) | 24 kB |
 | CSS | the site's styles | 3.5 kB | 5 kB |
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
 

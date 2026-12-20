@@ -6,7 +6,7 @@
 //   map JS     PlacesMap.svelte's chunk and what only it reaches: MapLibre 6, @oceanmetrics/map, the basemap and the slot
 //   engine JS  map/gridSource.ts's chunk (on the first slice of a layer under the map): @oceanmetrics/engine, Apache Arrow,
 //              the mask, DuckDB-WASM's JS API
-//   rest JS    the other lazy chunks: the species reader, the values download (hyparquet-writer)
+//   rest JS    the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map
 // outside every line, and printed: DuckDB-WASM's worker scripts and wasm (fetched by the engine's worker), MapLibre's
 // worker (.mjs), and geotiff's decoders that @oceanmetrics/map's COG protocol would import (never: no cog slot here).
 //   node scripts/size-budget.mjs      (after npm run build)
