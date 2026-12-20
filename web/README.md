@@ -370,19 +370,19 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 
 | line | what | measured | budget |
 |---|---|--:|--:|
-| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs, the indicator cards | 171.4 kB (2026-12-20; the control under the map left for its own chunk to stay under the line) | 172 kB |
+| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs, the indicator cards | 171.7 kB (2026-12-20, with the time bar's hook-up; the control under the map left for its own chunk to stay under the line) | 172 kB |
 | map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 299.3 kB | 330 kB |
 | engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice) | 63.2 kB | 70 kB |
-| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, 2.5 kB since 2026-12-20) | 21.2 kB (2026-12-20) | 24 kB |
+| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, 2.5 kB), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 10.0 kB) | 31.0 kB (2026-12-20) | 34 kB |
 | CSS | the site's styles | 3.5 kB | 5 kB |
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
 
-Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 31 kB: the bar is a lazy chunk of 9.9 kB
-(`TimeBar.svelte` with its rules and the statistics reader) beside 18.7 kB already there; measured 28.6 kB, with about
-10 % headroom. **entry JS** 172 -> 173 kB: the bar itself is lazy, but its hook-up is not (the import and its props in the
-place page, the lead-layer button of a sanctuary's empty map, and 27 more names the entry exports to the first lazy
-chunk that draws a chart with Svelte): +0.4 kB on the 171.7 kB the entry had reached, measured 172.1 kB, and no headroom
-added, so the next addition to the entry has to pay for itself.
+Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 kB: the bar is a lazy chunk of 10.0 kB
+(`TimeBar.svelte` with its rules and the statistics reader) beside the 21.2 kB the line held once the control under the
+map had become a chunk of its own; measured 31.0 kB, with about 10 % headroom. **entry JS** stays at 172 kB: the bar's
+hook-up (the import and its props in the place page, the lead-layer button of a sanctuary's empty map) costs about
+0.4 kB, which the control under the map leaving the entry paid for (171.4 -> 171.7 kB). No headroom is left on that
+line, so the next addition to the entry has to pay for itself.
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG

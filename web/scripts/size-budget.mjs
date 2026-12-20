@@ -16,8 +16,8 @@ import { gzipSync } from 'node:zlib'
 
 const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // set 2026-10-23 from a measurement (entry 155.7, map 299.3, engine 63.2, rest 17.8, CSS 3.5, map CSS 10.4 kB) with about 10 % headroom
-// raised 2026-12-20 with the time bar (README "Size budget"): rest 24 -> 31 kB (its lazy chunk, 9.9 kB), entry 172 -> 173 kB (its hook-up)
-const BUDGET = { jsEntry: 173_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 31_000, css: 5_000, cssMap: 12_000 }   // bytes, gzip
+// raised 2026-12-20 with the time bar (README "Size budget"): rest 24 -> 34 kB (its lazy chunk, 10.0 kB, beside the control under the map's)
+const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 34_000, css: 5_000, cssMap: 12_000 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))
