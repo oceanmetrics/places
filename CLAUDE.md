@@ -37,8 +37,10 @@ uv run build.py check [--slug ...]                        # parquet + PMTiles ch
 uv run build.py repack --slug ...                        # rewrite staged parquet + PMTiles with the current writer and tile_args, no fetch
 uv run build.py detect                                    # upstream change vs. published provenance.json
 uv run build.py next-version --slug ...                   # published current_version, patch bumped (the config's version when it is ahead)
-uv run scripts/build_index.py                             # index/places_index.parquet + crosswalk.parquet
-uv run scripts/build_layers_json.py                       # the client manifest layers.json
+uv run scripts/build_index.py                             # index/places_index.parquet (+ region, parent) + collections/<slug>.parquet + crosswalk.parquet
+uv run scripts/build_layers_json.py                       # the client manifest layers.json (+ series and sets from sources/series.yml)
+uv run scripts/build_grid_extents.py                      # index/grid_extents.json: where each ERDDAP grid variable has data (reads the grids' ERDDAPs)
+python3 scripts/layer_health.py --out /tmp/h.json         # one small request to every layer of the apps' menus (stdlib; read-only HTTP)
 uv run scripts/validate_contribution.py contrib/OM-<ulid> # check a community contribution
 ```
 
@@ -123,7 +125,13 @@ the `rashid check` gate. Read `catalog/staging/RUNBOOK_PUBLISH.md` first: it has
 must not be published yet (e.g. `noaa_esa_critical_habitat`) and the reference collections (metadata only; none since 2026-12-20: the `mr_*` are `download: false`, published with their parquet and PMTiles and never linked as files; AGENTS.md "Distribution tier"). `.github/workflows/sync.yml` is the weekly detect ->
 rebuild -> publish (through `publish_collections.sh --republish`) -> H3 / index / layers.json job on the self-hosted
 `macmini` runner (Mondays 07:43 UTC; this repo is the only publisher of the place collections since 2026-10-16, when the
-BOEM / NOAA AOA ones moved here from erddap-places); it reads the published catalog straight from the store through the same om-publish.sh (`get` and `ls`, `gazetteer/store.py`: exit 4 is "not published yet", any other failure stops the job), never from a host in front of it and no longer from the S3 bucket, which is retired; `pages.yml` deploys `web/` on pushes touching `web/` (npm ci, check, test, build, the size budget `npm run size`); `validate-contribution.yml` checks PRs adding `contrib/OM-<ulid>/` (see CONTRIBUTING.md).
+BOEM / NOAA AOA ones moved here from erddap-places); it reads the published catalog straight from the store through the same om-publish.sh (`get` and `ls`, `gazetteer/store.py`: exit 4 is "not published yet", any other failure stops the job), never from a host in front of it and no longer from the S3 bucket, which is retired; `pages.yml` deploys `web/` on pushes touching `web/` (npm ci, check, test, build, the size budget `npm run size`); `validate-contribution.yml` checks PRs adding `contrib/OM-<ulid>/` (see CONTRIBUTING.md); `layer-health.yml` (daily, read-only, no secrets) asks every layer of the apps' layer menus for one small request (`gazetteer/health.py`) and fails when one does not answer (job summary + artifact `layer-health`).
+
+**Where a place sits, series and sets** (index 1.1.0, CHANGELOG 0.2.0): the index's `region` (FAO major area holding the place) and
+`parent` (the source YAML's optional `parent`: a template of native columns, or `{within: <slug>}`) are `gazetteer/hierarchy.py`;
+`sources/series.yml` (not a layer config) is the place series and sets layers.json writes (`gazetteer/series.py`); the platform
+schema has to list `series`/`sets` (v1.2.0, `tests/fixtures/places-layers.v1.2.additions.json`) before `test_layers_schema.py`'s xfail
+turns into a pass.
 
 The client's own `CHANGELOG.md` and version are in oceanmetrics/platform `packages/places` (moved there 2026-10-22, on npm);
 add an entry there with any user-facing change. The client's test fixtures (oceanmetrics/platform
