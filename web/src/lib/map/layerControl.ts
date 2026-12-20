@@ -84,11 +84,12 @@ export interface LegendLike {
 /**
  * "Layer: <title> at <period> · <via>", then its range ("12.3 to 30.1 °C") once the slice is in, "loading the slice…"
  * until then, and "· <problem>" when something went wrong. `when` is the step drawn as `atLabel` says it; without it
- * the period asked stands in
+ * the period asked stands in. `loading` is a slice on its way (the map keeps the last one drawn until it is in): the
+ * range on the map is then the step before's, so the line does not put it beside the new step's date
  */
-export function legendLine(l: LegendLike, when?: string | null): string {
+export function legendLine(l: LegendLike, when?: string | null, loading = false): string {
   const at = when ?? (l.t ? periodLabel(l.t) : 'the latest time')
-  const range = l.ramp ? ` · ${num(l.ramp.min)} to ${num(l.ramp.max)}${l.units ? ` ${l.units}` : ''}` : ''
-  const state = l.problem ? ` · ${l.problem}` : l.ramp || l.classes?.length ? '' : ' · loading the slice…'
+  const range = l.ramp && !loading ? ` · ${num(l.ramp.min)} to ${num(l.ramp.max)}${l.units ? ` ${l.units}` : ''}` : ''
+  const state = l.problem ? ` · ${l.problem}` : !loading && (l.ramp || l.classes?.length) ? '' : ' · loading the slice…'
   return `Layer: ${l.title} at ${at} · ${l.via}${range}${state}`
 }

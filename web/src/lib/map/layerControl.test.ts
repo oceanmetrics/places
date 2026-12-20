@@ -54,6 +54,15 @@ describe('the legend line', () => {
     expect(legendLine(base, atLabel(null, nov, 'month'))).toBe('Layer: SST from MUR at Nov 2026 (the latest) · grid slice · 26.4 to 28.1 °C')
     expect(legendLine(base, null)).toBe('Layer: SST from MUR at the latest time · grid slice · 26.4 to 28.1 °C')
   })
+
+  it('regression: a step on its way is not given the range of the step still drawn (17 Dec read with 18 Dec\'s range)', () => {
+    const drawn = { title: 'SST', t: '2026-12-18', via: 'grid slice', problem: null, units: '°C', ramp: { min: 23.4, max: 27.4 } }
+    const next = { day: '2026-12-17', at: '2026-12-17T12:00:00Z', inPeriod: true }
+    expect(legendLine(drawn, atLabel('2026-12-17', next, 'day'), true)).toBe('Layer: SST at 17 Dec 2026 · grid slice · loading the slice…')
+    expect(legendLine({ ...drawn, ramp: { min: 24.0, max: 27.2 } }, atLabel('2026-12-17', next, 'day'), false)).toBe('Layer: SST at 17 Dec 2026 · grid slice · 24.0 to 27.2 °C')
+    // a problem is said whether or not something is on its way
+    expect(legendLine({ ...drawn, problem: 'no data: x' }, null, true)).toBe('Layer: SST at 18 Dec 2026 · grid slice · no data: x')
+  })
 })
 
 describe('where the data is', () => {

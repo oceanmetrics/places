@@ -60,7 +60,7 @@
 {#if legend}
   <p class="legend muted" aria-live="polite">
     {#if gradient}<span class="ramp" style:background={gradient} aria-hidden="true"></span>{/if}
-    <span>{legendLine(legend, atLabel(t, step, kind))}</span>
+    <span>{legendLine(legend, atLabel(t, step, kind), !!progress?.stage)}</span>
   </p>
 {/if}
 {#if sources.length}
