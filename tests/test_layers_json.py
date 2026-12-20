@@ -350,3 +350,38 @@ def test_raster_row_carries_the_identify_template():
   url = "https://geo.vliz.be/geoserver/MarineRegions/wms?REQUEST=GetFeatureInfo&BBOX={bbox}&PROPERTYNAME=mrgid,geoname"
   r = bl.raster_source({"gazetteer:raster": {"tiles": ["https://t/{z}/{x}/{y}.png"], "info_url": url, "info_id": "mrgid"}})
   assert (r["info_url"], r["info_id"]) == (url, "mrgid")
+
+
+# a `download: false` collection (the Marine Regions mr_*, 2026-12-20): an ordinary vector row, flagged ----
+MR_DL = {
+  **COLL, "id": "mr_archipelagic_waters", "title": "Marine Regions Archipelagic Waters", "license": "CC-BY-4.0",
+  "geoparquet:feature_count": 23, "pmtiles:layers": ["mr_archipelagic_waters"], "gazetteer:authority": "MRGID",
+  "gazetteer:place_type": "archipelagic_waters", "gazetteer:download": False,
+  "gazetteer:source_link": {"href": "https://www.marineregions.org/", "title": "Marine Regions (VLIZ)"},
+  "assets": {
+    "places": {"href": "./places.parquet", "type": "application/vnd.apache.parquet", "roles": ["data"],
+               "file:checksum": "1220" + "c" * 64, "gazetteer:download": False},
+    "places-tiles": {"href": "./places.pmtiles", "type": "application/vnd.pmtiles", "gazetteer:download": False},
+  },
+}
+
+
+def test_download_false_collection_is_an_ordinary_vector_row_flagged_download_false():
+  row = bl.layer_row(MR_DL)
+  assert row["kind"] == "vector" and row["raster"] is None and row["display"] is None
+  assert row["pmtiles"] == "https://storage.oceanmetrics.io/gazetteer/mr_archipelagic_waters/places.pmtiles"
+  assert row["source_layer"] == "mr_archipelagic_waters"
+  assert row["parquet"] == "https://storage.oceanmetrics.io/gazetteer/mr_archipelagic_waters/places.parquet"
+  assert row["parquet_sha256"] == "c" * 64
+  assert row["download"] is False
+  assert row["source_link"] == {"href": "https://www.marineregions.org/", "title": "Marine Regions (VLIZ)"}
+  assert row["paint"] != {"raster": {"raster-opacity": 0.8}}
+  # the h3 membership attaches to it like to any polygon vector row
+  got = bl.attach_h3([row], {"mr_archipelagic_waters": {"places_sha256": "c" * 64}})[0]
+  assert got["h3"].endswith("/mr_archipelagic_waters/h3/membership.json")
+
+
+def test_only_a_download_false_row_has_the_download_key_every_other_row_keeps_its_shape():
+  assert "download" not in bl.layer_row(COLL) and "download" not in bl.layer_row(REF)
+  assert "download" not in bl.layer_row({**MR_DL, "gazetteer:download": True})
+  assert "download" not in bl.layer_row({k: v for k, v in MR_DL.items() if k != "gazetteer:download"})

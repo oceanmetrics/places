@@ -7,9 +7,11 @@
 # record count (two tiny requests) are compared with the provenance.json published next to the collection; a layer
 # that serves no edit date (BOEM Pacific map service) is compared on its payload checksum, the NOAA zip on its HTTP
 # validators, NOAA ONMS's GIS data page (noaa_sanctuaries) on its list of zips and each zip's validators. nothing
-# changed = nothing rebuilt = nothing published. a collection that is not published yet (the held
-# mr_*, noaa_esa_critical_habitat, fws_critical_habitat_final: catalog/staging/RUNBOOK_PUBLISH.md) is never published
-# here; publish it by hand first.
+# changed = nothing rebuilt = nothing published. a collection that is not published yet (noaa_esa_critical_habitat,
+# fws_critical_habitat_final: catalog/staging/RUNBOOK_PUBLISH.md) is never published here; publish it by hand first.
+# the Marine Regions mr_* are `download: false` collections since 2026-12-20: published here like any vector collection
+# (parquet + PMTiles, no file links in any page); the first vector publish of each is a manual run with `slug` and
+# `force` (they are on the store as metadata-only reference collections until then, so detect sees no upstream change).
 #
 # runs on the Mac mini (`macmini` runner, shared with oceanmetrics/erddap-places stats.yml and obis-h3.yml: one job at a
 # time). moved from oceanmetrics/erddap-places gazetteer-sync.yml on 2026-10-16, when this repo became the only
@@ -172,8 +174,9 @@ jobs:
       - name: refresh H3 membership, index/ and layers.json
         if: ${{ (steps.build.outputs.built != '' && (github.event_name == 'schedule' || inputs.publish)) || inputs.refresh }}
         run: |
-          # reference collections (mr_*: no public parquet) have no membership yet; their index rows come from the
-          # private copies publish_collections.sh keeps in ~/data/oceanmetrics/places-internal (build_index.py --internal)
+          # reference collections (a `reference:` or `display:` block: no public parquet) have no membership; their index
+          # rows come from the private copies publish_collections.sh keeps in ~/data/oceanmetrics/places-internal
+          # (build_index.py --internal). `download: false` collections (mr_*) are ordinary vector rows here
           isref() { python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("gazetteer:reference") else 1)' "catalog/staging/$1/collection.json"; }
           slugs=$(for b in ${{ steps.build.outputs.built }}; do s=${b%%:*}; isref "$s" || echo "--slug $s"; done)
           lj="$RUNNER_TEMP/layers.json"

@@ -338,3 +338,29 @@ def test_publish_calls_skip_a_prefix_without_pages_and_the_root_when_not_asked()
     pages = {"gazetteer/index.html": "x", "gazetteer/a/index.html": "y"}
     c = bp.publish_calls(pages, Path("/o"), ["gazetteer/", "marine-atlas/"], False, True, "P")
     assert c == [["P", "--really", "--include", "*index.html", "--cache-control", "no-cache", "/o/gazetteer", "gazetteer"]]
+
+
+def test_a_download_false_collections_data_files_are_listed_without_a_link():
+    """mr_* (2026-12-20): read by the apps in code, never offered as files: its folder page names the files, links neither."""
+    tree = {**TREE,
+            "gazetteer/mr_eez/places.parquet": ("x" * 5000, "2026-12-20T10:00:00+00:00"),
+            "gazetteer/mr_eez/places.pmtiles": ("x" * 4000, "2026-12-20T10:00:00+00:00"),
+            "gazetteer/mr_eez/collection.json": ("{}", "2026-12-20T10:00:00+00:00")}
+    pages = bp.build_pages(_objs(tree), _readmes(), ["gazetteer/"], no_download={"gazetteer/mr_eez"})
+    html = pages["gazetteer/mr_eez/index.html"]
+    assert "places.parquet" in html and "places.pmtiles" in html and "not offered for download here" in html
+    assert "/gazetteer/mr_eez/places.parquet'" not in html and "/gazetteer/mr_eez/places.pmtiles'" not in html
+    assert f"<a href='{FILES}/gazetteer/mr_eez/collection.json'>collection.json</a>" in html      # the rest still links
+    # another collection's parquet still links
+    assert f"<a href='{FILES}/gazetteer/places/places.parquet'>places.parquet</a>" in pages["gazetteer/places/index.html"]
+    assert bp.withheld("gazetteer/mr_eez/places.parquet", {"gazetteer/mr_eez"})
+    assert not bp.withheld("gazetteer/mr_eez_iho/places.parquet", {"gazetteer/mr_eez"})       # a prefix of the name is not the folder
+    assert not bp.withheld("gazetteer/mr_eez/README.md", {"gazetteer/mr_eez"})
+
+
+def test_the_download_false_folders_are_read_from_the_collection_json_files(tmp_path):
+    for slug, doc in (("mr_eez", {"gazetteer:download": False}), ("places", {}), ("other", {"gazetteer:download": True})):
+        (tmp_path / slug).mkdir()
+        (tmp_path / slug / "collection.json").write_text(json.dumps(doc))
+    objs = [bp.Obj(f"gazetteer/{s}/collection.json", 2, "2026-12-20T10:00:00+00:00") for s in ("mr_eez", "places", "other")]
+    assert bp.fetch_no_download(objs, FILES, tmp_path, "gazetteer/") == {"gazetteer/mr_eez"}
