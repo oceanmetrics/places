@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 
+from .hierarchy import parent_problems
 from .status import layer_status
 
 PLACE_TYPES = {"lease", "planning_area", "aoa", "station", "transect"}
@@ -81,6 +82,7 @@ def validate_config(cfg: dict, label: str = "config") -> None:
   except ValueError as e:
     errs.append(str(e))
   errs += reference_problems(cfg)
+  errs += parent_problems(cfg)
   if "download" in cfg and not isinstance(cfg["download"], bool):
     errs.append(f"download must be true or false (default true), got {cfg['download']!r}")
   if cfg.get("download") is False and (cfg.get("reference") or cfg.get("display")):

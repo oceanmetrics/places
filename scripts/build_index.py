@@ -2,12 +2,15 @@
 """build the gazetteer's geometry-free place index and id crosswalk (what the JS client searches and resolves).
 
   catalog/staging/index/places_index.parquet   one row per place, no geometry (range-read by hyparquet)
+  catalog/staging/index/collections/<slug>.parquet   the same columns, one collection's rows (a picker's one series)
   catalog/staging/index/crosswalk.parquet      place_id <-> external ids (rows with at least one id)
   catalog/staging/index/collection.json        STAC collection `index` (CC0-1.0) + README.md
 
 collections come from (a) catalog/staging/*/places.parquet (local, wins on a slug clash) and (b) the published
 catalog's children that carry a places.parquet asset (erddap/stats/rasters/... children have none and are skipped).
 a collection with `gazetteer:access: unlisted` (the YAML's `access`) is left out: its places are not searchable.
+`region` and `parent` say where a place sits (gazetteer/hierarchy.py): the FAO major area holding it, and the place it
+belongs to by its collection's YAML `parent` rule.
 rerunnable and deterministic: the same inputs give the same bytes. python: pyarrow + shapely (project deps).
 
   python scripts/build_index.py [--out DIR] [--staging DIR] [--base URL] [--no-remote] [--no-local]
@@ -28,6 +31,7 @@ from pathlib import Path
 from urllib.parse import urljoin
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import shapely
 from pyproj import Geod
@@ -39,12 +43,14 @@ from gazetteer.bbox import union_bbox, wrap_bbox  # noqa: E402
 from gazetteer.config import load_all  # noqa: E402
 from gazetteer.dedup import same_place_groups  # noqa: E402
 from gazetteer.fmt import render  # noqa: E402
+from gazetteer.hierarchy import REGION_LAYER, Areas, Hierarchy, parent_rule, representative_points  # noqa: E402
 from gazetteer.legacy import legacy_place_type  # noqa: E402
 
 BASE = "https://storage.oceanmetrics.io/gazetteer/"
 INTERNAL = Path("~/data/oceanmetrics/places-internal")   # the build machine's private reference copies (env PLACES_INTERNAL)
 ROW_GROUP = 5000
-INDEX_VERSION = "1.0.0"
+# 1.1.0 (2026-12-20): `region` and `parent` columns appended, one index file per collection (collections/<slug>.parquet)
+INDEX_VERSION = "1.1.0"
 
 # schemas (plain utf8/double so hyparquet can range-read them) ----
 # the client fixture platform/packages/places/test/fixtures/index/places_index.parquet (oceanmetrics/platform) must mirror this schema (see make_fixtures.sh)
@@ -55,6 +61,7 @@ INDEX_SCHEMA = pa.schema([
   ("centroid_lon", pa.float64()), ("centroid_lat", pa.float64()), ("area_km2", pa.float64()),
   ("license", pa.string()), ("attribution", pa.string()), ("version", pa.string()), ("updated", pa.string()),
   ("group_id", pa.string()), ("source_id", pa.string()), ("url", pa.string()), ("keywords", pa.string()),
+  ("region", pa.string()), ("parent", pa.string()),   # index 1.1.0: appended, so a reader by column name is unchanged
 ])
 XW_COLS = ["mrgid", "psgid", "wdpa_id", "mpainv_site_id", "mpatlas_id", "wikidata_qid", "gers_id"]
 XW_SCHEMA = pa.schema([("place_id", pa.string())] + [(c, pa.string()) for c in XW_COLS])
@@ -166,16 +173,19 @@ class Source:
   place_url: str | None = None   # the config's `place_url` template: each place's page at its source
   area_field: str | None = None  # the config's `area_field`: the source's own area (km2) wins over a geodesic one
   search_fields: list[str] | None = None   # the config's `search_fields`: native columns the search also matches
+  parent: str | dict | None = None   # the config's `parent` rule: a template of native fields, or {within: <slug>}
 
 
 TEMPLATE_FIELD = re.compile(r"\{([^{}|]+)")
 
 
 def with_config(sources: list[Source], cfgs: dict[str, dict]) -> list[Source]:
-  """copy each source's link-back template and area field from its YAML (collections without one keep None)."""
+  """copy each source's link-back template, area field, search fields and parent rule from its YAML (collections without
+  one keep None)."""
   for s in sources:
     cfg = cfgs.get(s.slug) or {}
     s.place_url, s.area_field, s.search_fields = cfg.get("place_url"), cfg.get("area_field"), cfg.get("search_fields")
+    s.parent = cfg.get("parent")
   return sources
 
 
@@ -319,8 +329,8 @@ def _strs(arr, n: int) -> list:
   return [squash(v) for v in arr.to_pylist()] if arr is not None else [None] * n
 
 
-def batch_rows(batch: pa.RecordBatch, src: Source) -> tuple[dict, list[dict]]:
-  """(index columns, crosswalk rows) for one record batch of a source layer."""
+def batch_rows(batch: pa.RecordBatch, src: Source, hier: Hierarchy | None = None) -> tuple[dict, list[dict]]:
+  """(index columns, crosswalk rows) for one record batch of a source layer; `hier` gives `region` and `parent`."""
   n = batch.num_rows
   cols = {c.lower(): c for c in batch.schema.names}
   coll = src.coll
@@ -403,6 +413,10 @@ def batch_rows(batch: pa.RecordBatch, src: Source) -> tuple[dict, list[dict]]:
     if "source_id" in cols else [None] * n, "url": place_links(src.place_url, batch, cols),
   }
   index["keywords"] = keywords(src.search_fields, batch, cols, index["name"])
+  # where the place sits (gazetteer/hierarchy.py): region by its representative point, parent by the YAML rule ----
+  points = representative_points(geoms, ok) if geoms is not None else [None] * n
+  widths = [None if b is None else b["xmax"] - b["xmin"] for b in bbox]
+  index["region"], index["parent"] = (hier or Hierarchy()).rows(src.parent, batch, cols, points, widths)
 
   # crosswalk: source columns, then the place_id prefix fills what is still unknown ----
   src_cols = {XW_SOURCE_COLS[k]: cols[k] for k in XW_SOURCE_COLS if k in cols}
@@ -427,6 +441,8 @@ def source_batches(src: Source):
           "license", "attribution", "version", "source_id"] + list(XW_SOURCE_COLS)
   want += [f.lower() for f in TEMPLATE_FIELD.findall(src.place_url or "")] + ([src.area_field.lower()] if src.area_field else [])
   want += [f.lower() for f in src.search_fields or []]
+  rule = parent_rule(src.parent)
+  want += [f.lower() for f in TEMPLATE_FIELD.findall(rule[1])] if rule and rule[0] == "template" else []
   cols = [low[w] for w in dict.fromkeys(want) if w in low]
   if "place_id" not in low:
     raise ValueError(f"{src.slug}: no place_id column")
@@ -436,6 +452,48 @@ def source_batches(src: Source):
 # build ----
 def _table(rows_by_col: dict[str, list], schema: pa.Schema) -> pa.Table:
   return pa.table({f.name: pa.array(rows_by_col[f.name], type=f.type) for f in schema}, schema=schema)
+
+
+def hierarchy_for(sources: list[Source]) -> Hierarchy:
+  """the region areas (REGION_LAYER's places) and the areas of every collection a `parent: {within: ...}` rule names,
+  read from the sources' own parquet; an absent one is warned about and its column stays null."""
+  by = {s.slug: s for s in sources}
+
+  def areas(slug: str, why: str) -> Areas | None:
+    if slug not in by:
+      print(f"warning: {slug} is not among the sources: {why} stays null", file=sys.stderr)
+      return None
+    try:
+      return Areas.from_parquet(by[slug].path)
+    except (ValueError, OSError, pa.ArrowException) as e:
+      print(f"warning: {slug}: {e}: {why} stays null", file=sys.stderr)
+      return None
+
+  within = sorted({r[1] for r in map(parent_rule, (s.parent for s in sources)) if r and r[0] == "within"})
+  return Hierarchy(regions=areas(REGION_LAYER, "region"),
+                   within={w: a for w in within if (a := areas(w, f"parent of the places within {w}")) is not None})
+
+
+COLLECTIONS_DIR = "collections"
+
+
+def write_collection_indexes(table: pa.Table, out: Path, opts: dict) -> dict[str, int]:
+  """one index file per collection, `<out>/collections/<slug>.parquet`: the whole index's columns and rows (group_id,
+  region and parent included), only that collection's, in the same order; earlier files of collections no longer
+  indexed are removed so the folder is exactly this build's. returns {slug: rows}."""
+  d = out / COLLECTIONS_DIR
+  d.mkdir(parents=True, exist_ok=True)
+  slugs = list(dict.fromkeys(table.column("collection").to_pylist()))
+  for f in d.glob("*.parquet"):
+    if f.stem not in slugs:
+      f.unlink()
+  counts = {}
+  coll = table.column("collection")
+  for slug in slugs:
+    part = table.filter(pc.equal(coll, slug))
+    pq.write_table(part, d / f"{slug}.parquet", row_group_size=ROW_GROUP, **opts)
+    counts[slug] = part.num_rows
+  return counts
 
 
 def build(sources: list[Source], out: Path) -> dict:
@@ -449,6 +507,8 @@ def build(sources: list[Source], out: Path) -> dict:
   ext: list[float] | None = None
   updated = []
   opts = dict(compression="snappy", data_page_version="1.0", use_dictionary=False, write_statistics=True)
+  hier = hierarchy_for(sources)
+  whole: pa.Table | None = None
   with pq.ParquetWriter(out / "places_index.parquet", INDEX_SCHEMA, **opts) as iw, \
        pq.ParquetWriter(out / "crosswalk.parquet", XW_SCHEMA, **opts) as xw_w:
     pend_i: list[dict] = []
@@ -456,19 +516,20 @@ def build(sources: list[Source], out: Path) -> dict:
 
     def flush_index():
       # every row at once: group_id compares places across collections (gazetteer.dedup)
-      nonlocal pend_i
+      nonlocal pend_i, whole
       if pend_i:
         cols = {k: sum((p[k] for p in pend_i), []) for k in INDEX_SCHEMA.names}
         keys = ("place_id", "name", "collection", "geom_type", "bbox")
         cols["group_id"] = same_place_groups([dict(zip(keys, v)) for v in zip(*(cols[k] for k in keys))])
-        iw.write_table(_table(cols, INDEX_SCHEMA), row_group_size=ROW_GROUP)
+        whole = _table(cols, INDEX_SCHEMA)
+        iw.write_table(whole, row_group_size=ROW_GROUP)
         pend_i = []
 
     for src in sources:
       counts[src.slug] = 0
       try:
         for batch in source_batches(src):
-          index, xw = batch_rows(batch, src)
+          index, xw = batch_rows(batch, src, hier)
           for pid in index["place_id"]:
             if pid in seen and seen[pid] != src.slug:
               dups += 1
@@ -492,10 +553,11 @@ def build(sources: list[Source], out: Path) -> dict:
       xw_rows = len(pend_x)
       for c in XW_COLS:
         xw_n[c] = sum(1 for r in pend_x if r[c])
+  per_collection = write_collection_indexes(whole if whole is not None else INDEX_SCHEMA.empty_table(), out, opts)
   if dups:
     print(f"warning: {dups} place_id(s) occur in more than one collection", file=sys.stderr)
   return {"counts": counts, "crosswalk": xw_n, "crosswalk_rows": xw_rows, "bbox": ext,
-          "updated": max(updated) if updated else None, "duplicates": dups}
+          "updated": max(updated) if updated else None, "duplicates": dups, "collections": per_collection}
 
 
 def collection_json(stats: dict, out: Path) -> dict:
@@ -511,7 +573,10 @@ def collection_json(stats: dict, out: Path) -> dict:
       "authority, type, collection, bbox, centroid, area, licence, attribution, version; a place cut at the "
       "antimeridian has an unwrapped bbox and centroid whose longitudes may exceed 180) and a crosswalk from "
       "place_id to external identifiers (MarineRegions MRGID, ProtectedSeas PSGID, WDPA, NOAA MPA Inventory, "
-      "MPAtlas, Wikidata, Overture GERS). Read by the client with range requests to search and resolve places "
+      "MPAtlas, Wikidata, Overture GERS). Each row also says where the place sits: `region`, the FAO Major Fishing "
+      "Area holding it, and `parent`, the place_id of the place it belongs to. The same rows, one file per "
+      "collection, are in collections/<collection>.parquet, so a picker showing one series reads only its own. "
+      "Read by the client with range requests to search and resolve places "
       "without loading any geometry. Rebuilt by scripts/build_index.py whenever a collection is published. The "
       "per-place licence and attribution of the underlying geometry are in the index rows and must be honoured "
       "when the geometry is used; the index itself is CC0-1.0."),
@@ -529,6 +594,10 @@ def collection_json(stats: dict, out: Path) -> dict:
       "crosswalk": asset("crosswalk.parquet", "place_id to external ids",
                          {"table:row_count": stats["crosswalk_rows"]}),
       "documentation": {"href": "./README.md", "type": "text/markdown", "roles": ["documentation"]},
+      # one per collection, keyed `collection:<slug>` (index 1.1.0)
+      **{f"collection:{slug}": asset(f"{COLLECTIONS_DIR}/{slug}.parquet", f"Place index of {slug} (no geometry)",
+                                     {"table:row_count": n, "gazetteer:collection": slug})
+         for slug, n in sorted((stats.get("collections") or {}).items())},
     },
     "gazetteer:collections": stats["counts"],
   }
@@ -565,6 +634,16 @@ One row per place ({sum(stats["counts"].values())} rows, row groups of {ROW_GROU
 | source_id | utf8 | the place's id at its source (MRGID, ps_id, ...); fills a reference layer's `feature_url` |
 | url | utf8 | the place's own page at its source (e.g. its Marine Regions gazetteer page, or the managing authority's page for a Navigator site); null when the source has none |
 | group_id | utf8 | rows that are the same place in different collections (or listed twice in one) share it: same name after normalising, same geometry kind, bbox IoU >= 0.8 (points within 0.001 deg); `<collection>/<place_id>` of the group's first member; null for a place with no other copy. Every copy keeps its own row, licence and geometry; apps pick which to show (layers.json `search_rank`) |
+| region | utf8 | the FAO Major Fishing Area (collection `fao_major_areas`, FAO, CC BY 4.0) that holds the place's representative point (a point on the place itself), by its English name, e.g. `Atlantic, Northwest`. A point on land by FAO's coastline-erased areas takes the nearest area within 1 degree. Null without geometry, farther than that from every area, or for an ocean-scale place (unwrapped bbox wider than 180 degrees). Since index 1.1.0 |
+| parent | utf8 | the `place_id` of the place this one belongs to, by its collection's `parent` rule (source YAML): rendered from the place's own columns (e.g. a territorial sea's `MRGID:<mrgid_eez>`, a high-seas piece's FAO area), or the place of another collection that holds its representative point (e.g. the BOEM OCS planning area of a lease). Null without a rule or a match. Since index 1.1.0 |
+
+Index version {INDEX_VERSION}: 1.1.0 appended `region` and `parent` (a reader that selects columns by name is unchanged).
+
+## `collections/<collection>.parquet`
+
+The same columns and rows as `places_index.parquet`, one file per collection (only that collection's rows, same order),
+so an app listing one series reads a few kB instead of the whole index. Each is an asset of `collection.json`
+(`collection:<collection>`).
 
 ## `crosswalk.parquet`
 

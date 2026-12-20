@@ -30,6 +30,8 @@ place_id:
   pattern: '^BOEM:OCS-P \d{4}(:[a-z0-9-]+)?$'
 name: "{LEASE_NUMBER|lease_number} oil and gas lease ({LEASE_STATUS_CD})"
 source_id: "{LEASE_NUMBER}"
+# the index's `parent` (gazetteer/hierarchy.py): the BOEM OCS planning area holding the lease
+parent: {within: boem_ocs_planning}
 status:
   upstream: LEASE_STATUS_CD
   value: active

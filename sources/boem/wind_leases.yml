@@ -28,6 +28,8 @@ place_id:
   pattern: '^BOEM:OCS-[A-Z] \d{4,5}(:[a-z0-9-]+)?$'
 name: "{LEASE_NUMBER} {LEASE_TYPE} - {COMPANY}"
 source_id: "{LEASE_NUMBER}"
+# the index's `parent` (gazetteer/hierarchy.py): the BOEM OCS planning area holding the lease
+parent: {within: boem_ocs_planning}
 status:
   value: active
   source: https://services7.arcgis.com/G5Ma95RzqJRPKsWL/arcgis/rest/services/Wind_Lease_Boundaries__BOEM_/FeatureServer/8

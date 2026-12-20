@@ -33,6 +33,8 @@ status:
   value: rescinded
   source: https://www.boem.gov/newsroom/notes-stakeholders/boem-rescinds-designated-wind-energy-areas-outer-continental-shelf
   date: "2025-07-30"
+# the index's `parent` (gazetteer/hierarchy.py): the BOEM OCS planning area holding the area
+parent: {within: boem_ocs_planning}
 sources:
   - kind: arcgis
     component: outline

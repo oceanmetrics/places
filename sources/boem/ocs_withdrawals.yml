@@ -38,6 +38,8 @@ status:
   value: withdrawn
   source: https://www.boem.gov/oil-gas-energy/leasing/areas-under-restriction
   date: data_last_edit
+# the index's `parent` (gazetteer/hierarchy.py): the BOEM OCS planning area holding the withdrawal
+parent: {within: boem_ocs_planning}
 sources:
   - kind: arcgis
     url: https://services7.arcgis.com/G5Ma95RzqJRPKsWL/arcgis/rest/services/OCS_Withdrawal_Areas/FeatureServer/6

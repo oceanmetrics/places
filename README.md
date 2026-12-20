@@ -68,6 +68,15 @@ layer's `sources/<authority>/<layer>.yml` (default `public`) through the collect
 stays in `layers.json` so a link to it works, but it is not in the place index (no search) and
 `@oceanmetrics/places` `layers()` omits it unless called with `{ includeUnlisted: true }`.
 
+### Series, sets and where a place sits
+
+`layers.json` has a top-level `series` (the kinds of place a picker offers: national marine sanctuaries, EEZs, BOEM
+planning areas ...) and `sets` (named lists of layers offered as one choice, `set:<id>`), both from `sources/series.yml`,
+and each row names its `series` (null for none). The place index (version 1.1.0) has `region`, the FAO Major Fishing Area
+holding the place, and `parent`, the place_id of the place it belongs to by the optional `parent:` key of its source YAML
+(a template of the place's own columns, e.g. `"MRGID:{mrgid_eez}"`, or `{within: boem_ocs_planning}`). Each collection's
+rows are also in `index/collections/<slug>.parquet`, for an app that lists one series.
+
 ```sql
 -- the res-5 cells of Monterey Bay NMS, with the share of each inside
 SELECT h3, share
