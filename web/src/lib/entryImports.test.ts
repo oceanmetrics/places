@@ -1,0 +1,75 @@
+// what the first load may import. a module the entry imports arrives whole (Rollup never splits a module between
+// chunks), so one static import of the map's slot factory from a page puts `@oceanmetrics/map`'s `gridSlot` in the first
+// load: 5.6 kB that failed the deploy's size line on 2026-12-20 (README "Size budget"). the walk below follows the
+// static imports from main.ts; `import('…')` and `import type` are not followed, as the bundler does not.
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+/** the static import specifiers of a source file: `import … from 'x'`, `export … from 'x'`, `import 'x'`; never `import type` or `import('x')` */
+export function staticImports(code: string): string[] {
+  const out: string[] = []
+  const bare = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  for (const m of bare.matchAll(/^\s*(import|export)\s+(?!type\b)([^'"()]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)) {
+    // `import { type A, type B } from 'x'` brings no code either: braces alone, every name a type
+    const clause = (m[2] ?? '').replace(/\sfrom\s+$/, '')
+    const braces = /\{([^}]*)\}/.exec(clause)
+    const outside = clause.replace(/\{[^}]*\}/, '').replace(/,/g, '').trim()
+    if (braces && !outside && braces[1].split(',').map((n) => n.trim()).filter(Boolean).every((n) => /^type\s/.test(n))) continue
+    out.push(m[3])
+  }
+  return out
+}
+
+function fileOf(from: string, spec: string): string | null {
+  if (!spec.startsWith('.')) return null
+  const base = resolve(dirname(from), spec.replace(/\?.*$/, ''))
+  for (const f of [base, `${base}.ts`, `${base}.svelte.ts`, `${base}/index.ts`]) if (existsSync(f) && !f.endsWith('/')) { try { readFileSync(f); return f } catch { /* a directory */ } }
+  return null
+}
+
+/** every file and package the entry reaches by static imports alone */
+function firstLoad(entry: string): { files: Set<string>; packages: Set<string> } {
+  const files = new Set<string>(), packages = new Set<string>(), queue = [entry]
+  while (queue.length) {
+    const f = queue.pop()!
+    if (files.has(f)) continue
+    files.add(f)
+    for (const spec of staticImports(readFileSync(f, 'utf8'))) {
+      const next = fileOf(f, spec)
+      if (next) queue.push(next)
+      else if (!spec.startsWith('.')) packages.add(spec)
+    }
+  }
+  return { files, packages }
+}
+
+describe('staticImports: what the bundler follows into the same chunk', () => {
+  it('reads imports, re-exports and side-effect imports', () => {
+    expect(staticImports(`import { a } from './a'\nimport b, { c } from "../b"\nexport { d } from './d'\nimport './e.css'\n  import { f } from './f'`))
+      .toEqual(['./a', '../b', './d', './e.css', './f'])
+  })
+  it('leaves out type imports, dynamic imports and comments', () => {
+    expect(staticImports(`import type { A } from './a'\nimport { type B, type C } from './b'\nconst m = import('./c')\n// import { d } from './d'\nexport type { E } from './e'`)).toEqual([])
+  })
+  it('keeps an import that brings a value beside its types', () => {
+    expect(staticImports(`import { type A, b } from './ab'\nimport c, { type D } from './cd'`)).toEqual(['./ab', './cd'])
+  })
+})
+
+describe('the first load', () => {
+  const { files, packages } = firstLoad(resolve(SRC, 'main.ts'))
+  const names = [...files].map((f) => f.slice(SRC.length + 1))
+
+  it('is found: the walk reaches the place page and its helpers', () => {
+    expect(names).toContain('pages/Place.svelte')
+    expect(names).toContain('lib/map/erddapLayers.ts')
+  })
+  it('never imports the slot factory, the engine or the map package (regression: 2026-12-20, the deploy failed on entry JS)', () => {
+    expect(names.filter((n) => /^lib\/map\/(gridKind|gridSource|gridStep)\.ts$/.test(n) || n === 'lib/PlacesMap.svelte')).toEqual([])
+    expect([...packages].filter((p) => /^(@oceanmetrics\/(map|engine)|maplibre-gl|@duckdb\/|apache-arrow)/.test(p))).toEqual([])
+  })
+})

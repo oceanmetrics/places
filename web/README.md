@@ -380,8 +380,8 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 
 | line | what | measured | budget |
 |---|---|--:|--:|
-| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs, the indicator cards | 171.7 kB (2026-12-20, with the time bar's hook-up; the control under the map left for its own chunk to stay under the line) | 172 kB |
-| map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 299.3 kB | 330 kB |
+| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs, the indicator cards | 166.1 kB (2026-12-20, built with an analytics id as the deploy is; the layer list's loader apart from the slot factory, below) | 172 kB |
+| map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 305.7 kB (2026-12-20, with the slot factory that had sat in the entry) | 330 kB |
 | engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice) | 63.2 kB | 70 kB |
 | rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, 2.5 kB), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.0 kB) | 32.1 kB (2026-12-20) | 34 kB |
 | CSS | the site's styles: the first load's (3.8 kB) and those of the lazy chunks under the map (the control 0.4 kB, the time bar 0.95 kB) | 5.1 kB (2026-12-20) | 5.7 kB |
@@ -395,6 +395,15 @@ hook-up (the import and its props in the place page, the lead-layer button of a 
 line, so the next addition to the entry has to pay for itself. **CSS** 5 -> 5.7 kB: the line sums every stylesheet that
 is not the map's, the lazy chunks' included, and the time bar's now holds the date control it puts inside the map
 (a slider and the step buttons). The first load's stylesheet is unchanged at 3.8 kB; measured 5.1 kB in all.
+
+**Measure as the deploy builds.** `pages.yml` builds with the repository variable `VITE_GA_ID`, and the analytics
+hook-up is about 0.2 kB of the entry, so a build without it reads low: on 2026-12-20 the time bar measured 171.8 kB here
+and 172.0 kB in the deploy, which failed on the line. Before a merge run
+`VITE_GA_ID=G-TEST000000 npm run build -- --base=/places/ && npm run size`. The fix was not a higher line: the place page
+imported the layer list's loader from `map/gridKind.ts`, and a module the first load imports arrives whole, so the slot
+factory and `@oceanmetrics/map`'s `gridSlot` came with it. The loader is now `map/erddapLayers.ts`; the entry went from
+172.0 to 166.1 kB and the map's chunk took the 5.6 kB (`entryImports.test.ts` holds the rule: nothing the first load
+imports may import `map/gridKind.ts`, `map/gridSource.ts` or `@oceanmetrics/map`).
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG
