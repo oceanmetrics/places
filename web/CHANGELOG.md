@@ -2,6 +2,17 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.4.0 (2026-12-21)
+
+- **A layer's places, by region** (audit upgrade row, group by region). The layer page `/l/<slug>` lists the layer's
+  places grouped by the FAO major fishing area that holds a point on each place, regions A-Z with the places A-Z under
+  each, every place a link to its page, and the places without a region in a last group, "No region". The list reads the
+  gazetteer's per-collection index file (`index/collections/<slug>.parquet`, index 1.1.0: `place_id`, `name`, `region`
+  only) when the section comes near the screen. A layer of up to 40 places opens every group; a bigger one opens none,
+  and a group lists 200 places, then "Show all N" (`mr_eez`: 285 places in 18 regions, 43 kB; `protectedseas_mpa`:
+  13,061 places, 0.37 MB of its 1.59 MB file). With the file missing or unreadable the page is as in 0.3. The list is a
+  lazy chunk with its own size line (`regions`, 2.0 kB of 2.5 kB).
+
 ## 0.3.1 (2026-12-21)
 
 - **A layer its server no longer holds is not offered.** "Layer under the map" leaves out every variable of a grid whose

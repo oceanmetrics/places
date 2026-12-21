@@ -7,6 +7,7 @@
 //   engine JS  map/gridSource.ts's chunk (on the first slice of a layer under the map): @oceanmetrics/engine, Apache Arrow,
 //              the mask, DuckDB-WASM's JS API
 //   rest JS    the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map, the time bar
+//   regions    the layer page's places by region (LayerRegions.svelte with layerRegions.ts, 0.4.0): its JS and its stylesheet
 // outside every line, and printed: DuckDB-WASM's worker scripts and wasm (fetched by the engine's worker), MapLibre's
 // worker (.mjs), and geotiff's decoders that @oceanmetrics/map's COG protocol would import (never: no cog slot here).
 //   node scripts/size-budget.mjs      (after npm run build)
@@ -19,7 +20,8 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // raised 2026-12-20 with the time bar (README "Size budget"): rest 24 -> 34 kB (its lazy chunk, 10.0 kB, beside the control under the map's),
 // CSS 5 -> 5.7 kB (the line also sums the lazy chunks' stylesheets: the time bar's, 0.95 kB with the date control inside the map; first load 3.8 kB)
 // measure as the deploy builds, with VITE_GA_ID set (the analytics hook-up is about 0.2 kB of the entry): README "Size budget"
-const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 34_000, css: 5_700, cssMap: 12_000 }   // bytes, gzip
+// added 2026-12-21 with 0.4.0: regions 2.5 kB, the layer page's places by region (a chunk of its own, so no other line moved)
+const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 34_000, css: 5_700, cssMap: 12_000, regions: 2_500 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))
@@ -33,6 +35,7 @@ for (const r of roots) for (const k of closure(r)) for (const c of manifest[k].c
 const onlyFrom = (test, by = reachedBy) => (f) => { const rs = by.get(f) ?? []; return rs.length > 0 && rs.every(test) }
 const isMap = onlyFrom((r) => r.endsWith('src/lib/PlacesMap.svelte'))
 const isEngine = onlyFrom((r) => r.endsWith('src/lib/map/gridSource.ts'))
+const isRegions = onlyFrom((r) => r.endsWith('src/lib/LayerRegions.svelte'))
 const isCog = onlyFrom((r) => /maplibre-cog-protocol|geotiff/.test(r))
 const isDuck = (f) => f.startsWith('duckdb-')
 const gz = (f) => gzipSync(readFileSync(join(DIST, f)), { level: 9 }).length
@@ -45,13 +48,15 @@ const html = readFileSync(join(DIST, '..', 'index.html'), 'utf8')
 const upfront = new Set([...html.matchAll(/(?:src|href)="[^"]*\/assets\/([^"/]+\.js)"/g)].map((m) => m[1]))
 if (!upfront.size) throw new Error('size budget: found no script in dist/index.html')
 const isMapCss = onlyFrom((r) => r.endsWith('src/lib/PlacesMap.svelte'), cssOf)
+const isRegionsCss = onlyFrom((r) => r.endsWith('src/lib/LayerRegions.svelte'), cssOf)
 const rows = [
   ['entry JS', sum(js.filter((x) => upfront.has(x.f))), BUDGET.jsEntry],
   ['map JS', sum(js.filter((x) => isMap(x.f) && !upfront.has(x.f))), BUDGET.jsMap],
   ['engine JS', sum(js.filter((x) => isEngine(x.f))), BUDGET.jsEngine],
-  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f))), BUDGET.jsRest],
-  ['CSS', sum(css.filter((x) => !isMapCss(x.f))), BUDGET.css],
+  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f))), BUDGET.jsRest],
+  ['CSS', sum(css.filter((x) => !isMapCss(x.f) && !isRegionsCss(x.f))), BUDGET.css],
   ['map CSS', sum(css.filter((x) => isMapCss(x.f))), BUDGET.cssMap],
+  ['regions', sum(js.filter((x) => isRegions(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isRegionsCss(x.f))), BUDGET.regions],
 ]
 let over = false
 for (const [name, got, max] of rows) {
