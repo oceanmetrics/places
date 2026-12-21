@@ -17,10 +17,10 @@ The Places website (`web/`). Each version bump of `package.json` has its entry h
   level. A series computed once is kept for the page. The Senegal EEZ's whole record (1993 to 2026): about 3 s and 12 MB
   for sea temperature, on desktop and phone.
 - The note under the layer control no longer says there is no place mean of the tiles: it says where it is.
-- Sizes: a new line, `arco` (9.3 kB of 13 kB), loaded on the button only; the first load is unchanged (171.86 kB); rest JS
-  34.6 -> 35.8 kB, engine JS 64.5 -> 65.5 kB (the engine modules the computation shares with the grid slice); no line raised.
-- **Needs `@oceanmetrics/engine` 0.3.0 published** (oceanmetrics/platform): `package.json` asks for `^0.3.0`; run
-  `npm install` in `web/` once it is on npm to update the lock.
+- Sizes: a new line, `arco` (9.3 kB of 13 kB), loaded on the button only; the first load is unchanged (171.2 kB); engine JS
+  64.5 -> 65.5 kB (the engine modules the computation shares with the grid slice); rest JS 36 -> 37 kB (36.3 kB: the time
+  bar's share of the cursor of 0.8.0 and of this computation together).
+- `@oceanmetrics/engine` 0.3.0 and `@oceanmetrics/places-ui` 0.3.2 (the picker's pager stays in reach on a phone).
 
 ## 0.8.0 (2026-12-21)
 

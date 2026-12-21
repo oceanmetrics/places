@@ -21,7 +21,7 @@
     "@oceanmetrics/map": "^0.4.0",
     "@oceanmetrics/nav": "^0.4.0",
     "@oceanmetrics/places": "^0.7.0",
-    "@oceanmetrics/places-ui": "^0.3.0",
+    "@oceanmetrics/places-ui": "^0.3.2",
     "apache-arrow": "^17.0.0",
     "hyparquet": "^1.31.5",
     "hyparquet-compressors": "^1.1.2",

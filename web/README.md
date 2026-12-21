@@ -545,7 +545,7 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 | entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs (since 0.7.0 with the shared search rules, `@oceanmetrics/places/search`), the indicator cards, the range reader and the search (0.2.0) | 171.2 kB (0.8.0, 2026-12-21, built with an analytics id as the deploy is; 171.9 kB in 0.7.0) | 172 kB |
 | map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 305.7 kB (2026-12-20, with the slot factory that had sat in the entry) | 330 kB |
 | engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice); since 0.9.0 also the engine's modules it shares with `arco` (the patient fetch, the lobes, the WKB reader: 2.1 kB) | 65.5 kB (0.9.0) | 70 kB |
-| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, and since 0.3.0 the grid extents read), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.3 kB, and the page's cursor state it shares with the `cursor` chunk) | 35.2 kB (0.8.0) | 36 kB |
+| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, and since 0.3.0 the grid extents read), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.3 kB, and the page's cursor state it shares with the `cursor` chunk) | 36.3 kB (0.9.0) | 37 kB |
 | CSS | the site's styles: the first load's and those of the lazy chunks under the map (the control with its phone sheet 0.8 kB, the time bar 0.95 kB) | 5.2 kB (0.8.0: the metric rows' styles moved to the `cursor` line) | 5.7 kB |
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
 | regions | the layer page's places by region (`LayerRegions.svelte` with `layerRegions.ts`), its JS and its stylesheet (0.4.0) | 2.0 kB (1.8 JS, 0.2 CSS) | 2.5 kB |
@@ -623,10 +623,10 @@ the bar from the place page with a lazy import of its own: one more dynamic impo
 the client's shared modules into a chunk the entry loads up front, +0.9 kB on the entry line, so the bar is mounted by
 the metric rows instead.
 
-0.9.0 (2026-12-21) added a line, **arco** (13 kB, about 1.4 times its 9.3 kB), and raised none. The computation is a
+0.9.0 (2026-12-21) added a line, **arco** (13 kB, about 1.4 times its 9.3 kB), and raised **rest JS** 36 -> 37 kB. The computation is a
 chunk of its own, loaded on the button; the engine modules it shares with the grid slice became a chunk of their own and
 stay on the engine line (64.5 -> 65.5 kB). The time bar took the published series' read, the button and the panel's slot
-(rest JS 34.6 -> 35.8 kB). The entry is unchanged (171.86 kB) and the CSS too (the panel has no stylesheet). A first
+(rest JS 34.6 -> 35.8 kB alone; with the cursor of 0.8.0 beside it 36.3 kB, over 36, hence the raise). The entry is unchanged (171.86 kB) and the CSS too (the panel has no stylesheet). A first
 version drew the panel as a Svelte component in the lazy chunk: the bundler then split the places client and its search
 rules out of the entry into two chunks of their own (+1.5 kB, 173.4 kB, over), so the panel is plain DOM in `arco.ts`.
 

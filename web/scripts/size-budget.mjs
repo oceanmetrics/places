@@ -41,10 +41,11 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // computedPrefer and computedFirst moved from searchRank.ts to the search's lazy chunk: entry 171.86 kB, places-ui 2.9 -> 2.5 kB
 // added 2026-12-21 with 0.8.0: cursor 9.5 kB, the place page's time cursor (a lazy chunk of its own, 8.5 kB: as regions, no other
 // line raised). the metric rows and the decades table moved into it from the entry (entry 171.86 -> 171.17 kB, CSS 5.58 -> 5.23 kB; rest 34.65 -> 35.20 kB, the time bar's share)
-// added 2026-12-21 with 0.9.0: arco 13 kB, the browser's Copernicus Marine computation (its own chunk, 9.3 kB, about 1.4x); no line raised.
+// added 2026-12-21 with 0.9.0: arco 13 kB, the browser's Copernicus Marine computation (its own chunk, 9.3 kB, about 1.4x); and rest JS
+// 36 -> 37 kB: the time bar's share of the cursor (0.8.0) and of the computation (the published series' read, the button) together, 36.3 kB
 // the engine modules it shares with the grid slice (patient fetch, lobes, WKB; 2.1 kB) left gridSource's chunk for one of their own,
 // counted on the engine line (64.5 -> 65.5 kB); the time bar took the published series, the button and the panel's slot (rest 34.6 -> 35.8 kB)
-const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 36_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500, arco: 13_000 }   // bytes, gzip
+const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 37_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500, arco: 13_000 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))
