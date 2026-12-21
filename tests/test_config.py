@@ -209,6 +209,15 @@ def test_access_is_public_or_unlisted_and_defaults_to_public(cfg):
       validate_config({**cfg, "access": bad})
 
 
+def test_rebuild_is_auto_or_on_request_and_defaults_to_auto(cfg):
+  validate_config(cfg)                                       # no key: auto (the scheduled sync rebuilds it)
+  validate_config({**cfg, "rebuild": "auto"})
+  validate_config({**cfg, "rebuild": "on_request"})
+  for bad in ("manual", "On_request", "", None, True):
+    with pytest.raises(ValueError, match="rebuild must be one of"):
+      validate_config({**cfg, "rebuild": bad})
+
+
 def test_no_configured_layer_is_unlisted_yet():
   # the Marine Regions copies become unlisted on Day 3 (2026-10-23); until then every layer is public
   assert {slug for slug, c in CFGS.items() if c.get("access", "public") != "public"} == set()

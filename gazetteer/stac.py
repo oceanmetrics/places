@@ -250,7 +250,11 @@ def refresh_rule(cfg: dict) -> str:
   """what makes the sync re-fetch the collection, for the README: by the kind of its first source."""
   kind = (cfg.get("sources") or [{}])[0].get("kind")
   if kind == "onms_gis_page":
-    return "re-fetched only when the page's list of zip links or a zip's HTTP validators (ETag, Last-Modified, size) changed"
+    rule = "re-fetched only when the page's list of zip links or a zip's HTTP validators (ETag, Last-Modified, size) changed"
+    if cfg.get("rebuild") == "on_request":
+      rule += ("; and then only by a run that names it: the monthly area check (`.github/workflows/area-check.yml`) "
+               "compares each zip with the published row and opens an issue for a boundary change of more than 1 %")
+    return rule
   return "re-fetched only when the source's `editingInfo.dataLastEditDate` or record count changed"
 
 

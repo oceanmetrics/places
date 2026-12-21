@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from .config import load_all
-from .pipeline import build_layer, detect_all, next_version, repack_layer, restac_layer
+from .pipeline import build_layer, detect_all, held, next_version, repack_layer, restac_layer
 from .validate import check_parquet, check_pmtiles
 
 ROOT = Path(__file__).resolve().parent.parent  # the repo root
@@ -39,7 +39,8 @@ def main(argv: list[str] | None = None) -> int:
                           "through om-publish.sh (what the sync workflow passes: the read it diffs against, and where "
                           "a build reads the geometry it carries)")
     if name == "detect":
-      p.add_argument("--json-out", type=Path, help="write [{slug, changed, reason}] here")
+      p.add_argument("--json-out", type=Path, help="write [{slug, changed, reason}] here (`held` on a collection with "
+                                                   "`rebuild: on_request` that changed and that --slug does not name)")
   a = ap.parse_args(argv)
   logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
   cfgs = load_all(a.sources)
@@ -61,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
       print(json.dumps(repack_layer(cfgs[slug], a.staging)))
     return 0
   if a.cmd == "detect":
-    res = detect_all([cfgs[s] for s in slugs], a.published_base)
+    named = set(a.slug or [])
+    res = [held(r, cfgs[r["slug"]], r["slug"] in named) for r in detect_all([cfgs[s] for s in slugs], a.published_base)]
     for r in res:
       print(json.dumps(r))
     if a.json_out:

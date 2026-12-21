@@ -62,3 +62,29 @@ def test_an_unlisted_collections_places_never_reach_the_search_index(tmp_path):
   rows = pq.read_table(out / "places_index.parquet").to_pylist()
   assert [r["place_id"] for r in rows] == ["X:pub_layer"]
   assert [r["collection"] for r in rows] == ["pub_layer"]
+
+
+def test_a_retired_collection_has_no_index_rows_and_no_layers_json_row(tmp_path):
+  """sources/retired.yml (places, 2026-12-21): the builders leave it out, whatever the catalog links, so the apps read
+  its ids and slug as its successor's (@oceanmetrics/places/alias)."""
+  import json
+  import pyarrow.parquet as pq
+  st = tmp_path / "staging"
+  for slug in ("places", "noaa_sanctuaries"):
+    write_layer(st / slug, {"place_id": [f"X:{slug}"], "name": [slug], "_geoms": [square(0, 0)]},
+                {"id": slug, "gazetteer:authority": "X"})
+  retired = {"places": {"successor": "noaa_sanctuaries", "retired": "2026-12-21", "note": "x"}}
+  srcs = bi.merge_sources([], bi.local_sources(st))
+  assert [s.slug for s in bi.listed(srcs)] == ["noaa_sanctuaries", "places"]
+  out = tmp_path / "index"
+  bi.build(bi.listed(srcs, retired), out)
+  assert [r["collection"] for r in pq.read_table(out / "places_index.parquet").to_pylist()] == ["noaa_sanctuaries"]
+  # layers.json: the real list retires `places`
+  d = tmp_path / "st" / "places"
+  d.mkdir(parents=True)
+  (d / "collection.json").write_text(json.dumps({**COLL, "id": "places"}))
+  (tmp_path / "st" / "acme_leases").mkdir()
+  (tmp_path / "st" / "acme_leases" / "collection.json").write_text(json.dumps(COLL))
+  lj = tmp_path / "layers.json"
+  assert bl.main(["--staging", str(tmp_path / "st"), "--out", str(lj), "--no-remote", "--h3", str(tmp_path / "h3")]) == 0
+  assert [r["slug"] for r in json.loads(lj.read_text())["layers"]] == ["acme_leases"]

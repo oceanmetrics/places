@@ -44,6 +44,9 @@ status and versions (all null when unknown, so an older collection still makes a
                            build_index.py leaves its places out of search
   series                   the id of the place series the layer is in (sources/series.yml), null for none
 
+a collection retired in sources/retired.yml (gazetteer/retire.py: `places`, superseded by noaa_sanctuaries on 2026-12-21)
+has no row, whatever the catalog links: the apps then read its slug as its successor's (@oceanmetrics/places/alias).
+
 series and sets (sources/series.yml, gazetteer/series.py), at the top of the manifest beside `layers`:
   series  [{id, title, layers, note}]   the kinds of place a picker offers (national marine sanctuaries, EEZs ...), in
                                         order; `layers` only those in this manifest, a series with none left out
@@ -71,6 +74,7 @@ sys.path.insert(0, str(ROOT))
 from gazetteer import store  # noqa: E402
 from gazetteer.dedup import search_rank  # noqa: E402
 from gazetteer.legacy import legacy_title  # noqa: E402
+from gazetteer.retire import RETIRED_FILE, drop_retired, load_retired  # noqa: E402
 from gazetteer.series import load_series, manifest_series, manifest_sets, series_of  # noqa: E402
 
 BASE = "https://storage.oceanmetrics.io/gazetteer/"
@@ -454,13 +458,15 @@ def main(argv=None) -> int:
   ap.add_argument("--base", default=BASE, help="published catalog base URL")
   ap.add_argument("--h3", default=str(ROOT / "catalog" / "h3"), help="local membership builds (build_h3_membership.py)")
   ap.add_argument("--series", default=str(SERIES_FILE), help="the place series and sets (sources/series.yml)")
+  ap.add_argument("--retired", default=str(RETIRED_FILE), help="the retired collections (sources/retired.yml): no row")
   ap.add_argument("--no-remote", action="store_true")
   ap.add_argument("--no-local", action="store_true")
   a = ap.parse_args(argv)
   staging = Path(a.staging)
   loc = [] if a.no_local or not staging.is_dir() else local_rows(staging, a.base, None if a.no_remote else get_json)
   rem = [] if a.no_remote else remote_rows(a.base)
-  rows = merge_rows(rem, loc)
+  retired = load_retired(a.retired)
+  rows = drop_retired(merge_rows(rem, loc), lambda r: r["slug"], retired)
   rows = attach_h3(rows, h3_manifests([r["slug"] for r in rows], Path(a.h3), a.base, None if a.no_remote else get_json),
                    a.base)
   groups = load_series(a.series)
@@ -470,7 +476,8 @@ def main(argv=None) -> int:
   out.parent.mkdir(parents=True, exist_ok=True)
   out.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
   print(f"wrote {out}: {len(rows)} layers ({len(rem)} published, {len(loc)} local staged, "
-        f"{sum(1 for r in rows if r['h3'])} with h3 membership; {len(doc['series'])} series, {len(doc['sets'])} sets)")
+        f"{sum(1 for r in rows if r['h3'])} with h3 membership; {len(doc['series'])} series, {len(doc['sets'])} sets; "
+        f"retired, no row: {', '.join(sorted(retired)) or 'none'})")
   return 0
 
 

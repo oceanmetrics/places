@@ -260,12 +260,33 @@ def test_the_sync_workflow_names_the_store_as_the_published_base_and_nothing_abo
   assert not {k for e in envs for k in e if k.startswith("AWS_") or k.startswith("OM_STORE") or k == "OM_S3_RETIRED"}
   runs = "\n".join(s.get("run", "") for s in job["steps"])
   assert "aws " not in runs and "OM_STORE" not in runs and "--only-r2" not in runs and "--only-s3" not in runs
-  # detect, next-version, and build (noaa_sanctuaries reads the geometry it carries from the published rows)
-  assert runs.count('--published-base "$ORIGIN"') == 3
+  # detect, next-version, build (noaa_sanctuaries reads the geometry it carries from the published rows), and the mark of
+  # the retired collections (their published collection.json and README)
+  assert runs.count('--published-base "$ORIGIN"') == 4
+  mark = next(s for s in job["steps"] if s.get("name") == "mark the retired collections")
+  assert "gazetteer.retire mark" in mark["run"] and "--keep-history" in mark["run"] and "rm " not in mark["run"]
+  names = [s.get("name") for s in job["steps"]]
+  assert names.index("mark the retired collections") < names.index("refresh H3 membership, index/ and layers.json")
   pull = next(s["run"] for s in job["steps"] if s.get("name") == "publish the rebuilt collections")
   flat = " ".join(pull.replace("\\\n", " ").split())
   assert flat.startswith("uv run python -m gazetteer.store pull gazetteer catalog/pub " + " ".join(f"--exclude '{p}'" for p in SYNC_EXCLUDES))
   assert flat.index("gazetteer.store pull") < flat.index("scripts/publish_collections.sh --republish")
+
+
+def test_the_area_check_reads_the_store_and_writes_nothing_but_an_issue():
+  """area-check.yml: on the mini, the published record read from the store; permissions read and issues alone; no
+  upload, no aws."""
+  import yaml
+  wf = yaml.safe_load((ROOT / ".github" / "workflows" / "area-check.yml").read_text())
+  job = wf["jobs"]["check"]
+  assert job["runs-on"] == ["self-hosted", "macmini"] and job["env"]["ORIGIN"] == "store:gazetteer"
+  assert wf["permissions"] == {"contents": "read", "issues": "write"}
+  assert set(wf[True]) == {"schedule", "workflow_dispatch"}              # yaml reads the key `on` as True
+  runs = "\n".join(s.get("run", "") for s in job["steps"])
+  assert "--really" not in runs and "aws " not in runs and "OM_STORE" not in runs
+  assert 'gazetteer.area_check --slug noaa_sanctuaries --published-base "$ORIGIN"' in runs
+  issue = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/github-script"))
+  assert issue["if"] == "${{ steps.check.outputs.status == 'issue' }}"
 
 
 # the command line ----

@@ -27,6 +27,9 @@ KINDS |= {"derive"}                          # computed from other collections' 
 KINDS |= {"onms_gis_page"}                   # NOAA ONMS GIS data page: one zipped shapefile per sanctuary (gazetteer/onms.py)
 FILTER_KINDS = {"arcgis", "navigator_export"}   # source kinds that take `exclude` / `include` ({native field: [values]})
 ACCESS = ("public", "unlisted")             # config `access`: public (default) is listed and searched; unlisted is reachable by link only
+REBUILD = ("auto", "on_request")            # config `rebuild`: auto (default) is rebuilt by the scheduled sync when its source
+                                            # changes; on_request only by a sync run that names it (noaa_sanctuaries: the
+                                            # monthly area check decides, gazetteer/area_check.py)
 STYLE_KEYS = {"fill_color", "fill_opacity", "line_color", "line_width"}   # config `style:` (polygon layers)
 
 REQUIRED = ["slug", "title", "description", "authority", "place_type", "version", "license", "attribution",
@@ -92,6 +95,8 @@ def validate_config(cfg: dict, label: str = "config") -> None:
     errs.append("download: false needs source_page or source_home (the page that offers the files, shown instead of a link)")
   if cfg.get("access", "public") not in ACCESS:
     errs.append(f"access must be one of {list(ACCESS)} (default public), got {cfg['access']!r}")
+  if cfg.get("rebuild", "auto") not in REBUILD:
+    errs.append(f"rebuild must be one of {list(REBUILD)} (default auto), got {cfg['rebuild']!r}")
   ch = cfg.get("changes")
   if ch is not None and not (isinstance(ch, dict) and ch and all(
       isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v) and isinstance(n, str) and n.strip() for v, n in ch.items())):

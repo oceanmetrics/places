@@ -170,6 +170,20 @@ def simplify_tolerance(rule: dict | None, source_vertices: int) -> float | None:
   return float(rule["tolerance_deg"]) if rule and source_vertices > rule["over_vertices"] else None
 
 
+def zip_boundary(zip_path: Path, shp_dir: Path) -> tuple[object, int]:
+  """(the boundary a build makes of a site's zip before any simplification, the number of polygon records): its
+  geographic shapefile, every polygon unioned (`read_site`'s rule for a rebuilt site). the monthly area check
+  (area_check.py) measures a changed zip with it. `shp_dir` is emptied first."""
+  if shp_dir.exists():
+    shutil.rmtree(shp_dir)
+  shp, _ = extract_stem(zip_path, shp_dir, geographic_stem(zip_path))
+  polys, _ = read_shapefile(shp)
+  geom = union_polygons([p["geometry"] for p in polys])
+  if geom is None:
+    raise ValueError(f"{zip_path.name}: no polygon in {shp.name}")
+  return geom, len(polys)
+
+
 def read_site(url: str, site: dict, cache_dir: Path, s: requests.Session, simplify: dict | None = None,
               previous: "Previous | None" = None, forced: bool = False) -> tuple[dict, dict]:
   """download one site's zip (its own directory) and read its geographic shapefile; carry the site's earlier geometry
