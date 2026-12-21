@@ -5,8 +5,11 @@
   // step is one ERDDAP request. Play steps on once the slice of the step before has drawn. a layer with no record of the
   // place keeps the step controls over the dataset's own time extent and says so. the same date is also moved from
   // inside the map: a slider and the step buttons over its bottom edge, put there by this chunk. no rules here: timeBar.ts.
-  // a Copernicus Marine layer (`cmems:`, server-drawn tiles) has no record of the place: the bar steps over its months, which
-  // the map reads from its capabilities and hands on with the legend (PlacesMap `onlegend`, map/cmems.ts `cmemsInfo`).
+  // a Copernicus Marine layer (`cmems:`, server-drawn tiles): the bar steps over its months, which the map reads from its
+  // capabilities and hands on with the legend (PlacesMap `onlegend`, map/cmems.ts `cmemsInfo`). its record is the series
+  // published for the place (statsRead.ts `readCmemsSeries`), else one computed in this browser on request: the button
+  // loads map/arco.ts (a lazy chunk with @oceanmetrics/engine/cmems-arco, the `arco` size line), whose panel computes it
+  // under the bar, says how far it is, and hands the series back here; one computed is kept for the page.
   // the chart is one of the page's charts on its one time cursor (cursor/page.svelte.ts): the date under the pointer here
   // reads on every chart of the page, and a date shown from another chart (or pinned on the page) is a dashed rule here.
   import { untrack } from 'svelte'
@@ -14,12 +17,13 @@
   import { buildSearch } from './grammar'
   import { gridKeyParts, gridTitle, stepDate, unitLabel, type ErddapLayer } from './map/gridLayer'
   import { loc, navigate } from './router.svelte'
-  import { findItem, latestStep, readRecord, type RecordRead } from './statsRead'
+  import { findItem, latestStep, readCmemsSeries, readRecord, type RecordRead } from './statsRead'
   import { RECORD_LAYER } from './thenNow'
   import type { TilesLegend } from './map/cmems'
+  import type { ArcoAsk, Computed } from './map/arco'
   import {
     areaPath, chartAlt, chartKey, columns, cursorOf, cursorSpan, dateLabel, dayAt, dayOf, defaultPreset, dragWin, extentIndex, extentReach, extentStep, extremes, followWin, fullYears,
-    isMonthly, isoOf, isoStepDays, jumpChoices, linePath, mapDay, move, moveLabel, presetChoices, presetWin, PRESETS, readouts, sliceDrawn, snap, stepDays, stepWord, timeTicks,
+    isMonthly, isoOf, isoStepDays, jumpChoices, linePath, mapDay, move, moveLabel, presetChoices, presetWin, PRESETS, readouts, sliceDrawn, snap, stepDays, stepWord, timeTicks, toSeries,
     usual, valueAxis, valueLabel, winRange, xOf, yearsLabel, type Jump, type SliceLegend, type PresetId, type Win,
   } from './timeBar'
 
@@ -32,10 +36,12 @@
   const layer = $derived(layers.find((l) => l.id === parts?.id) ?? null)
   const vname = $derived(parts?.variable ?? layer?.variables[0]?.name ?? null)
   const variable = $derived(layer?.variables.find((v) => v.name === vname) ?? null)
-  const unit = $derived(unitLabel(variable?.unit))
-  // Copernicus Marine's tiles: their title and months
+  // Copernicus Marine's tiles: their title, months and unit
   const tiles = $derived(layerKey.startsWith('cmems:'))
   const cm = $derived(tiles ? legend?.info ?? null : null)
+  // the legend's layer is the bar's (the map hands a new legend on a little after a new layer)
+  const ready = $derived(!!cm && `cmems:${cm.dataset}:${cm.variable}` === layerKey)
+  const unit = $derived(tiles ? cm?.unit || null : unitLabel(variable?.unit))
   const title = $derived(tiles ? cm?.title ?? '' : layer && variable ? gridTitle(layer.title, variable) : (parts?.id ?? ''))
 
   // ---- the record, and the dataset's latest step ----
@@ -51,12 +57,27 @@
   const dsId = $derived(parts?.id ?? null)
   const place = $derived(placeId)
   const lkey = $derived(layerKey)
+  // a Copernicus Marine layer's level (`lvl=`, metres down; null: the top level, the one a published series is of)
+  const lvl = $derived(new URLSearchParams(loc.search).get('lvl'))
+  const depth = $derived(lvl && /^\d+(\.\d+)?$/.test(lvl) ? Number(lvl) : null)
+  // Copernicus Marine: the published series, else the computation's panel (its module once loaded, what it computes)
+  let Arco = $state.raw<typeof import('./map/arco') | null>(null)
+  let ask = $state.raw<ArcoAsk | null>(null)
+  let published = $state(false), here = $state(false)
   $effect(() => {
-    const ds = dsId, v = vname, p = place, key = lkey
+    const ds = dsId, v = vname, p = place, key = lkey, dep = depth
     void again
     const mine = ++seq
-    rec = null; status = 'loading'; offer = false; win = null; playing = false; pending = null
-    if (key.startsWith('cmems:')) { status = 'none'; return }
+    rec = null; status = 'loading'; offer = false; win = null; playing = false; pending = null; ask = null; published = here = false
+    if (key.startsWith('cmems:')) {
+      const c = /^cmems:([\w.-]+):([\w.-]+)$/.exec(key)
+      const a = c && { placeId: p, product: '', dataset: c[1], variable: c[2], depth: dep }
+      if (a && untrack(() => Arco)?.keptSeries(a)) { ask = a; return }    // computed earlier on this page: the panel gives it back at once
+      if (!c || dep !== null) { status = 'none'; return }
+      readCmemsSeries(c[1], c[2], p).then((r) => { if (mine !== seq) return; if (r) { rec = r; published = true; status = 'ok' } else status = 'none' })
+        .catch(() => { if (mine === seq) status = 'none' })
+      return
+    }
     if (!ds || !v) return
     readRecord(ds, v, p).then(async (r) => {
       if (mine !== seq) return
@@ -66,6 +87,18 @@
       if (key !== RECORD_LAYER && o?.variable) { const has = !!(await findItem(o.id, o.variable, p).catch(() => null)); if (mine === seq) offer = has }
     }).catch((e: unknown) => { if (mine === seq) { status = 'error'; message = String((e as Error)?.message ?? e) } })
   })
+  let box = $state<HTMLElement>()
+  $effect(() => {
+    const el = box, a = ask, m = Arco
+    if (el && a && m) return m.panel(el, { ask: a, ondone: computed, oncancel: () => { ask = null } })
+  })
+  async function compute() {
+    if (!cm || !ready) return
+    ask = { placeId, product: cm.product.id, dataset: cm.dataset, variable: cm.variable, depth, unit: cm.unit }
+    Arco ??= await import('./map/arco')
+  }
+  const computed = (c: Computed) => { rec = { series: toSeries(c.rows), placeId, carried: false, url: '' }; status = 'ok'; here = true }
+
   const raw = $derived(layer?.raw as Record<string, unknown> | null | undefined)
   const base = $derived(typeof raw?.['erddap:base_url'] === 'string' ? (raw['erddap:base_url'] as string) : null)
   const erddapId = $derived(typeof raw?.['erddap:dataset_id'] === 'string' ? (raw['erddap:dataset_id'] as string) : (layer?.id ?? null))
@@ -319,11 +352,15 @@
   {:else if status === 'none' || status === 'categorical' || !s}
     <p class="none">
       {#if status === 'categorical'}This layer is classes, not a quantity: its record is the share of each class, which is not charted here.
-      {:else if tiles}No series is computed for {name} from this layer: {title} is drawn as Copernicus Marine's own tiles, one month at a time.
+      {:else if tiles}No series is published for {name} from this layer{#if depth !== null}{' '}at this depth{/if}: {title} is drawn as Copernicus Marine's own tiles, one month at a time.
       {:else}No series is computed for {name} from this layer: {title} is sliced for the map one step at a time.{/if}
       The buttons above still step the map through the dataset's own {stepWord(step)} steps{#if first !== null && last !== null}, {dateLabel(first)} to {dateLabel(last)}{/if}.
       {#if offer}<button class="btn small" type="button" onclick={showRecord}>Show sea surface temperature from Coral Reef Watch, which has a record here</button>{/if}
     </p>
+    {#if ready && !ask}
+      <p class="none"><button class="btn small" type="button" onclick={compute}>Compute in your browser</button>
+        <span class="cap">The mean of the cells inside {name}, month by month, as the published series are made: read from Copernicus Marine's own data store with no login, only the parts that hold the place.</span></p>
+    {/if}
   {:else if win && whole}
     <p class="cap" aria-live="polite">Window: {dateLabel(win[0])} to {dateLabel(win[1])}{#if unit}{' · '}{unit}{/if}</p>
     <div class="plot" bind:this={plot}>
@@ -357,7 +394,7 @@
       </svg>
       </div>
       <p class="sr" id="tb-alt">{alt}</p>
-      <p class="cap">{chartKey(step, cols?.bHi.some((v, i) => v !== cols.hi[i]) ?? false, !!years)}{#if years}{' '}({yearsLabel(years)}){/if}{#if rec?.carried}{' · '}computed under the place's earlier id {rec.placeId} and read as it was{/if}</p>
+      <p class="cap">{chartKey(step, cols?.bHi.some((v, i) => v !== cols.hi[i]) ?? false, !!years)}{#if years}{' '}({yearsLabel(years)}){/if}{#if rec?.carried}{' · '}computed under the place's earlier id {rec.placeId} and read as it was{/if}{#if published && rec}{' · '}<a href={rec.url}>the series published</a> by Ocean Metrics from Copernicus Marine{:else if here}{' · '}<b>computed in this browser</b>, below{/if}</p>
 
       <p class="cap">Whole record, {dateLabel(whole[0])} to {dateLabel(whole[1])} · drag the band, or an edge to resize it</p>
       <div class="over" role="slider" tabindex="0" aria-label="Window of the chart, along the whole record"
@@ -379,6 +416,7 @@
       {/each}
     </div>
   {/if}
+  {#if Arco && ask}<div class="none" bind:this={box}></div>{/if}
 </section>
 
 <style>

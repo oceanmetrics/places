@@ -98,15 +98,36 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    grids the select offers the 30 layers of four global monthly products (the multi-year Physics Reanalysis and
    Biogeochemistry Hindcast, the Physics and Biogeochemistry Analysis and Forecast), grouped by product (`withCmemsChoices`),
    as `?layer=cmems:<monthly dataset>:<variable>`. They are Copernicus Marine's own WMTS tiles, drawn by its server for
-   the whole ocean in its own colours and range: not cut to the place, no slice, no place mean, no Then vs Now (the
-   Dashboards' compare needs a layer sliced in the browser), and the page says so under the control (`CMEMS_NOTE`), with
+   the whole ocean in its own colours and range: not cut to the place, no slice, no Then vs Now (the Dashboards' compare
+   needs a layer sliced in the browser); the place's mean is the time bar's (below: the series published for the place,
+   or one computed in this browser), and the page says so under the control (`CMEMS_NOTE`), with
    the product's DOI on the "Data:" line (`cmemsSources`) and its credit (`cmemsCredit`). The legend line is the slot's own
    (`legendLine`: the month drawn, the level, the server's colour scale, a month moved into the record). A 3-D layer has a
    Depth select (`?lvl=<metres>`, the listed level nearest; the Dashboards Map's name, where `depth=` is another thing;
    carried from page to page like `t`; a new layer drops it).
-   The period control and the time bar step over the layer's months from the product's capabilities (`cmemsInfo`), as for
-   a grid with no computed series; a product's capabilities are read once a page (`capsFetch`), shared by the slot, the
-   control and the bar. **An old link to a removed grid** (`?layer=grid:cmems_salinity:so`, or any key of
+   The period control and the time bar step over the layer's months from the product's capabilities (`cmemsInfo`, which
+   also hands the bar the dataset, the variable, its unit in words and its level); a product's capabilities are read once
+   a page (`capsFetch`), shared by the slot, the control and the bar.
+   **The place’s series of a tile layer** (0.9.0): the time bar reads the series the indicators' producer published for the
+   place (`statsRead.ts` `readCmemsSeries`: `store('indicators/producers/cmems/')<dataset>/<variable>/<place id, ':' as
+   '-'>/data.parquet`, its month rows, under the place's id or its earlier one; the top level only) and charts it like any
+   record, with a link to the file. With none published (any place but the sanctuaries computed so far, or a level asked
+   with `lvl=`), the bar offers **Compute in your browser**: `map/arco.ts`, a lazy chunk with
+   `@oceanmetrics/engine/cmems-arco` (engine 0.3.0), reads the place's polygon as the gazetteer publishes it, finds the
+   dataset in Copernicus Marine's STAC and reads, anonymously over HTTPS, only the chunks of its ARCO Zarr store that hold
+   the place; the mean of the cells whose centres fall inside, per month, with their SD, by om-extract's own rule (the
+   published series' rule: the engine's live test finds the Florida Keys equal to the last bit). Under the bar a line says
+   what it is doing ("Reading the data: 7 of 18 pieces, 3.7 MB…") with Cancel; then the series is charted, the caption
+   says "computed in this browser", and under the bar a line names the dataset version, the read time, the cells and the
+   level, with **Download CSV** (the engine's `seriesCsv`: one row a month, each naming the place, dataset, version,
+   variable, unit and level) and **Where it comes from** (product and DOI, dataset version and its catalogue item, the
+   store and its Last-Modified, the read: pieces, MB, requests; cells, steps, method, citation, engine). A failure says
+   what in words (`arcoWords.ts`: a place smaller than the grid, land, a store that refused, a place too large) with Try
+   again. A series computed once is kept for the page (another date, a layer switched away and back). The panel is plain
+   DOM, not a Svelte component: a component in that chunk made the bundler split the places client out of the first load
+   (+1.5 kB on the entry line). Measured on 2026-12-21 (Chrome, this machine, the Senegal EEZ `MRGID:8371`, the whole
+   record, 1993-01 to 2026-10, 1,867 cells, 18 pieces): sea temperature 2.8 to 3.4 s (5.0 s once at phone size) and
+   12.5 MB, salinity 2.3 to 3.0 s and 9.6 MB, at 1440 and 390 px alike. **An old link to a removed grid** (`?layer=grid:cmems_salinity:so`, or any key of
    `GRID_TO_CMEMS`: the 30 variables of the ten `cmems_*` grids USF IMaRS's ERDDAP no longer serves; `erddap:` keys too)
    opens its tile equivalent: the map rewrites the address with `replaceState` (`gridToCmems`, `t` kept), and those grids
    are no longer listed. `cmems.ts` is a lazy chunk of its own (the `cmems` size line), loaded by the control, by the map
@@ -523,14 +544,15 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 |---|---|--:|--:|
 | entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs (since 0.7.0 with the shared search rules, `@oceanmetrics/places/search`), the indicator cards, the range reader and the search (0.2.0) | 171.2 kB (0.8.0, 2026-12-21, built with an analytics id as the deploy is; 171.9 kB in 0.7.0) | 172 kB |
 | map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 305.7 kB (2026-12-20, with the slot factory that had sat in the entry) | 330 kB |
-| engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice) | 63.2 kB | 70 kB |
-| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, and since 0.3.0 the grid extents read), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.3 kB, and the page's cursor state it shares with the `cursor` chunk) | 35.2 kB (0.8.0) | 36 kB |
+| engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice); since 0.9.0 also the engine's modules it shares with `arco` (the patient fetch, the lobes, the WKB reader: 2.1 kB) | 65.5 kB (0.9.0) | 70 kB |
+| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, and since 0.3.0 the grid extents read), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.3 kB, and the page's cursor state it shares with the `cursor` chunk) | 36.3 kB (0.9.0) | 37 kB |
 | CSS | the site's styles: the first load's and those of the lazy chunks under the map (the control with its phone sheet 0.8 kB, the time bar 0.95 kB) | 5.2 kB (0.8.0: the metric rows' styles moved to the `cursor` line) | 5.7 kB |
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
 | regions | the layer page's places by region (`LayerRegions.svelte` with `layerRegions.ts`), its JS and its stylesheet (0.4.0) | 2.0 kB (1.8 JS, 0.2 CSS) | 2.5 kB |
 | cmems | Copernicus Marine's tiles under the place map (`map/cmems.ts` with `@oceanmetrics/map/cmems`: the 30 layers, `GRID_TO_CMEMS`, the WMTS kind), loaded by the control under the map, the map and the time bar (0.5.0) | 7.5 kB | 8.5 kB |
 | places-ui | the place search (`searchIndex.ts`: the computed copy first, the hit words) and the layer list's tree (`layerTree.ts`), with the place picker's rules they share (`@oceanmetrics/places-ui`, 0.6.0) | 2.5 kB (0.7.0: rules 1.6, search 0.7, tree 0.2) | 3.2 kB |
 | cursor | the place page's time cursor (`src/lib/cursor/` with `cursor.ts`): the metric rows with their records, the OBIS decades, the bar that says the date; its JS and its stylesheets (0.8.0) | 8.5 kB (7.0 JS, 1.5 CSS) | 9.5 kB |
+| arco | a place's Copernicus Marine series computed in the browser (`map/arco.ts` with `arcoWords.ts` and `@oceanmetrics/engine/cmems-arco`: the STAC lookup, the Zarr and blosc-lz4 reader, the centre rule, the panel), loaded by the time bar's "Compute in your browser" (0.9.0) | 9.3 kB | 13 kB |
 
 Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 kB: the bar is a lazy chunk of 10.0 kB
 (`TimeBar.svelte` with its rules and the statistics reader) beside the 21.2 kB the line held once the control under the
@@ -600,6 +622,13 @@ pointer, a period from another record shaded) and the page's cursor state it sha
 the bar from the place page with a lazy import of its own: one more dynamic import from the page made the bundler split
 the client's shared modules into a chunk the entry loads up front, +0.9 kB on the entry line, so the bar is mounted by
 the metric rows instead.
+
+0.9.0 (2026-12-21) added a line, **arco** (13 kB, about 1.4 times its 9.3 kB), and raised **rest JS** 36 -> 37 kB. The computation is a
+chunk of its own, loaded on the button; the engine modules it shares with the grid slice became a chunk of their own and
+stay on the engine line (64.5 -> 65.5 kB). The time bar took the published series' read, the button and the panel's slot
+(rest JS 34.6 -> 35.8 kB alone; with the cursor of 0.8.0 beside it 36.3 kB, over 36, hence the raise). The entry is unchanged (171.86 kB) and the CSS too (the panel has no stylesheet). A first
+version drew the panel as a Svelte component in the lazy chunk: the bundler then split the places client and its search
+rules out of the entry into two chunks of their own (+1.5 kB, 173.4 kB, over), so the panel is plain DOM in `arco.ts`.
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG

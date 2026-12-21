@@ -4,7 +4,7 @@
 import { parquetMetadata, parquetReadObjects } from 'hyparquet'
 import { compressors } from 'hyparquet-compressors'
 import { store } from './storage'
-import { dayOf, itemUrls, recordUrl, toSeries, type Series, type StatsItem } from './timeBar'
+import { cmemsSeriesUrls, dayOf, itemUrls, publishedRows, recordUrl, toSeries, type Series, type StatsItem } from './timeBar'
 
 /** the precomputed place statistics on the storage host */
 export const STATS = store('gazetteer/stats/')
@@ -52,6 +52,24 @@ export async function readRecord(dataset: string, variable: string, placeId: str
   const have = new Set(parquetMetadata(file).schema.map((c) => c.name))
   const rows = await parquetReadObjects({ file, columns: WANT.filter((c) => have.has(c)), compressors })
   return { series: toSeries(rows as { date: unknown }[]), placeId: found.placeId, carried: found.placeId !== placeId, url }
+}
+
+/** the Copernicus Marine series published by the indicators' producer (om-extract, the same rule the browser computes) */
+export const CMEMS_SERIES = store('indicators/producers/cmems/')
+
+/**
+ * the published Copernicus Marine series of a place (its top level), under its own id or an earlier one; null when none
+ * is published (404; a bucket host answers 403). any other failure is thrown
+ */
+export async function readCmemsSeries(dataset: string, variable: string, placeId: string, fetchFn: typeof fetch = fetch, root = CMEMS_SERIES): Promise<RecordRead | null> {
+  for (const c of cmemsSeriesUrls(root, dataset, variable, placeId)) {
+    const r = await fetchFn(c.url)
+    if (r.status === 404 || r.status === 403) continue
+    if (!r.ok) throw new Error(`the published series did not answer (HTTP ${r.status})`)
+    const rows = await parquetReadObjects({ file: await r.arrayBuffer(), columns: ['time_grain', 'time', 'value', 'sd'], compressors })
+    return { series: toSeries(publishedRows(rows as { time_grain?: unknown }[])), placeId: c.placeId, carried: c.placeId !== placeId, url: c.url }
+  }
+  return null
 }
 
 /** the day of a dataset's latest step, asked of its own server (`time[last]`, one value); null when it does not say */

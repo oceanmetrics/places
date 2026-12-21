@@ -90,4 +90,17 @@ describe('the first load', () => {
   it('never imports the place page\'s time cursor, its rules or its state: a lazy chunk with its own size line (0.8.0)', () => {
     expect(names.filter((n) => n === 'lib/cursor.ts' || n.startsWith('lib/cursor/'))).toEqual([])
   })
+  it('never imports the browser\'s Copernicus Marine computation: a lazy chunk with its own size line, loaded on "Compute in your browser" (0.9.0)', () => {
+    expect(names.filter((n) => /^lib\/map\/arco(Words)?\.ts$/.test(n))).toEqual([])
+    expect([...packages].filter((p) => p.startsWith('@oceanmetrics/engine'))).toEqual([])
+  })
+})
+
+describe('the time bar', () => {
+  it('reaches the computation only by import(): "Compute in your browser" loads it, the bar does not', () => {
+    const { files, packages } = firstLoad(resolve(SRC, 'lib/TimeBar.svelte'))
+    expect([...files].map((f) => f.slice(SRC.length + 1)).filter((n) => n.startsWith('lib/map/arco'))).toEqual([])
+    expect([...packages].filter((p) => p.startsWith('@oceanmetrics/engine'))).toEqual([])
+    expect(readFileSync(resolve(SRC, 'lib/TimeBar.svelte'), 'utf8')).toContain("await import('./map/arco')")
+  })
 })

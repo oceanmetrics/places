@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parquetWriteBuffer } from 'hyparquet-writer'
-import { findItem, latestStep, readRecord } from './statsRead'
+import { findItem, latestStep, readCmemsSeries, readRecord } from './statsRead'
 import { dayOf, isoOf } from './timeBar'
 
 const ROOT = 'https://storage.example/gazetteer/stats/'
@@ -94,5 +94,45 @@ describe('a dataset\'s latest step', () => {
     expect(await latestStep('https://erddap.example/erddap', 'dhw_5km', store({}).fetchFn)).toBeNull()
     expect(await latestStep('https://erddap.example/erddap', 'dhw_5km', store({ [URL_]: { table: { rows: [] } } }).fetchFn)).toBeNull()
     expect(await latestStep('https://erddap.example/erddap', 'dhw_5km', (async () => { throw new TypeError('network') }) as unknown as typeof fetch)).toBeNull()
+  })
+})
+
+// a published Copernicus Marine file as the indicators' producer writes it (om-extract): a TIMESTAMP, the grain, the value
+// and the SD, year rows beside the month rows
+function cmemsFile(): ArrayBuffer {
+  const col = (name: string, type: 'INT64' | 'DOUBLE' | 'BYTE_ARRAY', extra: Record<string, unknown> = {}) => ({ name, type, repetition_type: 'OPTIONAL' as const, ...extra })
+  const schema = [
+    col('place_id', 'BYTE_ARRAY', { converted_type: 'UTF8' }), col('time_grain', 'BYTE_ARRAY', { converted_type: 'UTF8' }),
+    col('time', 'INT64', { converted_type: 'TIMESTAMP_MILLIS' }), col('value', 'DOUBLE'), col('sd', 'DOUBLE'),
+  ]
+  const at = (d: string) => new Date(`${d}T00:00:00Z`)
+  const columnData = [
+    { name: 'place_id', data: ['ONMS:FKNMS', 'ONMS:FKNMS', 'ONMS:FKNMS'] },
+    { name: 'time_grain', data: ['year', 'month', 'month'] },
+    { name: 'time', data: [at('2025-01-01'), at('2025-01-01'), at('2025-02-01')] },
+    { name: 'value', data: [26.5, 24.1, 23.8] },
+    { name: 'sd', data: [null, 0.6, 0.7] },
+  ]
+  return parquetWriteBuffer({ columnData, schema: [{ name: 'root', num_children: schema.length }, ...schema] as never, codec: 'UNCOMPRESSED' })
+}
+
+describe('the published Copernicus Marine series of a place', () => {
+  const CM = 'https://storage.example/indicators/producers/cmems/'
+  const DS = 'cmems_mod_glo_phy_my_0.083deg_P1M-m'
+  it('reads the month rows of the place\'s file (the year rows are not steps)', async () => {
+    const s = store({ [`${CM}${DS}/thetao/ONMS-FKNMS/data.parquet`]: cmemsFile() })
+    const r = await readCmemsSeries(DS, 'thetao', 'ONMS:FKNMS', s.fetchFn, CM)
+    expect(r && [Array.from(r.series.day, isoOf), Array.from(r.series.value), Array.from(r.series.sd)]).toEqual([['2025-01-01', '2025-02-01'], [24.1, 23.8], [0.6, 0.7]])
+    expect(r).toMatchObject({ placeId: 'ONMS:FKNMS', carried: false, url: `${CM}${DS}/thetao/ONMS-FKNMS/data.parquet` })
+  })
+  it('then under the place\'s earlier id; null when neither is published, so the browser can compute it', async () => {
+    const s = store({ [`${CM}${DS}/thetao/NMS-FKNMS/data.parquet`]: cmemsFile() })
+    expect(await readCmemsSeries(DS, 'thetao', 'ONMS:FKNMS', s.fetchFn, CM)).toMatchObject({ placeId: 'NMS:FKNMS', carried: true })
+    expect(s.asked).toEqual([`${CM}${DS}/thetao/ONMS-FKNMS/data.parquet`, `${CM}${DS}/thetao/NMS-FKNMS/data.parquet`])
+    expect(await readCmemsSeries(DS, 'thetao', 'MRGID:8371', store({}).fetchFn, CM)).toBeNull()
+    expect(await readCmemsSeries(DS, 'thetao', 'MRGID:8371', store({ [`${CM}${DS}/thetao/MRGID-8371/data.parquet`]: 403 }).fetchFn, CM)).toBeNull()
+  })
+  it('a store that fails is an error, never "not published"', async () => {
+    await expect(readCmemsSeries(DS, 'thetao', 'MRGID:8371', store({ [`${CM}${DS}/thetao/MRGID-8371/data.parquet`]: 503 }).fetchFn, CM)).rejects.toThrow('HTTP 503')
   })
 })
