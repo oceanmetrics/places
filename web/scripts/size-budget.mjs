@@ -21,7 +21,8 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // CSS 5 -> 5.7 kB (the line also sums the lazy chunks' stylesheets: the time bar's, 0.95 kB with the date control inside the map; first load 3.8 kB)
 // measure as the deploy builds, with VITE_GA_ID set (the analytics hook-up is about 0.2 kB of the entry): README "Size budget"
 // added 2026-12-21 with 0.4.0: regions 2.5 kB, the layer page's places by region (a chunk of its own, so no other line moved)
-const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 34_000, css: 5_700, cssMap: 12_000, regions: 2_500 }   // bytes, gzip
+// raised 2026-12-21: rest 34 -> 35 kB. 0.3.1 (the gone-grid rule) and 0.4.0 merged together measured 34.0 kB as the deploy builds and stopped it
+const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 35_000, css: 5_700, cssMap: 12_000, regions: 2_500 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))

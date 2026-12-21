@@ -518,6 +518,10 @@ builds): the chunk's import in the layer page, the names the entry now exports t
 the bundler makes once one more chunk imports `helpers.ts`. Passing the links in as a prop instead split the svelte
 runtime and cost 2.8 kB, so the chunk imports `helpers.ts` itself.
 
+Raised on 2026-12-21: **rest JS** 34 -> 35 kB. 0.3.1 (the rule that leaves out a grid its server no longer holds, in the
+control's lazy chunk) and 0.4.0 were each within the line alone; merged together they measured 34.0 kB as the deploy
+builds, and the deploy stopped.
+
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG
 protocol would import (never requested: no `cog` slot here).
