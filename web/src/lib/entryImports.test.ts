@@ -87,4 +87,7 @@ describe('the first load', () => {
   it('never imports the layer page\'s places by region: a lazy chunk with its own size line (0.4.0)', () => {
     expect(names.filter((n) => n === 'lib/LayerRegions.svelte' || n === 'lib/layerRegions.ts')).toEqual([])
   })
+  it('never imports the place page\'s time cursor, its rules or its state: a lazy chunk with its own size line (0.8.0)', () => {
+    expect(names.filter((n) => n === 'lib/cursor.ts' || n.startsWith('lib/cursor/'))).toEqual([])
+  })
 })

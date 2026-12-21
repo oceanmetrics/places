@@ -64,8 +64,13 @@ with the indicators viewer; `web/src/lib/indicators.ts` only wires it) and bring
 `cmems` kind, Copernicus Marine's tiles, from its `@oceanmetrics/map/cmems` entry in the lazy `web/src/lib/map/cmems.ts`; its tiers
 are read from the storage host: `web/src/lib/map/basemap.ts`) and
 `@oceanmetrics/engine` ^0.1.1 the grid slice in DuckDB-WASM 1.32 (pinned exactly; a lazy chunk). The Place page's rules are
-plain tested modules in `web/src/lib/` (`map/gridLayer.ts`, `map/layerControl.ts`, `map/gridStep.ts`, `layers.ts`, `species.ts`, `reports.ts`, `downloads.ts`); the
-components only draw them.
+plain tested modules in `web/src/lib/` (`map/gridLayer.ts`, `map/layerControl.ts`, `map/gridStep.ts`, `layers.ts`, `species.ts`, `reports.ts`, `downloads.ts`,
+`cursor.ts`); the components only draw them. **One time cursor per page** (web 0.8.0, `web/src/lib/cursor.ts`): the metric rows'
+records, the OBIS decades and the time bar read one date, tied to the map's `t`; the rule is a tested copy of the Dashboards
+viewer's `viewer/src/lib/cursor.ts` (no platform package holds it yet), so a change to how a record reads a date is made in both
+with their tests. A pin moves the map only from a chart of the layer's grain (`pinTo`), else it stays on the page (`cursor/page.svelte.ts`,
+no query key). The cursor's components are the lazy chunk `web/src/lib/cursor/` with a size line of its own (`cursor`);
+the first load imports none of it (`entryImports.test.ts`).
 
 ```sh
 # the client is tested in its own repo (oceanmetrics/platform: npm test && npm run typecheck)

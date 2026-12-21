@@ -263,6 +263,17 @@ export function dragWin(w: Win, part: 'band' | 'start' | 'end', delta: number, f
 // ---- the chart's scales ----
 
 /** the x of a day in a window drawn `width` wide (the middle when the window is one day) */
+/**
+ * the days a cursor from another chart of the page covers, clipped to the window (null when it falls outside it): a day is
+ * one day, a month, a year or a decade all of theirs, so a year pinned on a metric's record shades its year on this chart
+ */
+export function cursorSpan(c: { t: string; grain: string } | null, [a, b]: Win): Win | null {
+  if (!c || c.grain === 'all') return null
+  const y = +c.t.slice(0, 4), d0 = dayOf(c.t)
+  const d1 = c.grain === 'day' ? d0 : c.grain === 'month' ? addMonths(d0, 1) - 1 : dayOf(`${y + (c.grain === 'decade' ? 10 : 1)}-01-01`) - 1
+  return d1 < a || d0 > b ? null : [Math.max(d0, a), Math.min(d1, b)]
+}
+
 export const xOf = (day: number, [a, b]: Win, width: number): number => (b === a ? width / 2 : ((day - a) / (b - a)) * width)
 /** the day at an x, the inverse of `xOf`, kept inside the window */
 export const dayAt = (x: number, [a, b]: Win, width: number): number => Math.round(a + (Math.min(Math.max(x, 0), width) / (width || 1)) * (b - a))

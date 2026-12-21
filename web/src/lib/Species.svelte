@@ -1,7 +1,8 @@
 <script lang="ts">
   // the Species section: OBIS records and species counted on the place's own polygon (the obis-h3 release's place_exact:
   // indicators.parquet and the per-species species.parquet), and the AquaMaps species suitable in the place's 0.05 degree cells (the atlas's `atlas:cell_species` tiles). the rules are
-  // species.ts (tested); the reads are speciesRead.ts, a lazy chunk. this only draws.
+  // species.ts (tested); the reads are speciesRead.ts, a lazy chunk. this only draws. the decades, on the page's time cursor,
+  // are a lazy chunk of their own (cursor/Decades.svelte).
   import CopyButton from './CopyButton.svelte'
   import { ATLAS_APP, atlasHref } from './layers'
   import { placeObisUrl } from './obisLink'
@@ -14,10 +15,12 @@
 
   // `eov` and `taxon` are the query string's (grammar.ts), `onfilter` writes them back: the URL is the state
   // `targets`: where the place's exact counts may be (species.ts `obisTargets`); `collTitle` names a collection in words
-  let { placeId, name, geometry, bbox, targets, coll = null, collTitle = (c: string) => c, eov = null, taxon = null, onfilter = () => {} }: {
+  let { placeId, name, geometry, bbox, targets, coll = null, collTitle = (c: string) => c, eov = null, taxon = null, onfilter = () => {}, t = null, layerGrain = null }: {
     placeId: string; name: string; geometry: { type: string; coordinates: unknown } | null; bbox: number[] | null; targets: ObisTarget[]
     coll?: string | null; collTitle?: (coll: string) => string
     eov?: string | null; taxon?: string | null; onfilter?: (v: { eov?: string | null; taxon?: string | null }) => void
+    /** the map's date and the grain of the layer under the map: the decades' time cursor */
+    t?: string | null; layerGrain?: 'month' | 'day' | null
   } = $props()
 
   let obis = $state<{ phase: 'loading' | 'ok' | 'none' | 'error'; r: ObisResult | null; none: ObisNone | null; msg: string }>({ phase: 'loading', r: null, none: null, msg: '' })
@@ -125,14 +128,7 @@
     <p>{obisLine(s)}</p>
     {#if fromLine}<p class="muted">{fromLine}</p>{/if}
     {#if s.decades.length}
-      <div class="scroll">
-        <table class="kv dec">
-          <thead><tr><th>Decade</th><th>Records</th><th>Species</th><th>ES(50)</th></tr></thead>
-          <tbody>
-            {#each s.decades as d (d.decade)}<tr><td>{d.decade}s</td><td>{int(d.n)}</td><td>{int(d.sp)}</td><td>{d.es == null ? '–' : d.es.toFixed(1)}</td></tr>{/each}
-          </tbody>
-        </table>
-      </div>
+      {#await import('./cursor/Decades.svelte') then m}<m.default decades={s.decades} {t} {layerGrain} />{/await}
     {/if}
     {#if s.byEov.length}<p class="muted">By EOV group, every year: {s.byEov.map((e) => `${eovLabel(e.eov)} ${int(e.sp)} species`).join(', ')}.</p>{/if}
     <p class="muted">Counted point-in-polygon on this place's own boundary (exact, not by hexagon) from obis-h3 release {obis.r.release.release}
@@ -269,11 +265,9 @@
   h3 { margin: 12px 0 4px; font-size: 1rem; }
   h4 { margin: 12px 0 4px; font-size: .95rem; }
   .scroll { overflow-x: auto; max-width: 100%; }
-  .dec, .sp { font-size: 13px; }
-  .dec { width: auto; }
-  .dec th, .sp th { width: auto; padding-right: 16px; }
-  .dec td, .sp td { overflow-wrap: anywhere; }
-  .sp { width: 100%; }
+  .sp { font-size: 13px; width: 100%; }
+  .sp th { width: auto; padding-right: 16px; }
+  .sp td { overflow-wrap: anywhere; }
   .sp .n { white-space: nowrap; }
   .osp .grp { display: block; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
