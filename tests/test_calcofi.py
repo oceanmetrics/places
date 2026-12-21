@@ -65,6 +65,22 @@ def test_core_keys_are_the_station_placemarks_only():
   assert CORE == {"093.3 026.7", "093.3 028.0", "093.3 030.0", "091.7 026.4"}
 
 
+def test_an_html_page_is_not_a_station_table():
+  """regression (2026-12-21): calcofi.org answered the old /downloads/ URL with HTTP 404 and a Drupal page, read as a
+  CSV without a Line column (KeyError: 'Line')."""
+  html = '<!DOCTYPE html>\n<html lang="en" dir="ltr">\n<head><title>Page not found | CalCOFI</title></head></html>\n'
+  with pytest.raises(ValueError, match=r"not a station table \(got HTML\?\): no column\(s\) Line, Sta, Lat \(dec\), "
+                                       r"Lon \(dec\), Order Occ in its first line '<!DOCTYPE html>'"):
+    calcofi.parse_station_order(html)
+
+
+def test_a_table_without_the_station_columns_is_refused():
+  """another CSV of the page (Navy_Stations.csv has no `Order Occ`) is not the station table either."""
+  with pytest.raises(ValueError, match=r"no column\(s\) Order Occ in its first line 'Line,Sta,Lat \(dec\),Lon \(dec\)'"):
+    calcofi.parse_station_order("Line,Sta,Lat (dec),Lon (dec)\n93.3,30,32.8,-117.5\n")
+  assert calcofi.parse_station_order("\ufeff" + CSV.split("\n", 1)[0] + "\n") == []   # a header alone: no stations
+
+
 # stations ---------------------------------------------------------------------------------------------------------
 
 def test_known_station_coordinates_line_93_3_station_30():
@@ -168,6 +184,146 @@ def test_default_styles_follow_the_geometry_type():
   assert [l["type"] for l in style_json("x", 5)["layers"]] == ["fill", "line"]
 
 
+# the station page ---------------------------------------------------------------------------------------------------
+# the Station Positions page as calcofi.org (Drupal) serves it: root-relative links into a dated folder
+PAGE = "https://calcofi.example/cruises/station-positions"
+PAGE_HTML = """<html><body><h1>Station Positions</h1>
+<a href="/system/files/2026-06/CalCOFI_113StationMap.kml">113 stations (KML)</a>
+<a href="/system/files/2026-06/CalCOFI_75StandardStations.kml">75 standard stations (KML)</a>
+<a href="/system/files/2026-06/CalCOFIStationOrder.csv">Station order (CSV)</a>
+<a href="/system/files/2026-06/Navy_Stations.csv">Navy stations</a>
+<a href="https://sccoos.org/kml/calcofi_sccoos.kml">SCCOOS</a></body></html>"""
+NAMES = ["CalCOFIStationOrder.csv", "CalCOFI_75StandardStations.kml"]
+FALLBACK = {"url": "https://calcofi.example/system/files/2026-06/CalCOFIStationOrder.csv",
+            "core_url": "https://calcofi.example/system/files/2026-06/CalCOFI_75StandardStations.kml"}
+
+
+def page_src(**kw):
+  return {"kind": "calcofi_positions", "page": PAGE, "file": NAMES[0], "core_file": NAMES[1], "product": "stations",
+          **FALLBACK, **kw}
+
+
+class R:
+  def __init__(self, body=b"", status=200, headers=None):
+    self.content, self.status_code, self.headers, self.history = body, status, headers or {}, []
+
+  def raise_for_status(self):
+    if self.status_code >= 400:
+      import requests
+      raise requests.HTTPError(f"HTTP {self.status_code}", response=self)
+
+  def iter_content(self, n):
+    yield self.content
+
+  def close(self):
+    pass
+
+  def __enter__(self):
+    return self
+
+  def __exit__(self, *a):
+    pass
+
+
+class Calcofi:
+  """a fake calcofi.org: the station page (or a 404 for it), and each file at its url with a Last-Modified."""
+  def __init__(self, html=PAGE_HTML, files=None, page_status=200):
+    self.html, self.page_status, self.urls = html, page_status, []
+    self.files = files if files is not None else {
+      "https://calcofi.example/system/files/2026-06/CalCOFIStationOrder.csv": CSV.encode(),
+      "https://calcofi.example/system/files/2026-06/CalCOFI_75StandardStations.kml": KML.encode()}
+
+  def get(self, url, **kw):
+    self.urls.append(url)
+    if url == PAGE:
+      return R(self.html.encode(), self.page_status)
+    if url not in self.files:
+      return R(b"<!DOCTYPE html><html>Page not found</html>", 404)
+    body = self.files[url]
+    return R(body, headers={"Content-Length": str(len(body)), "Last-Modified": "Mon, 01 Jun 2026 22:46:06 GMT"})
+
+
+@pytest.fixture
+def no_wait(monkeypatch):
+  monkeypatch.setattr("gazetteer.fetch.time.sleep", lambda s: None)
+
+
+def test_the_files_are_found_on_the_page_by_name():
+  assert calcofi.find_links(PAGE_HTML, PAGE, NAMES) == dict(zip(NAMES, FALLBACK.values())) and calcofi.find_links("<a href='x.pdf'>", PAGE, NAMES[:1]) == {
+    NAMES[0]: None}
+
+
+def test_a_new_dated_folder_and_drupals_renamed_copy_are_followed():
+  html = PAGE_HTML.replace("2026-06/CalCOFIStationOrder.csv", "2027-03/CalCOFIStationOrder_0.csv")
+  assert calcofi.find_links(html, PAGE, NAMES)[NAMES[0]] == "https://calcofi.example/system/files/2027-03/CalCOFIStationOrder_0.csv"
+  assert calcofi.same_file("calcofistationorder.CSV", NAMES[0]) and not calcofi.same_file("CalCOFIStationOrder_old.csv", NAMES[0])
+
+
+def test_two_links_to_one_file_are_an_error_not_a_guess():
+  html = PAGE_HTML + '<a href="/system/files/2027-03/CalCOFIStationOrder.csv">new</a>'
+  with pytest.raises(ValueError, match="2 links to CalCOFIStationOrder.csv .*2026-06.*2027-03"):
+    calcofi.find_links(html, PAGE, NAMES)
+
+
+def test_station_files_come_from_the_page():
+  got = calcofi.station_files(page_src(url="https://old.example/a.csv", core_url="https://old.example/b.kml"), Calcofi())
+  assert got == {**FALLBACK, "links": {NAMES[0]: "page", NAMES[1]: "page"}, "note": None}
+
+
+def test_a_file_the_page_no_longer_links_comes_from_the_configured_url():
+  html = PAGE_HTML.replace("CalCOFI_75StandardStations.kml", "CalCOFI_75Stations_2027.kml")
+  got = calcofi.station_files(page_src(core_url="https://calcofi.example/kept.kml"), Calcofi(html))
+  assert (got["core_url"], got["links"][NAMES[1]], got["links"][NAMES[0]]) == ("https://calcofi.example/kept.kml", "fallback", "page")
+  assert got["note"] == "the station page links no CalCOFI_75StandardStations.kml: the configured url"
+
+
+def test_an_unreadable_page_falls_back_to_both_configured_urls(no_wait):
+  got = calcofi.station_files(page_src(), Calcofi(page_status=404))
+  assert {k: got[k] for k in FALLBACK} == FALLBACK and set(got["links"].values()) == {"fallback"}
+  assert got["note"].startswith("the station page was not read (GET https://calcofi.example/cruises/station-positions failed")
+
+
+def test_a_source_without_a_page_reads_its_urls():
+  s = Calcofi()
+  got = calcofi.station_files({k: v for k, v in page_src().items() if k not in ("page", "file", "core_file")}, s)
+  assert ({k: got[k] for k in FALLBACK}, got["note"], s.urls) == (FALLBACK, None, [])
+
+
+def test_the_build_reads_the_files_the_page_links(tmp_path):
+  s = Calcofi()
+  res = calcofi.fetch_calcofi(page_src(url="https://gone.example/CalCOFIStationOrder.csv", expected_count=6), tmp_path, s=s)
+  assert res.record_count == 6 and res.source_url == FALLBACK["url"] and res.data_last_edit == "2026-06-01T22:46:06Z"
+  assert (res.extra["source_page"], res.extra["links"], res.extra["links_note"]) == (PAGE, {NAMES[0]: "page", NAMES[1]: "page"}, None)
+  assert res.extra["core_75_source"] == FALLBACK["core_url"] and "https://gone.example/CalCOFIStationOrder.csv" not in s.urls
+
+
+def test_the_build_stops_on_a_moved_file_instead_of_reading_its_404_page(tmp_path):
+  s = Calcofi(html="<html>no links</html>", files={})
+  with pytest.raises(Exception, match="404"):
+    calcofi.fetch_calcofi(page_src(), tmp_path, s=s)
+
+
+def test_detect_compares_the_bytes_of_both_files_where_the_page_links_them():
+  """calcofi.org's new site (2026) serves the same bytes from new URLs with a new Last-Modified: unchanged. a changed
+  KML is a change too."""
+  import hashlib
+  from gazetteer import pipeline
+  p = calcofi.probe_calcofi(Calcofi(), page_src(url="https://gone.example/CalCOFIStationOrder.csv"))
+  same = hashlib.sha256(CSV.encode() + KML.encode()).hexdigest()
+  assert p == {"data_last_edit": None, "record_count": None, "checksum": same}
+  old = {"sources": [{"checksum": same, "http": {"etag": '"21b0-5d76164d7a3de"', "content_length": 8624,
+                                                 "last_modified": "Sun, 06 Feb 2022 22:56:27 GMT"}}]}
+  assert pipeline.changed_sources({}, old, [p]) is None
+  kml2 = KML.replace("093.3 030.0", "093.3 035.0")
+  s = Calcofi(files={FALLBACK["url"]: CSV.encode(), FALLBACK["core_url"]: kml2.encode()})
+  assert pipeline.changed_sources({}, old, [calcofi.probe_calcofi(s, page_src())]) == "payload checksum changed"
+
+
+def test_the_checksum_of_the_probe_is_the_checksum_of_the_build(tmp_path):
+  res = calcofi.fetch_calcofi(page_src(expected_count=6), tmp_path, s=Calcofi())
+  assert calcofi.probe_calcofi(Calcofi(), page_src())["checksum"] == res.checksum
+
+
 # config -----------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("cfg,gt,pt", [(ST, "Point", "station"), (LN, "LineString", "transect")])
@@ -177,6 +333,24 @@ def test_licence_attribution_and_types_are_recorded(cfg, gt, pt):
   assert "data-usage-policy" in cfg["license_note"]
   assert cfg["geometry_type"] == gt and cfg["place_type"] == pt and cfg["authority"] == "CALCOFI"
   assert cfg["sources"][0]["kind"] == "calcofi_positions" and cfg["sources"][0]["url"].startswith("https://calcofi.org/")
+
+
+@pytest.mark.parametrize("cfg", [ST, LN])
+def test_both_collections_find_their_files_on_the_station_page(cfg):
+  src = cfg["sources"][0]
+  assert (src["page"], src["file"], src["core_file"]) == ("https://calcofi.org/cruises/station-positions", *NAMES)
+  assert cfg["source_page"] == src["page"] and "/downloads/" not in src["url"] + src["core_url"]
+
+
+def test_config_checks_the_page_source():
+  base = {k: v for k, v in ST.items() if not k.startswith("_")}
+  src = base["sources"][0]
+  for bad, msg in (({"file": ""}, "file must be the file name the page links"),
+                   ({"url": "https://calcofi.org/x/Navy_Stations.csv"}, "is not a link to CalCOFIStationOrder.csv"),
+                   ({"core_url": None}, "core_url missing")):
+    with pytest.raises(ValueError, match=msg):
+      validate_config({**base, "sources": [{**src, **bad}]}, "t")
+  validate_config({**base, "sources": [{**src, "url": "https://calcofi.org/system/files/2027-03/CalCOFIStationOrder_0.csv"}]}, "t")
 
 
 def test_config_rejects_an_unknown_geometry_type():
@@ -253,6 +427,10 @@ def test_staged_every_station_lies_on_its_line_within_a_kilometre():
 @pytest.mark.network
 def test_live_station_table_still_has_the_known_row():
   import requests
-  text = requests.get(ST["sources"][0]["url"], timeout=60).text
-  by = {(r["line"], r["station"]): r for r in calcofi.parse_station_order(text)}
+  from gazetteer.fetch import session
+  files = calcofi.station_files(ST["sources"][0], session())
+  assert files["links"] == {NAMES[0]: "page", NAMES[1]: "page"}, files["note"]   # the page still links both files
+  r = requests.get(files["url"], timeout=60)
+  r.raise_for_status()
+  by = {(r["line"], r["station"]): r for r in calcofi.parse_station_order(r.text)}
   assert len(by) == 113 and (by[(93.3, 30.0)]["lat"], by[(93.3, 30.0)]["lon"]) == (32.84637, -117.53122)
