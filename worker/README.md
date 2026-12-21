@@ -20,7 +20,7 @@ Which paths are served (`target()` in `src/paths.ts`):
 
 | Request path | Result |
 |---|---|
-| `/gazetteer/...`, `/indicators/...`, `/atlas/...`, `/obis-h3/...`, `/basemap/...`, `/marine-atlas/...`, `/issues/...` | served from `BUCKET` (`oceanmetrics-io-public-enam`), gated by type (next table) |
+| `/gazetteer/...`, `/indicators/...`, `/atlas/...`, `/obis-h3/...`, `/basemap/...`, `/marine-atlas/...`, `/issues/...`, `/videos/...` (the site's films) | served from `BUCKET` (`oceanmetrics-io-public-enam`), gated by type (next table) |
 | `/index.html`, `/README.md` (and `/`, which reads `index.html`) | served, keyless; every other root object (`nc.parquet`, `indicators.pmtiles`) is a 404 |
 | a folder URL ending in `/` (`/marine-atlas/`, `/marine-atlas/cog/`) | serves `index.html` under it when that object exists (the old Caddy's `/marine-atlas/` rewrite), else a generated listing of the folder (see Listings), or 404 when nothing is under it |
 | `/atlas-restricted/...` (restricted atlas collections, not linked from `catalog.json`) | served from `BUCKET` like `/unlisted/`: every file (json included) needs a valid key, **no anonymous tier**, metric class `unlisted`; keyless is 403 `key_required` |
@@ -31,7 +31,7 @@ How a served public path is gated, by type, not by prefix (`classify()`):
 
 | Request | Result |
 |---|---|
-| `*.json` (STAC, `catalog.json`, `layers.json`, `indicators.json`, `latest.json`, `versions.json`), `*.md`, `*.html`, `*.png`, `*.jpg`/`*.jpeg`, `*.txt`, `*.csv`, `*.svg`, `*.atom`/`*.xml` (the indicators Atom feeds, `indicators/feeds/`: `application/atom+xml` as stored, else the extension's type), `credits`, anything under `gazetteer/index/` | keyless. A `?key=` is used only for attribution; a wrong or stale one is ignored, never a 403. Class `stac` for json, else `other` |
+| `*.json` (STAC, `catalog.json`, `layers.json`, `indicators.json`, `latest.json`, `versions.json`), `*.md`, `*.html`, `*.png`, `*.jpg`/`*.jpeg`, `*.txt`, `*.csv`, `*.svg`, `*.atom`/`*.xml` (the indicators Atom feeds, `indicators/feeds/`: `application/atom+xml` as stored, else the extension's type), `*.mp4` and `*.vtt` (the site's films and their captions, played by ranges), `credits`, anything under `gazetteer/index/` | keyless. A `?key=` is used only for attribution; a wrong or stale one is ignored, never a 403. Class `stac` for json, else `other` |
 | data: `*.parquet`, `*.pmtiles`, `*.tif`/`*.tiff`, `*.duckdb`, `*.zip`, `*.gz`, `*.fgb`, and any extension not in the keyless list, with a valid `?key=` | served; Origin must match the key's allow-list (no Origin header, as from curl/R/QGIS, passes). Class `parquet`, `pmtiles`, `tif`, else `data` |
 | same, no key | **anonymous tier**: served, but through the `ANON_LIMITER` rate-limit binding (1,200 requests a minute per client IP, every keyless data request counts, so a map session of several Place page views is never throttled); over the limit is a 429, not a 403 |
 | same, no key, un-ranged GET of a parquet over `FULLFILE_BYTES` | also counts against `ANON_FULLFILE_LIMITER`, a separate budget of 60 a minute per client IP; the 61st in a minute is a 429 (same body and `Retry-After: 60`), so a bulk download is throttled while ranged reads are not. Keyed tiers are unchanged |
