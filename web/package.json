@@ -1,7 +1,7 @@
 {
   "name": "places-web",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -16,8 +16,8 @@
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "1.32.0",
-    "@oceanmetrics/catalog": "^0.8.0",
-    "@oceanmetrics/engine": "^0.1.4",
+    "@oceanmetrics/catalog": "^0.8.1",
+    "@oceanmetrics/engine": "^0.2.0",
     "@oceanmetrics/map": "^0.3.5",
     "@oceanmetrics/nav": "^0.4.0",
     "@oceanmetrics/places": "^0.6.0",

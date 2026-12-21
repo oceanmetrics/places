@@ -2,6 +2,12 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.2.1 (2026-12-21)
+
+- **Engine 0.2.0 and catalog 0.8.1** (`@oceanmetrics/engine` `^0.2.0`, `@oceanmetrics/catalog` `^0.8.1`). A map layer whose
+  server does not hold the dataset now fails in one request, not after six (about 8 s). A citation without its own Values
+  clause now says "Values: Ocean Metrics Dashboards".
+
 ## 0.2.0 (2026-12-20)
 
 The audit's open rows for the Places site.
