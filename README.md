@@ -119,8 +119,20 @@ was fetched).
   bytes only.
 - `detect` compares the page's list of zip links and every zip's HTTP validators (after redirects) with the `files`
   of the published `provenance.json`, so a replaced file or a new link rebuilds the collection.
+- **The weekly sync does not rebuild it by itself** (`rebuild: on_request` in the source): it reports a changed zip as
+  held. **The monthly area check** (`.github/workflows/area-check.yml`, the 2nd of each month; `gazetteer/area_check.py`)
+  downloads every zip on the page and compares it with its published row: the same sha-256 is unchanged; a changed zip
+  is read as the build reads it and its area compared with the area of the file the row was built from. Within 1 %
+  (a file exported again, a vertex moved) is a note and nothing is rebuilt, so the place keeps its geometry and its
+  statistics; more than 1 %, a new zip on the page or a site without one opens an issue naming the site and the old and
+  new area. A person then rebuilds it: `gh workflow run sync.yml -f slug=noaa_sanctuaries`. By hand, read-only:
+  `uv run python -m gazetteer.area_check` (`--published-base store:gazetteer` on the mini).
 - Since 2.0.0 (before: 47 unit polygons of a MarineCadastre layer, ids `ONMS:<site-name>[:<unit>]`). `NMS:<CODE>` of
-  the legacy `places` collection (erddap-places, the same 18 sites) is the same place as `ONMS:<CODE>`.
+  the legacy `places` collection (erddap-places, the same 18 sites) is the same place as `ONMS:<CODE>`. **`places` is
+  retired** (`sources/retired.yml`, 2026-12-21): it is in neither the place index nor `layers.json`, so no search, layer
+  menu or collection list offers it, and `@oceanmetrics/places` reads `NMS:<CODE>` and the slug `places` as
+  `ONMS:<CODE>` and `noaa_sanctuaries`. Its files stay in the store (old links keep working; its `collection.json` says
+  `deprecated: true` with a `successor-version` link, its README opens with a notice), and so do the `NMS:` statistics.
 
 ## Layout
 
@@ -135,6 +147,8 @@ was fetched).
 | `@oceanmetrics/places` (JS client) | not in this repo: lives in https://github.com/oceanmetrics/platform `packages/places` since 2026-10-22; on npm as `@oceanmetrics/places`, which `web/` depends on |
 | `tests/` | pytest, one fixture per source rule |
 | `.github/workflows/sync.yml` | weekly change detection, rebuild and publish |
+| `.github/workflows/area-check.yml` | monthly area check of the sanctuaries against NOAA's page (an issue for a boundary change) |
+| `sources/retired.yml` | collections retired from the index and layers.json, their files kept (`gazetteer/retire.py`) |
 
 ## Quickstart
 

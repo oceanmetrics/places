@@ -9,6 +9,11 @@
 # validators, NOAA ONMS's GIS data page (noaa_sanctuaries) on its list of zips and each zip's validators. nothing
 # changed = nothing rebuilt = nothing published. a collection that is not published yet (noaa_esa_critical_habitat,
 # fws_critical_habitat_final: catalog/staging/RUNBOOK_PUBLISH.md) is never published here; publish it by hand first.
+# a collection whose YAML says `rebuild: on_request` (noaa_sanctuaries) is reported as held when it changed and is
+# rebuilt only by a run that names it in `slug` (`force` without a slug leaves it too): its monthly area check
+# (area-check.yml) decides whether a changed zip is a change of the boundary.
+# a collection retired in sources/retired.yml (places, 2026-12-21) has no row in the index or layers.json (their
+# builders leave it out) and its collection.json and README are marked once, before they are rebuilt; its files stay.
 # the Marine Regions mr_* are `download: false` collections since 2026-12-20: published here like any vector collection
 # (parquet + PMTiles, no file links in any page); the first vector publish of each is a manual run with `slug` and
 # `force` (they are on the store as metadata-only reference collections until then, so detect sees no upstream change).
@@ -123,12 +128,14 @@ jobs:
           rows = json.load(open("changed.json"))
           for r in rows:
               published = r.get("reason") != "not published yet"
-              r["changed"] = published and (r["changed"] or sys.argv[1] == "true")
+              r["changed"] = published and not r.get("held") and (r["changed"] or sys.argv[1] == "true")
           json.dump(rows, open("changed.json", "w"))
-          # a probe that failed (an upstream outage) skips that collection this week, visibly
+          # a probe that failed (an upstream outage) skips that collection this week, visibly; a held one is named
           for r in rows:
               if r.get("error"):
                   print(f"::warning::{r['slug']}: {r['reason']} (not checked this run)")
+              if r.get("held"):
+                  print(f"::notice::{r['slug']}: {r['reason']}")
           PY
           list=$(python3 -c "import json; print(' '.join(r['slug'] for r in json.load(open('changed.json')) if r['changed']))")
           echo "changed=$list" >> "$GITHUB_OUTPUT"
@@ -176,9 +183,23 @@ jobs:
             bash scripts/publish_collections.sh --republish --version "$want" --note "gazetteer-sync: $reason" "$slug"
           done
 
+      # a retired collection (sources/retired.yml) keeps its files: its collection.json is marked `deprecated: true` with a
+      # `successor-version` link and its README opens with a notice naming the successor, uploaded once (a marked file is
+      # not written again), the previous R2 copies kept under gazetteer/_history/<date>/. never a delete
+      - name: mark the retired collections
+        if: ${{ (steps.build.outputs.built != '' && (github.event_name == 'schedule' || inputs.publish)) || inputs.refresh }}
+        run: |
+          out="$RUNNER_TEMP/retired"
+          uv run python -m gazetteer.retire mark --published-base "$ORIGIN" --out "$out"
+          for d in "$out"/*/; do
+            [ -d "$d" ] || continue
+            "$OM_PUBLISH" --really --keep-history --last collection.json "${d%/}" "gazetteer/$(basename "$d")"
+          done
+
       # the H3 membership of a rebuilt collection no longer matches its parquet (layers.json drops a stale one), and the
       # index and layers.json list versions and checksums: rebuild all three from the published catalog, upload last.
-      # `refresh` (manual runs) rebuilds index/ and layers.json alone when nothing changed, e.g. after a builder change
+      # `refresh` (manual runs) rebuilds index/ and layers.json alone when nothing changed, e.g. after a builder change or
+      # a collection retired in sources/retired.yml (both builders leave it out)
       - name: refresh H3 membership, index/ and layers.json
         if: ${{ (steps.build.outputs.built != '' && (github.event_name == 'schedule' || inputs.publish)) || inputs.refresh }}
         run: |

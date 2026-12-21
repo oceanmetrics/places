@@ -308,6 +308,18 @@ def detect_all(cfgs: list[dict], base_url: str, detect_one=None) -> list[dict]:
   return out
 
 
+def held(row: dict, cfg: dict, named: bool) -> dict:
+  """a detect row as the scheduled sync acts on it: a collection whose YAML says `rebuild: on_request` and whose source
+  changed is reported (`held` True, the reason kept) but not marked changed, unless the run names it (`named`: a
+  dispatch of sync.yml with its slug). noaa_sanctuaries: the monthly area check (area_check.py) decides whether a changed
+  zip is a change of the boundary, and a person rebuilds it; the weekly sync never rebuilds it by itself."""
+  if named or not row.get("changed") or cfg.get("rebuild", "auto") != "on_request":
+    return row
+  return {**row, "changed": False, "held": True,
+          "reason": f"{row['reason']} (held: rebuilt on request, after the monthly area check; run sync.yml with slug "
+                    f"{cfg['slug']})"}
+
+
 def bump_patch(version: str) -> str:
   """'1.0.3' -> '1.0.4' (the sync workflow's version for a rebuilt collection)."""
   major, minor, patch = (int(x) for x in version.split("."))

@@ -18,6 +18,11 @@ authority: ONMS
 place_type: protected_area
 version: 2.0.0
 cadence: monthly
+# the weekly sync reports a changed zip and does not rebuild (gazetteer/pipeline.py `held`): the monthly area check
+# (.github/workflows/area-check.yml, gazetteer/area_check.py) compares every zip with the published row, by sha-256 and
+# then by area, and opens an issue for a boundary change of more than 1 %; a person rebuilds it with a sync.yml run
+# that names this slug. a file NOAA exported again with the same boundary is not rebuilt, so the place keeps its bytes
+rebuild: on_request
 license: CC-PDDC
 license_url: https://www.copyright.gov/title17/92chap1.html#105
 license_note: >-

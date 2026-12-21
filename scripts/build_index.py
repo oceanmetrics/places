@@ -9,6 +9,8 @@
 collections come from (a) catalog/staging/*/places.parquet (local, wins on a slug clash) and (b) the published
 catalog's children that carry a places.parquet asset (erddap/stats/rasters/... children have none and are skipped).
 a collection with `gazetteer:access: unlisted` (the YAML's `access`) is left out: its places are not searchable.
+a collection retired in sources/retired.yml (gazetteer/retire.py: `places`, superseded by noaa_sanctuaries) is left out
+too: its places are its successor's, and an old id is read as the successor's place (@oceanmetrics/places/alias).
 `region` and `parent` say where a place sits (gazetteer/hierarchy.py): the FAO major area holding it, and the place it
 belongs to by its collection's YAML `parent` rule.
 rerunnable and deterministic: the same inputs give the same bytes. python: pyarrow + shapely (project deps).
@@ -45,6 +47,7 @@ from gazetteer.dedup import same_place_groups  # noqa: E402
 from gazetteer.fmt import render  # noqa: E402
 from gazetteer.hierarchy import REGION_LAYER, Areas, Hierarchy, parent_rule, representative_points  # noqa: E402
 from gazetteer.legacy import legacy_place_type  # noqa: E402
+from gazetteer.retire import RETIRED_FILE, drop_retired, load_retired  # noqa: E402
 
 BASE = "https://storage.oceanmetrics.io/gazetteer/"
 INTERNAL = Path("~/data/oceanmetrics/places-internal")   # the build machine's private reference copies (env PLACES_INTERNAL)
@@ -306,10 +309,12 @@ def remote_sources(base: str, cache: Path, fetch=get_json, get_file=download) ->
     return [s for s in ex.map(one, hrefs) if s]
 
 
-def listed(sources: list[Source]) -> list[Source]:
-  """the sources whose collection is public (`gazetteer:access`, default public): an unlisted collection is published
-  and reachable by link, but its places are never in the search index or the crosswalk."""
-  return [s for s in sources if (s.coll.get("gazetteer:access") or "public") != "unlisted"]
+def listed(sources: list[Source], retired: dict | set = ()) -> list[Source]:
+  """the sources whose collection is public (`gazetteer:access`, default public) and not retired (sources/retired.yml):
+  an unlisted collection is published and reachable by link, a retired one's files stay published, but the places of
+  neither are ever in the search index or the crosswalk."""
+  return drop_retired([s for s in sources if (s.coll.get("gazetteer:access") or "public") != "unlisted"],
+                      lambda s: s.slug, retired)
 
 
 def merge_sources(published: list[Source], local: list[Source], internal: list[Source] = ()) -> list[Source]:
@@ -686,6 +691,7 @@ def main(argv=None) -> int:
   ap.add_argument("--internal", default=os.environ.get("PLACES_INTERNAL", str(INTERNAL)),
                   help="private copies of reference collections (<dir>/<slug>/places.parquet); skipped when absent")
   ap.add_argument("--no-internal", action="store_true", help="leave the private reference copies out")
+  ap.add_argument("--retired", default=str(RETIRED_FILE), help="the retired collections (sources/retired.yml): left out")
   a = ap.parse_args(argv)
   staging, out = Path(a.staging), Path(a.out)
   loc = [] if a.no_local or not staging.is_dir() else local_sources(staging)
@@ -693,7 +699,7 @@ def main(argv=None) -> int:
   intern = [] if a.no_internal else internal_sources(Path(a.internal).expanduser())
   with tempfile.TemporaryDirectory(prefix="places-index-") as tmp:
     rem = [] if a.no_remote else remote_sources(a.base, Path(tmp))
-    sources = with_config(listed(merge_sources(rem, loc, intern)), load_all(ROOT / "sources"))
+    sources = with_config(listed(merge_sources(rem, loc, intern), load_retired(a.retired)), load_all(ROOT / "sources"))
     stats = build(sources, out)
   origins = {s.slug: s.origin for s in sources}
   (out / "collection.json").write_text(json.dumps(collection_json(stats, out), indent=2, ensure_ascii=False) + "\n")

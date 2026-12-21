@@ -1,0 +1,14 @@
+# collections retired from the gazetteer (gazetteer/retire.py): not a layer config. each is left out of the place index
+# (search, "also in", index/collections/) and of layers.json (layer menus, pickers, collection lists) by their builders,
+# so no app lists it as a collection of its own, and the apps read its old ids and slug as the successor's
+# (@oceanmetrics/places/alias). its files stay in the store and the root catalog keeps its child link: its own
+# collection.json is marked `deprecated: true` with a `successor-version` link and its README opens with a notice
+# (`python -m gazetteer.retire mark`, run by sync.yml before it rebuilds the index and layers.json). nothing is deleted.
+#
+#   <slug>: {successor: <slug of the collection that replaces it>, retired: YYYY-MM-DD, note: <one sentence>}
+places:
+  successor: noaa_sanctuaries
+  retired: 2026-12-21
+  note: >-
+    The 18 national marine sanctuaries it held as NMS:<CODE> are the 18 places of noaa_sanctuaries as ONMS:<CODE>, by the
+    same NOAA site codes, built from NOAA ONMS's GIS data page and kept up to date (Florida Keys on its 2025 boundary).

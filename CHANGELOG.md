@@ -4,6 +4,28 @@ What the gazetteer build publishes and the checks around it (`build.py`, `gazett
 `@oceanmetrics/places` client has its own changelog in oceanmetrics/platform `packages/places`; `web/` and `worker/` are
 their own npm packages.
 
+## 0.3.0 (2026-12-21)
+
+- **The monthly area check of the sanctuaries** (`.github/workflows/area-check.yml`, the 2nd of each month on the Mac
+  mini; `gazetteer/area_check.py`, `python -m gazetteer.area_check`): every zip on NOAA ONMS's GIS data page is
+  compared with its published `noaa_sanctuaries` row, first by sha-256, then, when it changed, by area (the build's
+  union of the file, on the WGS 84 spheroid, against the area of the file the row was built from). No change: green,
+  nothing written. Within 1 %: a notice, nothing rebuilt. More than 1 %, a zip the table does not list, a site without a
+  link or a site the published collection lacks: an issue naming the site and the old and new area (a comment on the
+  open issue with the same title), with the rebuild command. Read-only otherwise: the published record is read from the
+  store, nothing is uploaded.
+- **`rebuild: on_request`** (new optional key of a source YAML, `auto` by default; `noaa_sanctuaries`): `build.py detect`
+  reports such a collection `held` when it changed and the run does not name it (`pipeline.held`), so the scheduled
+  sync and a `force` without a slug leave it; a sync run with its `slug` rebuilds it. The collection README's refresh
+  line says so.
+- **`places` is retired** (`sources/retired.yml`, `gazetteer/retire.py`): the place index and layers.json leave out every
+  retired collection (`drop_retired`), so its places are in no search, layer menu, collection list or "also in", and the
+  apps read its ids and slug as its successor's (`@oceanmetrics/places/alias`: `NMS:<CODE>` is `ONMS:<CODE>`, `places`
+  is `noaa_sanctuaries`). Its files stay; the root catalog keeps its child link. The sync marks its `collection.json`
+  (`deprecated: true`, STAC versioning indicators, a `successor-version` link and `gazetteer:retired`) and opens its
+  README with a notice, once (`python -m gazetteer.retire mark`, uploaded with `--keep-history`), before it rebuilds the
+  index and layers.json. `python -m gazetteer.retire <pub> <slug>` keeps working as `retire unlink`.
+
 ## 0.2.1 (2026-12-21)
 
 - **Layer health: a replaced grid is not a failure.** A grid of the layer menus that fails and whose every variable has a

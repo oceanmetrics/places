@@ -42,6 +42,8 @@ uv run scripts/build_layers_json.py                       # the client manifest 
 uv run scripts/build_grid_extents.py                      # index/grid_extents.json: where each ERDDAP grid variable has data (reads the grids' ERDDAPs)
 python3 scripts/layer_health.py --out /tmp/h.json         # one small request to every layer of the apps' menus (stdlib; read-only HTTP)
 uv run scripts/validate_contribution.py contrib/OM-<ulid> # check a community contribution
+uv run python -m gazetteer.area_check [--published-base store:gazetteer]   # NOAA's sanctuary page vs the published noaa_sanctuaries (read-only)
+uv run python -m gazetteer.retire mark --out DIR          # the marked collection.json / README.md of each collection in sources/retired.yml
 ```
 
 Tests in `tests/test_staged.py` and similar run only when `catalog/staging/<slug>/` exists; otherwise they skip.
@@ -110,7 +112,14 @@ Adding a source = a new YAML (required keys in `config.REQUIRED`; `place_type` a
 
 Change detection (`pipeline.detect`) compares each source's change token with the published `provenance.json`: ArcGIS
 `data_last_edit` + record count, else a payload checksum; zips use HTTP validators; WFS uses layer title + count; a page
-of zips (`onms_gis_page`) compares its list of links and every zip's validators with the record's `files`.
+of zips (`onms_gis_page`) compares its list of links and every zip's validators with the record's `files`. A collection
+whose YAML says `rebuild: on_request` (noaa_sanctuaries alone) is reported `held` when it changed and is rebuilt only by
+a run that names its slug (`pipeline.held`, applied by `build.py detect`): **the monthly area check** decides
+(`.github/workflows/area-check.yml`, the 2nd of each month on the mini, read-only but for an issue;
+`gazetteer/area_check.py`): every zip on NOAA's page by sha-256 against the published row, and a changed one by its area
+(the build's union, `onms.zip_boundary`, on the spheroid) against the area of the file the row was built from. No change:
+green; within 1 %: a notice, nothing rebuilt; more than 1 %, a zip the table does not list, a site without a link: an
+issue naming the site, the old and the new area. The rebuild is `gh workflow run sync.yml -f slug=noaa_sanctuaries`.
 
 **A geometry that did not change keeps its bytes.** Statistics are cached under a hash of the cells an outline covers, so
 `noaa_sanctuaries` never re-derives the geometry of a zip whose sha-256 is the one its row records (`source_sha256`):
@@ -119,6 +128,15 @@ the `places` 2.0.0 row of each zip) and hands its WKB to `table.build_rows` as t
 is, not cleaned again. An unchanged zip whose earlier geometry cannot be read stops the build; `build --rebuild-geometry
 [CODE ...]` is the only way to rebuild one. `build --published-base` (the sync passes `store:gazetteer`) is where it reads.
 `geo` metadata states `orientation: counterclockwise` only when every ring winds so (a carried row keeps its own winding).
+
+**A retired collection keeps its files** (`sources/retired.yml`, `gazetteer/retire.py`; `places`, superseded by
+`noaa_sanctuaries` on 2026-12-21): `build_index.py` and `build_layers_json.py` leave it out (`drop_retired`), so no
+search, layer menu, collection list or "also in" shows it and the apps read its ids and slug as the successor's
+(`@oceanmetrics/places/alias`); the root catalog keeps its child link, and the sync marks its `collection.json`
+(`deprecated: true`, a `successor-version` link, `gazetteer:retired`) and its README (a notice on top) once, before it
+rebuilds the index and layers.json. Nothing of it is deleted: the `NMS:` statistics Items stay read by the Dashboards
+adapters while a unit lacks its `ONMS:` twin. `python -m gazetteer.retire unlink` (drop the child link, by hand) is the
+older way (protectedseas_navigator, 2026-10-20).
 
 ## Publishing
 
@@ -129,7 +147,9 @@ the `rashid check` gate. Read `catalog/staging/RUNBOOK_PUBLISH.md` first: it has
 must not be published yet (e.g. `noaa_esa_critical_habitat`) and the reference collections (metadata only; none since 2026-12-20: the `mr_*` are `download: false`, published with their parquet and PMTiles and never linked as files; AGENTS.md "Distribution tier"). `.github/workflows/sync.yml` is the weekly detect ->
 rebuild -> publish (through `publish_collections.sh --republish`) -> H3 / index / layers.json job on the self-hosted
 `macmini` runner (Mondays 07:43 UTC; this repo is the only publisher of the place collections since 2026-10-16, when the
-BOEM / NOAA AOA ones moved here from erddap-places); it reads the published catalog straight from the store through the same om-publish.sh (`get` and `ls`, `gazetteer/store.py`: exit 4 is "not published yet", any other failure stops the job), never from a host in front of it and no longer from the S3 bucket, which is retired; `pages.yml` deploys `web/` on pushes touching `web/` (npm ci, check, test, build, the size budget `npm run size`); `validate-contribution.yml` checks PRs adding `contrib/OM-<ulid>/` (see CONTRIBUTING.md); `layer-health.yml` (daily, read-only, no secrets) asks every layer of the apps' layer menus for one small request (`gazetteer/health.py`) and fails when one does not answer (job summary + artifact `layer-health`); a grid a Copernicus Marine tile layer replaces (`GRID_TO_CMEMS`, read from the map package `web/package-lock.json` resolves) is reported `replaced`, not failed.
+BOEM / NOAA AOA ones moved here from erddap-places); it reads the published catalog straight from the store through the same om-publish.sh (`get` and `ls`, `gazetteer/store.py`: exit 4 is "not published yet", any other failure stops the job), never from a host in front of it and no longer from the S3 bucket, which is retired; `pages.yml` deploys `web/` on pushes touching `web/` (npm ci, check, test, build, the size budget `npm run size`); `validate-contribution.yml` checks PRs adding `contrib/OM-<ulid>/` (see CONTRIBUTING.md); `area-check.yml` (monthly, the
+mini, see "Change detection" above) compares NOAA's sanctuary page with the published `noaa_sanctuaries` and opens an issue
+for a boundary change; `layer-health.yml` (daily, read-only, no secrets) asks every layer of the apps' layer menus for one small request (`gazetteer/health.py`) and fails when one does not answer (job summary + artifact `layer-health`); a grid a Copernicus Marine tile layer replaces (`GRID_TO_CMEMS`, read from the map package `web/package-lock.json` resolves) is reported `replaced`, not failed.
 
 **Where a place sits, series and sets** (index 1.1.0, CHANGELOG 0.2.0): the index's `region` (FAO major area holding the place) and
 `parent` (the source YAML's optional `parent`: a template of native columns, or `{within: <slug>}`) are `gazetteer/hierarchy.py`;

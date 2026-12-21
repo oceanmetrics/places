@@ -40,6 +40,8 @@ def test_the_refresh_rule_names_what_the_sync_compares_for_the_source_kind():
   assert "dataLastEditDate" in stac.refresh_rule({"sources": [{"kind": "arcgis"}]})
   rule = stac.refresh_rule({"sources": [{"kind": "onms_gis_page"}]})
   assert "list of zip links" in rule and "dataLastEditDate" not in rule
+  held = stac.refresh_rule({"rebuild": "on_request", "sources": [{"kind": "onms_gis_page"}]})
+  assert held.startswith(rule) and "area-check.yml" in held and "1 %" in held and "area-check" not in rule
 
 
 def test_the_readme_lists_the_files_of_a_source_made_of_one_download_per_place(tmp_path):

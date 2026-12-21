@@ -89,6 +89,11 @@ Rules for anyone (human or agent) changing this repo. Each rule is guarded by a 
   stops the build, and nothing falls back to another copy. No code names the old S3 bucket or calls `aws s3`
   (`tests/test_no_s3.py`, with its allow-list).
 - Built artifacts (`*.parquet`, `*.pmtiles`, `*.thumb.jpg`, `collection.json`) are git-ignored.
+- **A collection is retired, never deleted.** List it in `sources/retired.yml` with its successor: the index and
+  layers.json leave it out, its files stay published, its collection.json and README are marked (`gazetteer/retire.py`).
+  Statistics computed under its ids stay in the store until every unit has its twin under the successor's ids.
+- **A boundary change of a sanctuary is rebuilt by a person**, after the monthly area check's issue
+  (`gazetteer/area_check.py`: more than 1 % of the area); the scheduled sync holds `rebuild: on_request` collections.
 
 ## Code conventions
 
