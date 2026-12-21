@@ -286,6 +286,8 @@ def detect(cfg: dict, base_url: str, s=None) -> dict:
     elif src["kind"] == "onms_gis_page":
       from .onms import probe_onms_gis_page   # the page's zip links and every zip's validators after redirects
       probes.append(probe_onms_gis_page(s, src))
+    elif src["kind"] == "calcofi_positions":
+      probes.append(calcofi.probe_calcofi(s, src))   # the station table where the station page links it now
     else:
       probes.append(fetch.probe_shapefile_zip(s, src))
   reason = changed_sources(cfg, published, probes)

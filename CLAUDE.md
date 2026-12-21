@@ -85,7 +85,9 @@ filename, names the collection. `pipeline.build_layer` then runs per slug:
 
 1. **fetch** (`pipeline.fetch_source` dispatches on `sources[].kind`): `arcgis` and `shapefile_zip` in `fetch.py`,
    `wfs` in `fetch_wfs.py` (Marine Regions, and any GeoServer WFS without an `mr` block: FAO's `fao_major_areas` takes
-   `cql_filter`, `sort_by` and `released`), `calcofi_positions` in `calcofi.py`, `derive` in `derive.py` (a collection
+   `cql_filter`, `sort_by` and `released`), `calcofi_positions` in `calcofi.py` (the station table and the 75-station KML,
+   found by file name on CalCOFI's Station Positions page, `page` / `file` / `core_file`, since calcofi.org serves them
+   from a dated `/system/files/<yyyy-mm>/` folder; `url` / `core_url` are the links found last, the fallback), `derive` in `derive.py` (a collection
    computed from other collections' built parquet, read from `PLACES_INTERNAL` then `PLACES_STAGING`; `op: intersect` of two
    inputs, slivers under `min_area_km2` dropped and listed; `fao_high_seas`, see AGENTS.md `display`), `onms_gis_page`
    in `onms.py` (`noaa_sanctuaries`: NOAA ONMS's GIS data page, one zipped shapefile per sanctuary; the page's zip links
@@ -112,7 +114,8 @@ Adding a source = a new YAML (required keys in `config.REQUIRED`; `place_type` a
 `tests/conftest.py` `lease_cfg` / `lease_result`).
 
 Change detection (`pipeline.detect`) compares each source's change token with the published `provenance.json`: ArcGIS
-`data_last_edit` + record count, else a payload checksum; zips use HTTP validators; WFS uses layer title + count; a page
+`data_last_edit` + record count, else a payload checksum; zips use HTTP validators; CalCOFI the checksum of its two
+files (a move of calcofi.org changed every validator and no byte); WFS uses layer title + count; a page
 of zips (`onms_gis_page`) compares its list of links and every zip's validators with the record's `files`. A collection
 whose YAML says `rebuild: on_request` (noaa_sanctuaries alone) is reported `held` when it changed and is rebuilt only by
 a run that names its slug (`pipeline.held`, applied by `build.py detect`): **the monthly area check** decides
