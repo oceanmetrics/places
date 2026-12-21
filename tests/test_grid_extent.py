@@ -162,3 +162,16 @@ def test_the_weekly_sync_builds_the_file_into_index_before_it_uploads_index():
   run = next(s["run"] for s in steps if s.get("name") == "refresh H3 membership, index/ and layers.json")
   build = run.index('scripts/build_grid_extents.py --out "$RUNNER_TEMP/index/grid_extents.json"')
   assert run.index("scripts/build_index.py") < build < run.index('"$RUNNER_TEMP/index" gazetteer/index')
+
+
+def test_the_weekly_sync_trusts_certifi_before_anything_is_fetched():
+  # regression 2026-12-21: the runner's /etc/ssl/cert.pem lacks SSL.com's 2022 ECC root, so dhw_5km (PacIOOS) failed
+  # with "unable to get local issuer certificate" and its extent was never measured
+  import yaml
+  steps = yaml.safe_load((ROOT / ".github" / "workflows" / "sync.yml").read_text())["jobs"]["sync"]["steps"]
+  names = [s.get("name") for s in steps]
+  i = names.index("trust certifi's CA bundle")
+  assert "certifi.where()" in steps[i]["run"] and 'SSL_CERT_FILE=$f" >> "$GITHUB_ENV"' in steps[i]["run"]
+  assert i < names.index("which published collections changed upstream") < names.index("refresh H3 membership, index/ and layers.json")
+  import certifi
+  assert Path(certifi.where()).stat().st_size > 0

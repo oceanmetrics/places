@@ -101,6 +101,14 @@ jobs:
           uv tool install --upgrade rashid
           portolan --version; rashid --version
 
+      # the host's /etc/ssl/cert.pem lacks newer roots (SSL.com TLS ECC Root CA 2022, PacIOOS's ERDDAP), so OpenSSL in
+      # Python's urllib verifies against certifi's bundle (2026-12-21: dhw_5km "unable to get local issuer certificate")
+      - name: trust certifi's CA bundle
+        run: |
+          f=$(uv run --quiet python -c 'import certifi; print(certifi.where())')
+          [ -s "$f" ] || { echo "::error::certifi's CA bundle not found"; exit 1; }
+          echo "SSL_CERT_FILE=$f" >> "$GITHUB_ENV"
+
       - name: unit tests (rules, status overlay, antimeridian, licence and attribution, PMTiles metadata)
         run: uv run --group dev pytest -q -m "not network"
 
