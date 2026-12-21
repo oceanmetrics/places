@@ -4,10 +4,13 @@
   // none asked it shows the step drawn, the record's last), the legend line with the ramp, and where the data is. it
   // writes `layer=` and `t=` into the query (grammar.ts); the map reads them back. beside the period, "Then vs Now"
   // opens the indicators Map at the place with compare on (thenNow.ts `compareHref`). no rules here. Place.svelte loads
-  // it once a polygon place is shown, so it and layerControl.ts stay out of the page's first load.
-  import type { LegendSpec } from '@oceanmetrics/map'
+  // it once a polygon place is shown, so it and layerControl.ts stay out of the page's first load. after the grids come
+  // Copernicus Marine's tile layers, grouped by product (map/cmems.ts, a chunk of its own loaded with this control), with a
+  // depth for a 3-D one (`lvl=`, metres), its months for the period, the product's DOI, its credit and a note on what tiles are not;
+  // a grid a tile layer replaces is not listed (its links open the tiles).
   import { buildSearch } from './grammar'
   import { stepKind, type ErddapLayer, type GridProgress } from './map/gridLayer'
+  import type { TilesLegend } from './map/cmems'
   import { atLabel, controlValue, FALLBACK_LABEL, fallbackLayer, hiddenCount, layerChoices, legendLine, loadGridBands, noDataLayers, sourceLinks, type GridBands, type PlaceFit } from './map/layerControl'
   import { readCatalog } from './indicators'
   import type { Box } from './layers'
@@ -15,7 +18,7 @@
   import { compareHref, nowMonth } from './thenNow'
 
   let { layers, layerKey, t, legend, placeId, coll = null, progress = null, bbox = null }: {
-    layers: ErddapLayer[]; layerKey: string | null; t: string | null; legend: LegendSpec | null; placeId: string; coll?: string | null
+    layers: ErddapLayer[]; layerKey: string | null; t: string | null; legend: TilesLegend | null; placeId: string; coll?: string | null
     /** the place's box: only the layers whose extent can reach it are offered (layerControl.ts `fits`) */
     bbox?: Box | null
     /** the slice as it loads (PlacesMap `onprogress`): the step it draws and the record's last day as the server has it */
@@ -29,8 +32,17 @@
   let bands = $state<GridBands | null>(null)
   $effect(() => { loadGridBands().then((b) => { bands = b }) })
   const fit = $derived<PlaceFit>({ box: bbox, noData, bands })
-  const choices = $derived(layerChoices(layers, layerKey, fit))
-  const hidden = $derived(hiddenCount(layers, fit))
+  // Copernicus Marine's tiles (false: the chunk did not load; the grids are offered as before)
+  let cm = $state<typeof import('./map/cmems') | null | false>(null)
+  $effect(() => { import('./map/cmems').then((m) => { cm = m }).catch(() => { cm = false }) })
+  const grids = $derived(cm ? cm.withoutReplaced(layers) : layers)
+  const choices = $derived(cm ? cm.cmemsMenu(layerChoices(grids, layerKey, fit)) : layerChoices(grids, layerKey, fit))
+  const hidden = $derived(cm === null ? 0 : hiddenCount(grids, fit))
+  const tiles = $derived(!!layerKey?.startsWith('cmems:'))
+  // its months and depths, read by the map (PlacesMap `onlegend`)
+  const info = $derived(tiles ? legend?.info ?? null : null)
+  const depth = $derived(cm ? cm.depthOf(loc.search) : null)
+  const setDepth = (d: string) => { if (cm) navigate(loc.path + cm.withDepth(loc.search, d === '' ? null : Number(d)), { replace: true }) }
   const chosen = $derived(choices.find((c) => c.value === (layerKey ?? '')) ?? null)
   // on a phone the menu is a sheet over the page's bottom (a select's own list is the platform's, and was a wall of codes)
   let sheet = $state(false)
@@ -39,16 +51,22 @@
   const pick = (v: string) => { sheet = false; set({ layer: v || null }) }
   const groups = $derived([...new Set(choices.slice(1).map((c) => c.group ?? ''))])
   const current = $derived(layers.find((l) => layerKey?.startsWith(`grid:${l.id}:`) || layerKey === `grid:${l.id}`) ?? null)
-  const kind = $derived(stepKind(current?.step))
+  const kind = $derived(tiles ? 'month' : stepKind(current?.step))
   const step = $derived(progress?.step ?? null)
   // the catalog's last day can be months behind the server's: the live one wins once the slice has read it
-  const last = $derived(progress?.latest ?? current?.time[1] ?? null)
+  const last = $derived(tiles ? info?.last ?? null : progress?.latest ?? current?.time[1] ?? null)
+  const first = $derived(tiles ? info?.first ?? null : current?.time[0] ?? null)
   const value = $derived(controlValue(t, step?.day ?? null, last, kind))
   const bound = (d: string | null | undefined) => (d ? d.slice(0, kind === 'month' ? 7 : 10) : undefined)
-  const set = (v: { layer?: string | null; t?: string | null }) => navigate(loc.path + buildSearch(v, loc.search), { replace: true })
-  const thenNow = $derived(layerKey ? compareHref({ place: placeId, layer: layerKey, t: nowMonth(t ?? step?.day, current?.time), coll }) : null)
+  // a new layer drops the depth asked of the one before
+  const set = (v: { layer?: string | null; t?: string | null }) => {
+    const q = buildSearch(v, loc.search)
+    navigate(loc.path + ('layer' in v && cm ? cm.withDepth(q, null) : q), { replace: true })
+  }
+  // the Dashboards' compare needs a layer sliced in the browser: none for Copernicus Marine's tiles
+  const thenNow = $derived(layerKey && !tiles ? compareHref({ place: placeId, layer: layerKey, t: nowMonth(t ?? step?.day, current?.time), coll }) : null)
   const gradient = $derived(legend?.ramp ? `linear-gradient(to right, ${legend.ramp.colors.join(', ')})` : '')
-  const sources = $derived(layerKey && current ? sourceLinks(current) : [])
+  const sources = $derived(tiles ? (cm && info ? cm.cmemsSources(info.product) : []) : layerKey && current ? sourceLinks(current) : [])
   // the default layer's server without the dataset: another sea surface temperature layer one press away
   const alt = $derived(fallbackLayer(layerKey, legend?.problem, layers))
 </script>
@@ -72,10 +90,18 @@
   {#if layerKey}
     <label>
       <span>{kind === 'month' ? 'Month' : 'Day'}{!t && value ? ' (the latest)' : ''}</span>
-      <input type={kind === 'month' ? 'month' : 'date'} {value} min={bound(current?.time[0])} max={bound(last)}
+      <input type={kind === 'month' ? 'month' : 'date'} {value} min={bound(first)} max={bound(last)}
         onchange={(e) => set({ t: (e.currentTarget as HTMLInputElement).value || null })} />
     </label>
     {#if t}<button class="btn secondary small" type="button" onclick={() => set({ t: null })}>Latest</button>{/if}
+    {#if tiles && cm && info?.depths.length}
+      <label>
+        <span>Depth</span>
+        <select value={cm.depthValue(depth, info.depths)} onchange={(e) => setDepth((e.currentTarget as HTMLSelectElement).value)}>
+          {#each info.depths as d, i (d)}<option value={i ? cm.depthKey(d) : ''}>{cm.depthLabel(d, !i)}</option>{/each}
+        </select>
+      </label>
+    {/if}
     {#if thenNow}
       <a class="btn small thennow" href={thenNow} target="_blank" rel="noopener" title="Open the Dashboards Map at this place: the layer now and eight years before, with a swipe">Then vs Now ↗</a>
     {/if}
@@ -98,7 +124,7 @@
 {#if legend}
   <p class="legend muted" aria-live="polite">
     {#if gradient}<span class="ramp" style:background={gradient} aria-hidden="true"></span>{/if}
-    <span>{legendLine(legend, atLabel(t, step, kind), !!progress?.stage)}</span>
+    <span>{legend.line ?? legendLine(legend, atLabel(t, step, kind), !!progress?.stage)}</span>
     {#if alt}<button class="btn small" type="button" onclick={() => set({ layer: alt, t: null })}>{FALLBACK_LABEL}</button>{/if}
   </p>
 {/if}
@@ -107,6 +133,10 @@
     <span>Data:</span>
     {#each sources as s, i (s.href)}{#if i}<span aria-hidden="true">·</span>{/if}<a href={s.href} target="_blank" rel="noopener noreferrer">{s.label} ↗</a>{/each}
   </p>
+{/if}
+{#if tiles && cm && info}
+  <p class="legend muted">Credit: {cm.cmemsCreditLine(info.product)}</p>
+  <p class="legend muted">{cm.CMEMS_NOTE}</p>
 {/if}
 
 <style>

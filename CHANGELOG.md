@@ -4,6 +4,15 @@ What the gazetteer build publishes and the checks around it (`build.py`, `gazett
 `@oceanmetrics/places` client has its own changelog in oceanmetrics/platform `packages/places`; `web/` and `worker/` are
 their own npm packages.
 
+## 0.2.1 (2026-12-21)
+
+- **Layer health: a replaced grid is not a failure.** A grid of the layer menus that fails and whose every variable has a
+  Copernicus Marine tile equivalent (`@oceanmetrics/map` 0.4.0 `GRID_TO_CMEMS`: the ten `cmems_*` grids USF IMaRS's
+  ERDDAP no longer serves, which the apps now open as tiles) is reported `replaced`, counted apart, with the tile keys and
+  its server's answer in the note; the job passes on it. The table is read from the `@oceanmetrics/map` tarball that
+  `web/package-lock.json` resolves (`gazetteer/health.py` `map_tarball`, `grid_replacements`, `mark_replaced`; the
+  workflow checks the lock out beside the script); when it cannot be read the grid is judged as before.
+
 ## 0.2.0 (2026-12-20)
 
 - **The index says where each place sits** (index version 1.1.0; columns appended, so a reader by column name is

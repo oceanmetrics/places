@@ -2,6 +2,29 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.5.0 (2026-12-21)
+
+- **Copernicus Marine's tiles under the place map** (`@oceanmetrics/map` `^0.4.0` and its `@oceanmetrics/map/cmems` entry).
+  "Layer under the map" offers, after the grids, the 30 Copernicus Marine layers of four global monthly products (the
+  multi-year Physics Reanalysis and Biogeochemistry Hindcast, the Physics and Biogeochemistry Analysis and Forecast),
+  grouped by product, as `?layer=cmems:<monthly dataset>:<variable>`. They are Copernicus Marine's own WMTS tiles, drawn by
+  its server for the whole ocean in its own colours and range: the page says plainly that they are not cut to the place,
+  links the product by its DOI on the "Data:" line and gives its credit. The legend line names the month drawn, the level
+  and the server's colour scale; a 3-D layer has a **Depth** choice (`?lvl=<metres>`, the listed level nearest, the Dashboards Map's name; carried
+  from page to page like `t`, dropped when the layer changes). The period control and the time bar step over the layer's
+  own months, as for a grid without a computed series. Then vs Now is not offered for them (the Dashboards' compare
+  needs a layer sliced in the browser).
+- **Old links to the removed grids open their tile equivalent.** `?layer=grid:cmems_salinity:so`, or any key of
+  `GRID_TO_CMEMS` (the 30 variables of the ten `cmems_*` grids USF IMaRS's ERDDAP no longer serves; `erddap:` keys and a
+  grid without its variable too), opens the matching Copernicus Marine layer and rewrites the address with
+  `replaceState`, keeping `t`. Those grids are not listed in the menu, nor counted among the layers "whose data cannot
+  reach this place" (32 at the Florida Keys in 0.4.0, 2 now).
+- The kind is a lazy chunk of its own (`src/lib/map/cmems.ts`), loaded by the control under the map, by the map for a
+  `cmems:` key or a replaced grid, never by the first load; a product's capabilities are read once a page. Size: a new
+  line `cmems` (7.5 kB of 8.5 kB); **rest JS** raised 35 -> 36 kB (34.6 kB measured: the control and the time bar took
+  0.74 kB of wiring); the entry took 29 B (171.77 of 172 kB); the map package's slot registry, now shared by the map and
+  the kind, is counted on the map line.
+
 ## 0.4.0 (2026-12-21)
 
 - **A layer's places, by region** (audit upgrade row, group by region). The layer page `/l/<slug>` lists the layer's

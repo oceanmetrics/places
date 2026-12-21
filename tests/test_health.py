@@ -1,7 +1,9 @@
 """gazetteer/health.py, scripts/layer_health.py and .github/workflows/layer-health.yml: the layer health check."""
 import importlib.util
+import io
 import json
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -160,6 +162,9 @@ def answers(cmems_down=True):
   })
 
 
+NO_TABLE = lambda: ({}, None)   # no replaced grid (the script reads the real table from the npm registry)
+
+
 def menus(extra=None):
   docs = {BASE + "index/layers.json": MANIFEST, BASE + "catalog.json": CATALOG,
           BASE + "erddap/sst_day/collection.json": SST, BASE + "erddap/bottle/collection.json": BOTTLE,
@@ -175,15 +180,15 @@ def menus(extra=None):
 def test_the_script_writes_the_report_and_the_summary_and_fails_on_a_failed_layer(tmp_path):
   out, md = tmp_path / "health.json", tmp_path / "summary.md"
   args = ["--base", BASE, "--out", str(out), "--summary", str(md), "--pause", "0"]
-  assert lh.main(args, fetch=answers(), read_json=menus(), now="2026-12-20T06:00:00Z") == 1
+  assert lh.main(args, fetch=answers(), read_json=menus(), now="2026-12-20T06:00:00Z", replaced=NO_TABLE) == 1
   rep = json.loads(out.read_text())
-  assert rep["counts"] == {"layers": 5, "ok": 4, "failed": 1, "skipped": 2} and rep["ok"] is False
+  assert rep["counts"] == {"layers": 5, "ok": 4, "failed": 1, "replaced": 0, "skipped": 2} and rep["ok"] is False
   assert rep["results"][0]["id"] == "grid:salt"                                    # failures first
   assert rep["results"][0]["note"] == "HTTP 404: Not Found: Currently unknown datasetID=salt"
   assert [s["id"] for s in rep["skipped"]] == ["layer:hidden", "grid:bottle"]
   text = md.read_text()
   assert text.startswith("## Layer health: 1 failed") and "### Failed" in text and "`grid:salt`" in text
-  assert lh.main(args, fetch=answers(cmems_down=False), read_json=menus(), now="2026-12-20T06:00:00Z") == 0
+  assert lh.main(args, fetch=answers(cmems_down=False), read_json=menus(), now="2026-12-20T06:00:00Z", replaced=NO_TABLE) == 0
   assert json.loads(out.read_text())["ok"] is True
 
 
@@ -195,7 +200,7 @@ def test_a_grid_whose_collection_cannot_be_read_fails_and_a_menu_that_cannot_be_
     if url.endswith("erddap/salt/collection.json"):
       raise OSError("HTTP 404")
     return read(url)
-  assert lh.main(["--base", BASE, "--out", str(out), "--pause", "0"], fetch=answers(cmems_down=False), read_json=no_salt) == 1
+  assert lh.main(["--base", BASE, "--out", str(out), "--pause", "0"], fetch=answers(cmems_down=False), read_json=no_salt, replaced=NO_TABLE) == 1
   bad = [r for r in json.loads(out.read_text())["results"] if not r["ok"]]
   assert [(r["id"], r["note"]) for r in bad] == [("grid:salt", "collection.json: HTTP 404")]
 
@@ -203,7 +208,7 @@ def test_a_grid_whose_collection_cannot_be_read_fails_and_a_menu_that_cannot_be_
     if url.endswith("index/layers.json"):
       raise OSError("HTTP 503")
     return read(url)
-  assert lh.main(["--base", BASE, "--out", str(out), "--pause", "0"], fetch=answers(cmems_down=False), read_json=no_layers) == 2
+  assert lh.main(["--base", BASE, "--out", str(out), "--pause", "0"], fetch=answers(cmems_down=False), read_json=no_layers, replaced=NO_TABLE) == 2
   assert json.loads(out.read_text())["errors"] == ["layers.json: HTTP 503"]
 
 
@@ -226,3 +231,70 @@ def test_the_workflow_runs_the_script_and_keeps_the_report_when_a_layer_fails():
   assert "--summary \"$GITHUB_STEP_SUMMARY\"" in run["run"] and "--out layer_health.json" in run["run"]
   up = next(s for s in steps if str(s.get("uses", "")).startswith("actions/upload-artifact"))
   assert up["if"] == "always()" and up["with"]["path"] == "layer_health.json"
+
+
+# a grid a tile layer replaces ----
+def tarball(files: dict[str, str]) -> bytes:
+  buf = io.BytesIO()
+  with tarfile.open(fileobj=buf, mode="w:gz") as t:
+    for name, text in files.items():
+      data = text.encode()
+      info = tarfile.TarInfo(name)
+      info.size = len(data)
+      t.addfile(info, io.BytesIO(data))
+  return buf.getvalue()
+
+
+CATALOG_JS = ('// never edit by hand; GRID_TO_CMEMS is generated\n'
+              'export const CMEMS_PRODUCTS = [{ id: "P" }];\n'
+              'export const GRID_TO_CMEMS = {\n  "grid:salt:so": "cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:so",\n'
+              '  "grid:cmems_biogeochem_carbon:dissic": "cmems:cmems_mod_glo_bgc-car_anfc_0.25deg_P1M-m:dissic",\n};\n')
+
+
+def test_the_replaced_grids_are_read_from_the_map_package_the_site_is_built_with():
+  assert h.grid_replacements(tarball({"package/dist/cmemsCatalog.js": CATALOG_JS})) == {
+    "grid:salt:so": "cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:so",
+    "grid:cmems_biogeochem_carbon:dissic": "cmems:cmems_mod_glo_bgc-car_anfc_0.25deg_P1M-m:dissic"}
+  assert h.grid_replacements(tarball({"package/dist/index.js": "export {}"})) == {}   # a package before 0.4.0
+  lock = {"packages": {"node_modules/@oceanmetrics/map": {"resolved": "https://registry.npmjs.org/@oceanmetrics/map/-/map-0.4.0.tgz"}}}
+  assert h.map_tarball(lock) == "https://registry.npmjs.org/@oceanmetrics/map/-/map-0.4.0.tgz"
+  assert h.map_tarball({}) is None
+  # the real lock names the package (the workflow checks the file out beside the script)
+  assert h.map_tarball(json.loads((ROOT / "web" / "package-lock.json").read_text())).startswith("https://registry.npmjs.org/@oceanmetrics/map/")
+
+
+def test_a_failed_grid_whose_every_variable_has_tiles_is_replaced_not_failed():
+  table = {"grid:salt:so": "cmems:c_my:so", "grid:mix:a": "cmems:c_my:a"}
+  base = dict(menu=h.MENU_GRIDS, kind="griddap", title="T", check="csv")
+  rs = [h.Result(id="grid:salt", ok=False, note="HTTP 404: Not Found: Currently unknown datasetID=salt", variables=["so"], **base),
+        h.Result(id="grid:mix#1", ok=False, note="HTTP 404", variables=["a", "b"], **base),        # b has no tiles
+        h.Result(id="grid:sst", ok=False, note="HTTP 500", variables=["sst"], **base),
+        h.Result(id="grid:salt2", ok=False, note="collection.json: HTTP 404", **base),             # nothing asked
+        h.Result(id="grid:mix#2", ok=True, note="1 variable(s)", variables=["a"], **base)]       # it answered: as it is
+  got = h.mark_replaced(rs, table)
+  assert [(r.id, r.ok, r.replaced) for r in got] == [
+    ("grid:salt", True, ["cmems:c_my:so"]), ("grid:mix#1", False, None), ("grid:sst", False, None), ("grid:salt2", False, None),
+    ("grid:mix#2", True, None)]
+  assert got[0].note == "replaced by Copernicus Marine tiles (cmems:c_my:so); its server: HTTP 404: Not Found: Currently unknown datasetID=salt"
+
+
+def test_the_script_reports_a_replaced_grid_and_passes(tmp_path):
+  out, md = tmp_path / "health.json", tmp_path / "summary.md"
+  table = lambda: ({"grid:salt:so": "cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:so"}, None)
+  args = ["--base", BASE, "--out", str(out), "--summary", str(md), "--pause", "0"]
+  assert lh.main(args, fetch=answers(), read_json=menus(), now="2026-12-21T06:00:00Z", replaced=table) == 0
+  rep = json.loads(out.read_text())
+  assert rep["counts"] == {"layers": 5, "ok": 4, "failed": 0, "replaced": 1, "skipped": 2} and rep["ok"] is True
+  salt = next(r for r in rep["results"] if r["id"] == "grid:salt")
+  assert salt["replaced"] == ["cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:so"]
+  text = md.read_text()
+  assert text.startswith("## Layer health: all layers answered") and "1 grids replaced by Copernicus Marine tiles" in text
+  assert "| replaced | layer under the map | `grid:salt` |" in text
+  # a table that cannot be read leaves the grid failed, as before
+  assert lh.main(args + ["--lock", str(tmp_path / "none.json")], fetch=answers(), read_json=menus(), now="2026-12-21T06:00:00Z") == 1
+
+
+def test_the_workflow_checks_out_the_lock_the_table_is_read_by():
+  steps = yaml.safe_load(WF.read_text())["jobs"]["health"]["steps"]
+  co = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout"))
+  assert "web/package-lock.json" in co["with"]["sparse-checkout"].split()

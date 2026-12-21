@@ -94,6 +94,23 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    chunk `src/lib/map/gridSource.ts`, loaded on the first slice. A place over the cell budget (250,000 cells a request,
    600,000 a step) says so. The ERDDAP mirror at erddap.oceanmetrics.io answered the same url 404 and 200 by turns on
    2026-10-23, so every slice request goes through `patientFetch` (asks again after a 404 or a 5xx, six tries).
+   **Copernicus Marine's tiles** (0.5.0, `@oceanmetrics/map` 0.4.0 `@oceanmetrics/map/cmems`; wiring in `src/lib/map/cmems.ts`): after the
+   grids the select offers the 30 layers of four global monthly products (the multi-year Physics Reanalysis and
+   Biogeochemistry Hindcast, the Physics and Biogeochemistry Analysis and Forecast), grouped by product (`withCmemsChoices`),
+   as `?layer=cmems:<monthly dataset>:<variable>`. They are Copernicus Marine's own WMTS tiles, drawn by its server for
+   the whole ocean in its own colours and range: not cut to the place, no slice, no place mean, no Then vs Now (the
+   Dashboards' compare needs a layer sliced in the browser), and the page says so under the control (`CMEMS_NOTE`), with
+   the product's DOI on the "Data:" line (`cmemsSources`) and its credit (`cmemsCredit`). The legend line is the slot's own
+   (`legendLine`: the month drawn, the level, the server's colour scale, a month moved into the record). A 3-D layer has a
+   Depth select (`?lvl=<metres>`, the listed level nearest; the Dashboards Map's name, where `depth=` is another thing;
+   carried from page to page like `t`; a new layer drops it).
+   The period control and the time bar step over the layer's months from the product's capabilities (`cmemsInfo`), as for
+   a grid with no computed series; a product's capabilities are read once a page (`capsFetch`), shared by the slot, the
+   control and the bar. **An old link to a removed grid** (`?layer=grid:cmems_salinity:so`, or any key of
+   `GRID_TO_CMEMS`: the 30 variables of the ten `cmems_*` grids USF IMaRS's ERDDAP no longer serves; `erddap:` keys too)
+   opens its tile equivalent: the map rewrites the address with `replaceState` (`gridToCmems`, `t` kept), and those grids
+   are no longer listed. `cmems.ts` is a lazy chunk of its own (the `cmems` size line), loaded by the control, by the map
+   for a `cmems:` key or a `grid:cmems_*` one, and by the time bar; never by the first load (`entryImports.test.ts`).
    **Finding it** (Ben 2026-10-23: he could not find the layer or Then vs Now without asking; `src/lib/thenNow.ts`): with no
    layer chosen, the map of a polygon place says "Add a layer under the map: sea surface temperature, chlorophyll, …" over
    its top left, with one click to MUR SST at the latest month (`DEFAULT_LAYER`, `grid:jplMURSST41mday:sst`, no `t`) and a
@@ -485,6 +502,7 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 | CSS | the site's styles: the first load's and those of the lazy chunks under the map (the control with its phone sheet 0.8 kB, the time bar 0.95 kB) | 5.6 kB (0.2.0) | 5.7 kB |
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
 | regions | the layer page's places by region (`LayerRegions.svelte` with `layerRegions.ts`), its JS and its stylesheet (0.4.0) | 2.0 kB (1.8 JS, 0.2 CSS) | 2.5 kB |
+| cmems | Copernicus Marine's tiles under the place map (`map/cmems.ts` with `@oceanmetrics/map/cmems`: the 30 layers, `GRID_TO_CMEMS`, the WMTS kind), loaded by the control under the map, the map and the time bar (0.5.0) | 7.5 kB | 8.5 kB |
 
 Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 kB: the bar is a lazy chunk of 10.0 kB
 (`TimeBar.svelte` with its rules and the statistics reader) beside the 21.2 kB the line held once the control under the
@@ -521,6 +539,14 @@ runtime and cost 2.8 kB, so the chunk imports `helpers.ts` itself.
 Raised on 2026-12-21: **rest JS** 34 -> 35 kB. 0.3.1 (the rule that leaves out a grid its server no longer holds, in the
 control's lazy chunk) and 0.4.0 were each within the line alone; merged together they measured 34.0 kB as the deploy
 builds, and the deploy stopped.
+
+0.5.0 (2026-12-21) added a line, **cmems** (8.5 kB): the Copernicus Marine tile kind is a chunk of its own (7.5 kB, about
+2.5 kB of it the generated list of layers and the table of replaced grids), and raised **rest JS** 35 -> 36 kB: the
+control under the map took 0.58 kB (the tile choices, the Depth select, the credit and the note) and the time bar 0.16 kB
+(the months of a tile layer, handed on by the map with the legend rather than read again), measured 34.6 kB. The map
+package's slot registry (0.7 kB), which the kind shares with the map, became a chunk of its own; it is counted on the
+map line (files only the map and the kind reach), where it sat before. The entry took 29 B (the `cmems` kind and the
+carried `lvl` in `grammar.ts`): 171.77 of 172 kB.
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG

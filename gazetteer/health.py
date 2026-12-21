@@ -16,11 +16,19 @@ the menus are read from what the apps read, never from a list typed here:
 
 a request that times out, or answers 429 or 5xx, is tried once more after a pause. read-only HTTP, no credentials.
 scripts/layer_health.py runs it (.github/workflows/layer-health.yml, daily); a failed layer fails the job.
+
+**a replaced grid is not a failure.** the apps open a grid that a Copernicus Marine tile layer replaces as that layer
+(`@oceanmetrics/map` `GRID_TO_CMEMS`, 0.4.0: the ten `cmems_*` grids USF IMaRS's ERDDAP re-served until it removed them).
+the table is read from the package the places site is built with (the tarball `web/package-lock.json` resolves, its
+`dist/cmemsCatalog.js`), never typed here; a grid that fails and whose every variable is in it is reported `replaced`
+(ok, counted apart) with the tile keys, and its server's answer kept in the note.
 """
 from __future__ import annotations
 
+import io
 import math
 import re
+import tarfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -33,6 +41,9 @@ PMTILES_HEADER = 127                 # bytes of a PMTiles v3 header
 MENU_LAYERS = "places layers"        # layers.json
 MENU_GRIDS = "layer under the map"   # the gazetteer's ERDDAP grids
 ERDDAP_CHILD = re.compile(r"^(?:\./)?erddap/([^/]+)/collection\.json$")
+MAP_PACKAGE = "node_modules/@oceanmetrics/map"   # in web/package-lock.json
+GRID_TO_CMEMS = re.compile(r'"(grid:[\w.-]+:[\w.-]+)"\s*:\s*"(cmems:[\w.-]+:[\w.-]+)"')
+GRID_TABLE = re.compile(r"GRID_TO_CMEMS\b[^=\n]*=\s*\{([^}]*)\}")   # the table's object literal
 RETRY_STATUS = {429, 500, 502, 503, 504}
 
 # fetch(url, headers, timeout) -> (status, content_type, body). raises OSError (urllib's errors are OSErrors) when no
@@ -67,6 +78,7 @@ class Result:
   http: int | None = None
   ms: int | None = None
   variables: list[str] = field(default_factory=list)
+  replaced: list[str] | None = None   # the tile keys that draw a replaced grid's variables
 
 
 # the menus ----
@@ -216,13 +228,50 @@ def run(probes: list[Probe], fetch: Fetch, workers: int = 8, **kw) -> list[Resul
   return [got[p.id] for p in probes]
 
 
+# a grid a tile layer replaces ----
+def map_tarball(lock: dict) -> str | None:
+  """the tarball of `@oceanmetrics/map` the places site is built with (its package-lock.json), or None."""
+  return ((lock.get("packages") or {}).get(MAP_PACKAGE) or {}).get("resolved")
+
+
+def grid_replacements(tgz: bytes) -> dict[str, str]:
+  """`GRID_TO_CMEMS` of the package's tarball (`grid:<dataset>:<variable>` -> `cmems:<dataset>:<variable>`), read from
+  its generated catalog; {} when the package has none (before 0.4.0)."""
+  with tarfile.open(fileobj=io.BytesIO(tgz), mode="r:gz") as t:
+    for name in ("package/dist/cmemsCatalog.js", "package/src/cmemsCatalog.ts"):
+      try:
+        f = t.extractfile(name)
+      except KeyError:
+        continue
+      if f:
+        table = GRID_TABLE.search(f.read().decode("utf-8"))
+        return dict(GRID_TO_CMEMS.findall(table.group(1))) if table else {}
+  return {}
+
+
+def mark_replaced(results: list[Result], table: dict[str, str]) -> list[Result]:
+  """a failed grid whose every variable has a tile equivalent is `replaced`: ok, with the tile keys and its server's answer."""
+  out = []
+  for r in results:
+    folder = r.id.split("#")[0].removeprefix("grid:")
+    keys = [table.get(f"grid:{folder}:{v}") for v in r.variables]
+    if not r.ok and r.menu == MENU_GRIDS and keys and all(keys):
+      tiles = sorted(set(keys))
+      r = Result(**{**asdict(r), "ok": True, "replaced": tiles,
+                    "note": f"replaced by Copernicus Marine tiles ({', '.join(tiles)}); its server: {r.note}"})
+    out.append(r)
+  return out
+
+
 # the report ----
 def report(results: list[Result], skipped: list[dict], generated: str, base: str = BASE, errors: list[str] = ()) -> dict:
   """the artifact JSON: counts, every result (failures first), what was skipped and why, any menu that could not be read."""
   failed = [r for r in results if not r.ok]
+  replaced = [r for r in results if r.replaced]
   return {
     "generated": generated, "base": base, "ok": not failed and not errors,
-    "counts": {"layers": len(results), "ok": len(results) - len(failed), "failed": len(failed), "skipped": len(skipped)},
+    "counts": {"layers": len(results), "ok": len(results) - len(failed) - len(replaced), "failed": len(failed),
+               "replaced": len(replaced), "skipped": len(skipped)},
     "errors": list(errors),
     "results": [asdict(r) for r in failed + [r for r in results if r.ok]],
     "skipped": skipped,
@@ -233,11 +282,12 @@ def summary_markdown(rep: dict) -> str:
   """the job summary: one line, the failures as a table, then every layer."""
   c = rep["counts"]
   head = "## Layer health: " + ("all layers answered" if rep["ok"] else f"{c['failed']} failed") + "\n\n"
-  head += (f"{c['ok']} of {c['layers']} layers answered on {rep['generated']} ({c['skipped']} skipped: in no menu). "
+  head += (f"{c['ok']} of {c['layers']} layers answered on {rep['generated']} ({c['skipped']} skipped: in no menu"
+           + (f"; {c['replaced']} grids replaced by Copernicus Marine tiles" if c.get("replaced") else "") + "). "
            f"Menus read from {rep['base']}index/layers.json and the catalog's ERDDAP grids.\n\n")
   for e in rep["errors"]:
     head += f"**Could not read a menu:** {e}\n\n"
-  row = lambda r: f"| {'ok' if r['ok'] else '**failed**'} | {r['menu']} | `{r['id']}` | {r['title']} | {r['http'] or ''} | " \
+  row = lambda r: f"| {'replaced' if r.get('replaced') else 'ok' if r['ok'] else '**failed**'} | {r['menu']} | `{r['id']}` | {r['title']} | {r['http'] or ''} | " \
                   f"{r['ms'] if r['ms'] is not None else ''} | {r['note'].replace('|', '/')} |"
   table = "| | menu | layer | title | HTTP | ms | note |\n|---|---|---|---|---|---|---|\n"
   fails = [r for r in rep["results"] if not r["ok"]]

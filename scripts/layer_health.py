@@ -6,9 +6,12 @@ gazetteer/health.py. read-only HTTP over the public host, as the apps read it (t
 build: nothing here diffs against or merges into the store, so gazetteer/store.py is not used). stdlib only, so the
 workflow runs it with a plain python3.
 
-  python3 scripts/layer_health.py [--base URL] [--out layer_health.json] [--summary FILE] [--timeout 60]
+  python3 scripts/layer_health.py [--base URL] [--out layer_health.json] [--summary FILE] [--timeout 60] [--lock web/package-lock.json]
 
-exit 0 when every layer answered, 1 when one failed, 2 when a menu could not be read.
+a grid that a Copernicus Marine tile layer replaces is reported `replaced`, not failed (gazetteer/health.py): the table is
+read from the `@oceanmetrics/map` tarball that `--lock` resolves; when it cannot be read the grid fails as before.
+
+exit 0 when every layer answered (or was replaced), 1 when one failed, 2 when a menu could not be read.
 """
 from __future__ import annotations
 
@@ -27,6 +30,8 @@ sys.path.insert(0, str(ROOT))
 from gazetteer import health  # noqa: E402
 
 MAX_BODY = 1 << 16   # a probe's answer is small; never read more than 64 kB of it
+MAX_TARBALL = 8 << 20  # the map package's tarball, read whole (about 0.3 MB)
+LOCK = ROOT / "web" / "package-lock.json"
 
 
 def http_fetch(url: str, headers: dict, timeout: float) -> tuple[int, str, bytes]:
@@ -43,6 +48,18 @@ def get_json(url: str, timeout: float = 60):
   """a menu file (layers.json is about 140 kB, a collection.json a few), read whole; an HTTP error raises (an OSError)."""
   with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": health.UA}), timeout=timeout) as r:
     return json.loads(r.read().decode("utf-8"))
+
+
+def replacements(lock: Path, timeout: float = 60) -> tuple[dict, str | None]:
+  """(the package's GRID_TO_CMEMS, None) or ({}, why it could not be read)."""
+  try:
+    url = health.map_tarball(json.loads(lock.read_text()))
+    if not url:
+      return {}, f"{lock.name} names no {health.MAP_PACKAGE}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": health.UA}), timeout=timeout) as r:
+      return health.grid_replacements(r.read(MAX_TARBALL)), None
+  except (OSError, ValueError) as e:
+    return {}, f"the replaced grids could not be read: {e}"
 
 
 def collect(base: str, read_json=None, timeout: float = 60) -> tuple[list, list, list, list]:
@@ -81,16 +98,20 @@ def collect(base: str, read_json=None, timeout: float = 60) -> tuple[list, list,
   return probes, skipped, failed, errors
 
 
-def main(argv=None, fetch=http_fetch, read_json=None, now=None) -> int:
+def main(argv=None, fetch=http_fetch, read_json=None, now=None, replaced=None) -> int:
   ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   ap.add_argument("--base", default=health.BASE, help="the gazetteer's public root")
   ap.add_argument("--out", default="layer_health.json", help="the report (JSON)")
   ap.add_argument("--summary", help="append the Markdown summary here (the workflow passes $GITHUB_STEP_SUMMARY)")
   ap.add_argument("--timeout", type=float, default=60.0)
   ap.add_argument("--pause", type=float, default=5.0, help="seconds before the one retry")
+  ap.add_argument("--lock", type=Path, default=LOCK, help="the places site's package-lock.json (which @oceanmetrics/map it is built with)")
   a = ap.parse_args(argv)
   probes, skipped, failed, errors = collect(a.base, read_json, a.timeout)
-  results = health.run(probes, fetch, timeout=a.timeout, pause=a.pause) + failed
+  table, why = replaced() if replaced else replacements(a.lock, a.timeout)
+  if why:
+    print(f"WARNING {why}: a replaced grid is judged as any other", file=sys.stderr)
+  results = health.mark_replaced(health.run(probes, fetch, timeout=a.timeout, pause=a.pause) + failed, table)
   generated = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
   rep = health.report(results, skipped, generated, a.base, errors)
   Path(a.out).write_text(json.dumps(rep, indent=2, ensure_ascii=False) + "\n")
@@ -99,7 +120,7 @@ def main(argv=None, fetch=http_fetch, read_json=None, now=None) -> int:
     with open(a.summary, "a", encoding="utf-8") as f:
       f.write(md)
   c = rep["counts"]
-  print(f"{c['ok']} of {c['layers']} layers answered, {c['failed']} failed, {c['skipped']} skipped; wrote {a.out}")
+  print(f"{c['ok']} of {c['layers']} layers answered, {c['failed']} failed, {c['replaced']} replaced, {c['skipped']} skipped; wrote {a.out}")
   for r in rep["results"]:
     if not r["ok"]:
       print(f"FAILED {r['id']}: {r['note']}", file=sys.stderr)

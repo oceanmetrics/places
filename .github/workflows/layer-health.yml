@@ -2,7 +2,8 @@
 # does not answer. the menus are read from what the apps read (gazetteer/health.py): the public rows of
 # https://storage.oceanmetrics.io/gazetteer/index/layers.json (a PMTiles header, a publisher's tile, or the layer a derived
 # one is drawn by) and the gazetteer catalog's ERDDAP grids (one cell of every variable at the last step, on the grid's own
-# ERDDAP). read-only HTTP over public hosts: no secret, no variable, no write anywhere. the report is the job summary and
+# ERDDAP); a grid a Copernicus Marine tile layer replaces is reported as replaced, read from the @oceanmetrics/map tarball
+# web/package-lock.json resolves (public npm registry). read-only HTTP over public hosts: no secret, no variable, no write anywhere. the report is the job summary and
 # the artifact `layer-health` (layer_health.json), kept when the job fails.
 name: layer-health
 
@@ -29,6 +30,7 @@ jobs:
             gazetteer/__init__.py
             gazetteer/health.py
             scripts/layer_health.py
+            web/package-lock.json
           sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:

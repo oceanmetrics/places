@@ -72,6 +72,10 @@ describe('the first load', () => {
     expect(names.filter((n) => /^lib\/map\/(gridKind|gridSource|gridStep)\.ts$/.test(n) || n === 'lib/PlacesMap.svelte')).toEqual([])
     expect([...packages].filter((p) => /^(@oceanmetrics\/(map|engine)|maplibre-gl|@duckdb\/|apache-arrow)/.test(p))).toEqual([])
   })
+  it('never imports the Copernicus Marine tile kind: a lazy chunk with its own size line (0.5.0)', () => {
+    expect(names.filter((n) => n === 'lib/map/cmems.ts')).toEqual([])
+    expect([...packages].filter((p) => p.startsWith('@oceanmetrics/map'))).toEqual([])
+  })
   it('never imports the layer page\'s places by region: a lazy chunk with its own size line (0.4.0)', () => {
     expect(names.filter((n) => n === 'lib/LayerRegions.svelte' || n === 'lib/layerRegions.ts')).toEqual([])
   })

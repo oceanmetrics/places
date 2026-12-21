@@ -10,7 +10,7 @@
   import ValuesDownload from '../lib/ValuesDownload.svelte'
   import { obisColls, obisTargets } from '../lib/species'
   import type { Box } from '../lib/layers'
-  import type { LegendSpec } from '@oceanmetrics/map'
+  import type { TilesLegend } from '../lib/map/cmems'
   import { loadErddapLayers } from '../lib/map/erddapLayers'
   import { gridKeyParts, stageLine, stepKind, type ErddapLayer, type GridProgress } from '../lib/map/gridLayer'
   import { buildSearch, parseView } from '../lib/grammar'
@@ -38,7 +38,7 @@
   // the layer under the map and its period, from the query (grammar.ts); the ERDDAP collections of the gazetteer for the picker
   const view = $derived(parseView(loc.search))
   let erddap = $state<ErddapLayer[]>([])
-  let legend = $state<LegendSpec | null>(null)
+  let legend = $state<TilesLegend | null>(null)
   // the layer's slice as it loads (PlacesMap `onprogress`): the line over the map, and the step the period control shows
   let progress = $state<GridProgress | null>(null)
   const under = $derived(erddap.find((l) => l.id === gridKeyParts(view.layer)?.id) ?? null)

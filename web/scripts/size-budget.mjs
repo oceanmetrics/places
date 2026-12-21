@@ -3,11 +3,14 @@
 // belongs to a lazy root when only that root's static imports reach it.
 //   entry JS   what index.html loads up front (its module script and modulepreloads): the router, the pages, the places
 //              client with hyparquet and its codecs, the indicator cards
-//   map JS     PlacesMap.svelte's chunk and what only it reaches: MapLibre 6, @oceanmetrics/map, the basemap and the slot
+//   map JS     PlacesMap.svelte's chunk and what only it reaches: MapLibre 6, @oceanmetrics/map, the basemap and the slot (and the
+//              package's modules only it and the tile kind reach: the slot registry)
 //   engine JS  map/gridSource.ts's chunk (on the first slice of a layer under the map): @oceanmetrics/engine, Apache Arrow,
 //              the mask, DuckDB-WASM's JS API
 //   rest JS    the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map, the time bar
 //   regions    the layer page's places by region (LayerRegions.svelte with layerRegions.ts, 0.4.0): its JS and its stylesheet
+//   cmems      Copernicus Marine's tiles under the place map (map/cmems.ts with @oceanmetrics/map/cmems, 0.5.0): loaded by the
+//              control under the map, the map and the time bar
 // outside every line, and printed: DuckDB-WASM's worker scripts and wasm (fetched by the engine's worker), MapLibre's
 // worker (.mjs), and geotiff's decoders that @oceanmetrics/map's COG protocol would import (never: no cog slot here).
 //   node scripts/size-budget.mjs      (after npm run build)
@@ -22,7 +25,9 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // measure as the deploy builds, with VITE_GA_ID set (the analytics hook-up is about 0.2 kB of the entry): README "Size budget"
 // added 2026-12-21 with 0.4.0: regions 2.5 kB, the layer page's places by region (a chunk of its own, so no other line moved)
 // raised 2026-12-21: rest 34 -> 35 kB. 0.3.1 (the gone-grid rule) and 0.4.0 merged together measured 34.0 kB as the deploy builds and stopped it
-const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 35_000, css: 5_700, cssMap: 12_000, regions: 2_500 }   // bytes, gzip
+// 0.5.0 (2026-12-21): cmems 8.5 kB, the Copernicus Marine tile kind (its own chunk, 7.5 kB); rest 35 -> 36 kB, the control and the
+// time bar took its wiring (depth select, credit and note, the months; +0.74 kB, measured 34.6 kB)
+const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 36_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))
@@ -34,7 +39,9 @@ for (const r of roots) for (const k of closure(r)) { const f = fileOf(k); reache
 const cssOf = new Map()
 for (const r of roots) for (const k of closure(r)) for (const c of manifest[k].css ?? []) { const f = c.replace(/^assets\//, ''); cssOf.set(f, [...(cssOf.get(f) ?? []), r]) }
 const onlyFrom = (test, by = reachedBy) => (f) => { const rs = by.get(f) ?? []; return rs.length > 0 && rs.every(test) }
-const isMap = onlyFrom((r) => r.endsWith('src/lib/PlacesMap.svelte'))
+const isCmems = onlyFrom((r) => r.endsWith('src/lib/map/cmems.ts'))
+// the map package's own modules that the tile kind shares with the map (its slot registry, 0.5.0) stay on the map line
+const isMap = (f) => !isCmems(f) && onlyFrom((r) => r.endsWith('src/lib/PlacesMap.svelte') || r.endsWith('src/lib/map/cmems.ts'))(f)
 const isEngine = onlyFrom((r) => r.endsWith('src/lib/map/gridSource.ts'))
 const isRegions = onlyFrom((r) => r.endsWith('src/lib/LayerRegions.svelte'))
 const isCog = onlyFrom((r) => /maplibre-cog-protocol|geotiff/.test(r))
@@ -54,10 +61,11 @@ const rows = [
   ['entry JS', sum(js.filter((x) => upfront.has(x.f))), BUDGET.jsEntry],
   ['map JS', sum(js.filter((x) => isMap(x.f) && !upfront.has(x.f))), BUDGET.jsMap],
   ['engine JS', sum(js.filter((x) => isEngine(x.f))), BUDGET.jsEngine],
-  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f))), BUDGET.jsRest],
+  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f))), BUDGET.jsRest],
   ['CSS', sum(css.filter((x) => !isMapCss(x.f) && !isRegionsCss(x.f))), BUDGET.css],
   ['map CSS', sum(css.filter((x) => isMapCss(x.f))), BUDGET.cssMap],
   ['regions', sum(js.filter((x) => isRegions(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isRegionsCss(x.f))), BUDGET.regions],
+  ['cmems', sum(js.filter((x) => isCmems(x.f) && !upfront.has(x.f))), BUDGET.cmems],
 ]
 let over = false
 for (const [name, got, max] of rows) {

@@ -3,14 +3,16 @@
   // map/setup.ts), the basemap `composeStyle` builds (CARTO's style with the GEBCO sea floor, isobaths, land mask and
   // undersea names, both themes: map/basemap.ts), the gazetteer layers through the places client, a highlighted place,
   // popups and identify, and on the place page the layer under the map: a `grid` slot (`@oceanmetrics/map` `gridSlot` over
-  // the engine's slice of the place's own lobes at `t`, map/gridKind.ts) mounted under the land mask. what is the
+  // the engine's slice of the place's own lobes at `t`, map/gridKind.ts) or a `cmems` slot (Copernicus Marine's own tiles at
+  // the month of `t` and the query's `lvl` (metres down), map/cmems.ts, a lazy chunk) mounted under the land mask; a link to a grid a
+  // tile layer replaces is rewritten to that layer (`gridToCmems`, with `replaceState`). what is the
   // basemap's is the layer ids of the style set (`basemapLayerIds`); a theme flip carries every other layer into the next
   // style (`carryLayers`), then the place layers go back under the names.
   import { Map as MlMap, NavigationControl, Popup, ScaleControl } from 'maplibre-gl'
   import type { GeoJSONSource, IControl, MapGeoJSONFeature, Point, LngLat, StyleSpecification } from 'maplibre-gl'
   import 'maplibre-gl/dist/maplibre-gl.css'
   import { basemapLayerIds, carryLayers, isSlotLayer, parseLayerKey, registerSlotKind, seaSurfaceId, slotFor } from '@oceanmetrics/map'
-  import type { GridSlot, LayerSlot, LegendSpec } from '@oceanmetrics/map'
+  import type { GridSlot, LayerSlot } from '@oceanmetrics/map'
   import { addLayer, creditsFor, displaySource, identify, layerLabel, removeLayer, layerId, DRAW_KINDS, type BBox, type DerivedPiece, type Layer, type PlaceFeature } from '@oceanmetrics/places'
   import { onMount, untrack } from 'svelte'
   import { placesBeforeId, styleCredit, styleFor } from './map/basemap'
@@ -18,7 +20,8 @@
   import { gridKind } from './map/gridKind'
   import { cellWords } from './map/cellReadout'
   import { copyOrSave, mapPicture, pictureCredit, pictureName } from './map/picture'
-  import { stepDate, stepLabel, type GridProgress } from './map/gridLayer'
+  import { periodLabel, stepDate, stepLabel, type GridProgress } from './map/gridLayer'
+  import type { CmemsInfo, CmemsSlot, TilesLegend } from './map/cmems'
   import { buildSearch, parseView, type LayerSel, type Projection } from './grammar'
   import { drawable, layerPath, pieceProps, sanitizeHtml, withBase, fmtDate, placePath } from './helpers'
   import { BASE } from './data.svelte'
@@ -44,8 +47,8 @@
     t?: string | null
     /** the place whose polygon masks the layer (its own lobes are sliced) */
     slicePlace?: string | null
-    /** the layer's legend, each time it changes (null when there is none) */
-    onlegend?: (legend: LegendSpec | null, credit: string | null) => void
+    /** the layer's legend, each time it changes (null when there is none); a Copernicus Marine slot adds its own legend line (`line`) */
+    onlegend?: (legend: TilesLegend | null, credit: string | null) => void
     /** the layer's slice as it loads: what it is doing, the step it draws, the record's last day (null with no layer) */
     onprogress?: (progress: GridProgress | null) => void
   }
@@ -425,7 +428,14 @@
   let slot = $state<LayerSlot | null>(null)
   let mounted: LayerSlot | null = null
   let slotSeq = 0
-  const legendNow = () => { credits.setSlot(slot?.credit ?? ''); onlegend?.(slot?.legend() ?? null, slot?.credit ?? null); if (map) pinCell(map) }
+  const legendNow = () => {
+    credits.setSlot(slot?.credit ?? '')
+    const lg = slot?.legend() ?? null, cm = (slot as Partial<CmemsSlot> | null)?.legendLine
+    // a Copernicus Marine slot says its own line (the month drawn, the level, the server's colour scale, a month moved into
+    // the record) and what its layer holds (months, depths, product), for the control and the time bar
+    onlegend?.(lg && cm ? { ...lg, line: (slot as CmemsSlot).legendLine(t ? periodLabel(t) : null), info: tilesInfo } : lg, slot?.credit ?? null)
+    if (map) pinCell(map)
+  }
 
   // ---- a clicked cell of that layer: its value at the step drawn and the share of the cell inside the place ----
   // (erddap-places' cell popup; Ben 2026-12-20). the popup stays on its cell while the date moves, so a press of ▶ or
@@ -468,24 +478,60 @@
     if (!slicing) shownStep = comingStep
     onprogress?.(p)
   }
+  // Copernicus Marine's tiles: the kind and its rules load with the first such key (map/cmems.ts, a chunk of its own)
+  const cmems = () => import('./map/cmems')
+  registerSlotKind('cmems', (spec, opts) => cmems().then((m) => m.cmemsPlaceSlot(spec, opts, m.depthOf(untrack(() => loc.search)))))
+  /** a grid that only a tile layer can draw now: USF IMaRS's ERDDAP re-served these from Copernicus Marine until it removed them */
+  const mayBeReplaced = (key: string | null) => /^grid:(cmems_|CMEMS_)/.test(key ?? '')
+  let tilesInfo: CmemsInfo | null = null
   $effect(() => {
     const key = layerKey, place = slicePlace
     const seq = ++slotSeq
     const spec = parseLayerKey(key)
     comingStep = shownStep = null
+    tilesInfo = null
     unpin()
-    if (!spec || spec.kind !== 'grid' || !place) { slot = null; untrack(() => { onlegend?.(null, null); onprogress?.(null) }); return }
-    // said at once: the catalog entry, the map and the engine are still to come before the first slice speaks
-    untrack(() => onprogress?.({ stage: 'grid', step: null, latest: null }))
-    registerSlotKind('grid', gridKind(place, (p) => { if (seq === slotSeq) heard(p) }))
+    if (!spec || (spec.kind !== 'grid' && spec.kind !== 'cmems') || !place) { slot = null; untrack(() => { onlegend?.(null, null); onprogress?.(null) }); return }
+    // an old link to a removed grid opens its tile equivalent, with no history entry (its `t` is kept)
+    if (mayBeReplaced(key)) {
+      untrack(() => onprogress?.(null))
+      cmems().then((m) => {
+        const to = m.gridToCmems(key)
+        if (seq !== slotSeq) return
+        if (to) navigate(loc.path + buildSearch({ layer: to }, loc.search) + location.hash, { replace: true })
+        else draw(spec, place, seq)
+      }).catch(() => { if (seq === slotSeq) draw(spec, place, seq) })
+      return
+    }
+    draw(spec, place, seq)
+  })
+  function draw(spec: NonNullable<ReturnType<typeof parseLayerKey>>, place: string, seq: number) {
+    const tiles = spec.kind === 'cmems'
+    // said at once: the catalog entry, the map and the engine are still to come before the first slice speaks (no slice for tiles)
+    untrack(() => onprogress?.(tiles ? null : { stage: 'grid', step: null, latest: null }))
+    if (!tiles) registerSlotKind('grid', gridKind(place, (p) => { if (seq === slotSeq) heard(p) }))
+    // the months and depths of a tile layer, from the capabilities the slot reads too (one request a product)
+    else cmems().then((m) => m.cmemsInfo(`cmems:${spec.id}:${spec.variable}`)).then((i) => { if (seq === slotSeq) { tilesInfo = i; legendNow() } }).catch(() => {})
     slotFor(spec, { onchange: () => { if (seq === slotSeq) legendNow() } })
       .then((s) => { if (seq === slotSeq) { slot = s; legendNow() } })
       .catch((e: unknown) => {
         if (seq !== slotSeq) return
         slot = null
         onprogress?.(null)
-        onlegend?.({ title: spec.id + (spec.variable ? ` (${spec.variable})` : ''), t: stepDate(untrack(() => t)), via: 'grid slice', problem: `not drawn: ${(e as Error)?.message ?? e}` }, null)
+        onlegend?.({ title: spec.id + (spec.variable ? ` (${spec.variable})` : ''), t: stepDate(untrack(() => t)), via: tiles ? 'Copernicus Marine tiles' : 'grid slice', problem: `not drawn: ${(e as Error)?.message ?? e}` }, null)
       })
+  }
+  // the depth of a Copernicus Marine layer (`lvl=`, metres; cmems.ts `LEVEL_PARAM`, not imported here so the chunk stays
+  // lazy): the slot draws the listed level nearest it
+  const depthParam = $derived(new URLSearchParams(loc.search).get('lvl'))
+  let lastDepth: string | null | undefined
+  $effect(() => {
+    const d = depthParam
+    if (lastDepth !== undefined && d !== lastDepth && (mounted as Partial<CmemsSlot> | null)?.serverDrawn) {
+      const s = mounted as CmemsSlot
+      void cmems().then((m) => { if (mounted === s) s.update({ depth: m.parseDepth(d) }) })
+    }
+    lastDepth = d
   })
   /** the slot under the land mask (its data stays off the land and under the labels), and the highlight's fill cleared over it */
   function placeSlot(m: MlMap) {

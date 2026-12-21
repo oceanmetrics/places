@@ -5,12 +5,15 @@
   // step is one ERDDAP request. Play steps on once the slice of the step before has drawn. a layer with no record of the
   // place keeps the step controls over the dataset's own time extent and says so. the same date is also moved from
   // inside the map: a slider and the step buttons over its bottom edge, put there by this chunk. no rules here: timeBar.ts.
+  // a Copernicus Marine layer (`cmems:`, server-drawn tiles) has no record of the place: the bar steps over its months, which
+  // the map reads from its capabilities and hands on with the legend (PlacesMap `onlegend`, map/cmems.ts `cmemsInfo`).
   import { untrack } from 'svelte'
   import { buildSearch } from './grammar'
   import { gridKeyParts, gridTitle, stepDate, unitLabel, type ErddapLayer } from './map/gridLayer'
   import { loc, navigate } from './router.svelte'
   import { findItem, latestStep, readRecord, type RecordRead } from './statsRead'
   import { RECORD_LAYER } from './thenNow'
+  import type { TilesLegend } from './map/cmems'
   import {
     areaPath, chartAlt, chartKey, columns, cursorOf, dateLabel, dayAt, dayOf, defaultPreset, dragWin, extentIndex, extentReach, extentStep, extremes, followWin, fullYears,
     isMonthly, isoOf, isoStepDays, jumpChoices, linePath, mapDay, move, moveLabel, presetChoices, presetWin, PRESETS, readouts, sliceDrawn, snap, stepDays, stepWord, timeTicks,
@@ -18,7 +21,7 @@
   } from './timeBar'
 
   let { placeId, name, layerKey, t, layers, legend }: {
-    placeId: string; name: string; layerKey: string; t: string | null; layers: ErddapLayer[]; legend: SliceLegend | null
+    placeId: string; name: string; layerKey: string; t: string | null; layers: ErddapLayer[]; legend: (SliceLegend & Pick<TilesLegend, 'info'>) | null
   } = $props()
 
   // ---- the layer ----
@@ -27,7 +30,10 @@
   const vname = $derived(parts?.variable ?? layer?.variables[0]?.name ?? null)
   const variable = $derived(layer?.variables.find((v) => v.name === vname) ?? null)
   const unit = $derived(unitLabel(variable?.unit))
-  const title = $derived(layer && variable ? gridTitle(layer.title, variable) : (parts?.id ?? ''))
+  // Copernicus Marine's tiles: their title and months
+  const tiles = $derived(layerKey.startsWith('cmems:'))
+  const cm = $derived(tiles ? legend?.info ?? null : null)
+  const title = $derived(tiles ? cm?.title ?? '' : layer && variable ? gridTitle(layer.title, variable) : (parts?.id ?? ''))
 
   // ---- the record, and the dataset's latest step ----
   let rec = $state.raw<RecordRead | null>(null)
@@ -47,6 +53,7 @@
     void again
     const mine = ++seq
     rec = null; status = 'loading'; offer = false; win = null; playing = false; pending = null
+    if (key.startsWith('cmems:')) { status = 'none'; return }
     if (!ds || !v) return
     readRecord(ds, v, p).then(async (r) => {
       if (mine !== seq) return
@@ -69,12 +76,13 @@
   })
 
   const s = $derived(rec?.series.day.length ? rec.series : null)
-  const step = $derived(s ? stepDays(s) : isoStepDays(layer?.step))
+  const step = $derived(s ? stepDays(s) : isoStepDays(tiles ? 'P1M' : layer?.step))
   const years = $derived(s ? fullYears(s, step) : null)
   const usually = $derived(s ? usual(s, step, years) : null)
   const peak = $derived(s ? extremes(s) : null)
-  const first = $derived(s ? s.day[0] : layer?.time[0] ? dayOf(layer.time[0]) : null)
-  const last = $derived(s ? s.day[s.day.length - 1] : latest ?? (layer?.time[1] ? dayOf(layer.time[1]) : null))
+  const time = $derived(tiles ? [cm?.first ?? null, cm?.last ?? null] : layer?.time ?? [null, null])
+  const first = $derived(s ? s.day[0] : time[0] ? dayOf(time[0]) : null)
+  const last = $derived(s ? s.day[s.day.length - 1] : latest ?? (time[1] ? dayOf(time[1]) : null))
 
   // ---- the cursor: a drag, then a step waiting to be sent, then the query's `t` ----
   let drag = $state<number | null>(null)      // a step of the record under the pointer
@@ -295,6 +303,7 @@
   {:else if status === 'none' || status === 'categorical' || !s}
     <p class="none">
       {#if status === 'categorical'}This layer is classes, not a quantity: its record is the share of each class, which is not charted here.
+      {:else if tiles}No series is computed for {name} from this layer: {title} is drawn as Copernicus Marine's own tiles, one month at a time.
       {:else}No series is computed for {name} from this layer: {title} is sliced for the map one step at a time.{/if}
       The buttons above still step the map through the dataset's own {stepWord(step)} steps{#if first !== null && last !== null}, {dateLabel(first)} to {dateLabel(last)}{/if}.
       {#if offer}<button class="btn small" type="button" onclick={showRecord}>Show sea surface temperature from Coral Reef Watch, which has a record here</button>{/if}
