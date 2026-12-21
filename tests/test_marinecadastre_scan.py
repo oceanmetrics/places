@@ -24,7 +24,7 @@ SCAN = {
   "noaa_efh": (782, "habitat", "NMFS", "NMFS:EFH:834", "NMFS:EFH:x"),
   "epa_ocean_disposal_sites": (96, "disposal_site", "EPA", "EPA:US193", "EPA:193"),
   "uscg_anchorages": (679, "navigation_measure", "USCG", "USCG:ANCH:110-182-a-1:anchorage-a", "USCG:ANCH:110.182(a)(1)"),
-  "boem_ocs_withdrawals": (28, "restricted_area", "BOEM", "BOEM:WD:GRNMS", "BOEM:WD:grnms"),
+  "boem_ocs_withdrawals": (29, "restricted_area", "BOEM", "BOEM:WD:GRNMS", "BOEM:WD:grnms"),
   "noaa_coral_protection_areas": (19, "managed_area", "NMFS", "NMFS:CPA:block-canyon", "NMFS:CPA:Block Canyon"),
   "noaa_narw_sma": (10, "managed_area", "NMFS", "NMFS:SMA:cape-cod-bay", "NMFS:SMA:"),
   "noaa_cetacean_bia": (131, "habitat", "NMFS", "NMFS:BIA:3", "NMFS:BIA:three"),
@@ -171,6 +171,13 @@ def test_withdrawal_id_is_the_acronym_and_the_name_says_withdrawal():
   assert ids_for("boem_ocs_withdrawals", attrs) == ["BOEM:WD:GRNMS", "BOEM:WD:NAL"]
   assert name("boem_ocs_withdrawals", attrs[0]) == "Gray's Reef National Marine Sanctuary (OCS leasing withdrawal)"
   assert resolve_status(CFGS["boem_ocs_withdrawals"]["status"], attrs[0], "2026-07-15T00:00:00Z")[::2] == ("withdrawn", "2026-07-15")
+
+
+def test_withdrawals_sharing_an_acronym_keep_the_published_id_on_the_lowest_objectid():
+  # regression (sync of 2026-12-15 and 2026-12-21): BOEM added the 1991 Flower Garden Banks withdrawal (OBJECTID 2414)
+  # beside the 2021 expansion's (1755, published as BOEM:WD:FGBNMS), and the template's duplicate stopped the build
+  attrs = [{"ACRONYM": "FGBNMS", "OBJECTID": 2414}, {"ACRONYM": "GRNMS", "OBJECTID": 7}, {"ACRONYM": "FGBNMS", "OBJECTID": 1755}]
+  assert ids_for("boem_ocs_withdrawals", attrs) == ["BOEM:WD:FGBNMS:part", "BOEM:WD:GRNMS", "BOEM:WD:FGBNMS"]
 
 
 def test_coral_zone_id_is_the_zone_name_not_the_cfr_section():
