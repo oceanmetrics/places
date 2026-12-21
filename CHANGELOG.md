@@ -4,6 +4,13 @@ What the gazetteer build publishes and the checks around it (`build.py`, `gazett
 `@oceanmetrics/places` client has its own changelog in oceanmetrics/platform `packages/places`; `web/` and `worker/` are
 their own npm packages.
 
+## 0.4.1 (2026-12-21)
+
+- **`boem_ocs_withdrawals` 1.1.0: 29 areas, two of them Flower Garden Banks.** BOEM added the 1991 sanctuary's withdrawal
+  beside the 2021 expansion's, both with the acronym FGBNMS, and the template's duplicate id stopped the collection's build
+  in every sync since 15 December. Of areas sharing an acronym the lowest `OBJECTID` now keeps the id (`dedupe`), so the
+  published `BOEM:WD:FGBNMS` stays the 2021 expansion's and the new one is `BOEM:WD:FGBNMS:part`. Regression test.
+
 ## 0.4.0 (2026-12-21)
 
 - **`python -m gazetteer.stats_rekey`** (plan B2 of the one sanctuary collection): the precomputed statistics of a
