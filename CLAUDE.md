@@ -44,6 +44,7 @@ python3 scripts/layer_health.py --out /tmp/h.json         # one small request to
 uv run scripts/validate_contribution.py contrib/OM-<ulid> # check a community contribution
 uv run python -m gazetteer.area_check [--published-base store:gazetteer]   # NOAA's sanctuary page vs the published noaa_sanctuaries (read-only)
 uv run python -m gazetteer.retire mark --out DIR          # the marked collection.json / README.md of each collection in sources/retired.yml
+uv run python -m gazetteer.stats_rekey --out DIR         # NMS: statistics of an unchanged sanctuary as ONMS: files to upload (read-only)
 ```
 
 Tests in `tests/test_staged.py` and similar run only when `catalog/staging/<slug>/` exists; otherwise they skip.
@@ -140,6 +141,15 @@ search, layer menu, collection list or "also in" shows it and the apps read its 
 rebuilds the index and layers.json. Nothing of it is deleted: the `NMS:` statistics Items stay read by the Dashboards
 adapters while a unit lacks its `ONMS:` twin. `python -m gazetteer.retire unlink` (drop the child link, by hand) is the
 older way (protectedseas_navigator, 2026-10-20).
+
+**Statistics of a carried sanctuary are copied, not recomputed, while their dataset cannot be computed**
+(`gazetteer/stats_rekey.py`, plan B2, 2026-12-21): a unit (`stats/<dataset>/<variable>/NMS:<CODE>.parquet`, its
+provenance and Item) is written as the `ONMS:<CODE>` unit when the `ONMS:` row of `noaa_sanctuaries` holds the WKB of
+the `NMS:` row of `places` byte for byte (17 of 18; Florida Keys is rebuilt and waits for a compute): the rows with
+`place_id` rewritten, the provenance and Item as the engine writes an `ONMS:` unit plus `carried_from`, into a folder.
+A unit with an `ONMS:` file in the store is never written; the `NMS:` files are never touched. The upload is the
+printed om-publish.sh command, run on the mini; oceanmetrics/indicators' daily stats job then lists the Items and the
+units leave `erddap-places:pending` in `stats/collection.json`.
 
 ## Publishing
 

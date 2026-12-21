@@ -133,6 +133,11 @@ was fetched).
   menu or collection list offers it, and `@oceanmetrics/places` reads `NMS:<CODE>` and the slug `places` as
   `ONMS:<CODE>` and `noaa_sanctuaries`. Its files stay in the store (old links keep working; its `collection.json` says
   `deprecated: true` with a `successor-version` link, its README opens with a notice), and so do the `NMS:` statistics.
+- **Its statistics carry over.** Every precomputed unit of `gazetteer/stats/` was computed for `NMS:<CODE>`; for the 17
+  sanctuaries whose outline is byte for byte the `places` one, the same files under `ONMS:<CODE>` are written by
+  `uv run python -m gazetteer.stats_rekey --out DIR` (the rows with `place_id` rewritten; the provenance and Item say
+  where they came from and why) and uploaded with om-publish.sh, where the engine cannot compute them again (the
+  Copernicus Marine datasets, 2026-12). Florida Keys' are recomputed on its 2025 outline.
 
 ## Layout
 
@@ -149,6 +154,7 @@ was fetched).
 | `.github/workflows/sync.yml` | weekly change detection, rebuild and publish |
 | `.github/workflows/area-check.yml` | monthly area check of the sanctuaries against NOAA's page (an issue for a boundary change) |
 | `sources/retired.yml` | collections retired from the index and layers.json, their files kept (`gazetteer/retire.py`) |
+| `gazetteer/stats_rekey.py` | statistics of an unchanged sanctuary copied from `NMS:` to `ONMS:` ids, into a folder to upload |
 
 ## Quickstart
 
