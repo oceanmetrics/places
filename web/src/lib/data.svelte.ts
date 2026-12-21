@@ -1,9 +1,10 @@
 // the gazetteer connection: base url, the layers manifest and the places index, each with a status the pages can show
-import { configure, getPlace, listLayers, type IndexPlace, type Layer } from '@oceanmetrics/places'
+import { configure, getPlace, layerLabel, listLayers, type IndexPlace, type Layer } from '@oceanmetrics/places'
 import { DEFAULT_BASE, slash } from './helpers'
 import { CLIENT_COLUMNS, SEARCH_COLUMNS, groupStarts, indexFetch, indexFile, readColumns, toIndexPlace, type IndexFile } from './indexRead'
 import { readCopies, readPlace, type Found } from './placeRead'
-import { searchRows, type SearchResult } from './searchIndex'
+import type { LayerGroup } from './layerTree'
+import type { SearchResult } from './searchIndex'
 
 function resolveBase(): string {
   const q = new URLSearchParams(location.search).get('base')
@@ -52,19 +53,31 @@ function searchable(): Promise<IndexPlace[]> {
   return searchRowsP
 }
 
+// the layer list's tree is a lazy chunk too (layerTree.ts, with the place picker's rules): the pages that list layers ask
+// for it beside the manifest, and draw the list once both are in
+export const tree = $state<{ groups: ((layers: readonly Layer[], q?: string) => LayerGroup[]) | null }>({ groups: null })
+let treeP: Promise<void> | null = null
+export const loadTree = (): void => { treeP ??= import('./layerTree').then((m) => { tree.groups = m.layerGroups }, () => { treeP = null }) }
+
+// the search's rules are a lazy chunk (searchIndex.ts, with the place picker's hit words): fetched on the box's focus
+// beside the index's columns, never in the first load
+let searchMod: Promise<typeof import('./searchIndex')> | null = null
+const searchModule = () => { searchMod ??= import('./searchIndex'); searchMod.catch(() => { searchMod = null }); return searchMod }
+
+/** start reading the search's columns and its rules before the first letter (the search box's focus) */
+export const warmSearch = (): void => { void searchable().catch(() => {}); void searchModule().catch(() => {}) }
+
 /**
  * search the places index, optionally within collections: one hit per place (copies in other layers in the hit's `also`),
- * best match first with one typo allowed (searchIndex.ts), and the count of every match; on failure (e.g. the index is not
- * published yet) mark it and return none.
+ * best match first with one typo allowed (searchIndex.ts), each with its words, and the count of every match; on failure
+ * (e.g. the index is not published yet) mark it and return none.
  */
-/** start reading the search's columns before the first letter (the search box's focus) */
-export const warmSearch = (): void => { void searchable().catch(() => {}) }
-
 export async function searchPlaces(q: string, limit = 12, collection?: string[]): Promise<SearchResult> {
   try {
-    const [rows] = await Promise.all([searchable(), loadManifest()])
+    const [rows, { searchRows }] = await Promise.all([searchable(), searchModule(), loadManifest()])
     const rank = new Map(manifest.layers.map((l) => [l.collection, l.search_rank ?? 0]))
-    const r = searchRows(rows, q, { limit, collection, rank: (p) => rank.get(p.collection) ?? 0 })
+    const titles = new Map(manifest.layers.map((l) => [l.collection, layerLabel(l)]))
+    const r = searchRows(rows, q, { limit, collection, rank: (p) => rank.get(p.collection) ?? 0, titleOf: (c) => titles.get(c) })
     index.status = 'ok'
     return r
   } catch (e) {

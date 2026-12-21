@@ -1,9 +1,9 @@
 <script lang="ts">
   import { layerLabel, type IndexPlace, type PlaceFeature } from '@oceanmetrics/places'
-  import { BASE, centresOf, findPlace, index, manifest, searchPlaces, warmSearch } from '../lib/data.svelte'
-  import { countLine, MORE } from '../lib/searchIndex'
+  import { BASE, centresOf, findPlace, index, loadTree, manifest, searchPlaces, tree, warmSearch } from '../lib/data.svelte'
+  import type { SearchHit } from '../lib/searchIndex'
   import { buildSearch, parseView, type LayerSel } from '../lib/grammar'
-  import { collectionDir, defaultColour, derivedLine, drawable, fmtDate, fmtLonLat, fmtN, groupByAuthority, layerPath, placePath, queryOf, sanitizeHtml, withBase } from '../lib/helpers'
+  import { collectionDir, countLine, defaultColour, derivedLine, drawable, fmtDate, fmtLonLat, fmtN, layerPath, MORE, placePath, queryOf, sanitizeHtml, withBase } from '../lib/helpers'
   import { currentLayers, handOver, movedPlace, takeOver } from '../lib/oldLinks'
   import { loc, navigate } from '../lib/router.svelte'
   import TryThese from '../lib/TryThese.svelte'
@@ -52,7 +52,7 @@
     if (scope === ON_MAP && !selected.length) scope = ''
     else if (scope && scope !== ON_MAP && manifest.status === 'ok' && !known.has(scope)) scope = ''
   })
-  let hits = $state<IndexPlace[]>([])
+  let hits = $state<SearchHit[]>([])
   let total = $state(0)
   let shownN = $state(MORE)
   let searching = $state(false)
@@ -79,14 +79,14 @@
     centresOf(twice).then((m) => { centres = new Map([...centres, ...m]) }).catch(() => {})
   })
 
-  // the layer list's own filter (it no longer takes the place search's text); with no places index the search text filters it
+  // the layer list's own filter (it no longer takes the place search's text); with no places index the search text filters it.
+  // the list is by publisher and the filter matches every word, as in the place picker of every app (layerTree.ts, a lazy
+  // chunk asked for here, beside the manifest)
+  loadTree()
   let layerQ = $state('')
-  const layerText = $derived((layerQ.trim() || (index.status === 'error' ? q.trim() : '')).toLowerCase())
-  const filteredLayers = $derived.by(() => {
-    const t = layerText
-    return t ? manifest.layers.filter((l) => `${layerLabel(l)} ${l.slug} ${l.authority ?? ''} ${l.place_type ?? ''}`.toLowerCase().includes(t)) : manifest.layers
-  })
-  const groups = $derived(groupByAuthority(filteredLayers))
+  const layerText = $derived(layerQ.trim() || (index.status === 'error' ? q.trim() : ''))
+  const allGroups = $derived(tree.groups ? tree.groups(manifest.layers) : [])
+  const groups = $derived(layerText && tree.groups ? tree.groups(manifest.layers, layerText) : allGroups)
 
   // the chosen place: drawn on the map from the collection parquet ----
   let place = $state<PlaceFeature | null>(null)
@@ -121,17 +121,17 @@
       .catch((e: unknown) => { if (my === pt) placeError = `Place ${id} could not be read: ${(e as Error).message}` })
   })
   const pickHit = (h: IndexPlace) => write({ place: h.place_id })
-  // a hit's second line: its layer, type, area, and its position when another hit has the same name (homonyms,
-  // zones split into parts); copies of the same place in other layers are grouped under the hit (`also`) ----
+  // a hit's second line: the place picker's words (kind of place, area, its layer: searchIndex.ts `wordsOf`), and its
+  // position when another hit has the same name (homonyms, zones split into parts); copies of the same place in other
+  // layers are grouped under the hit (`also`) ----
   const layerOf = (h: IndexPlace) => { const l = manifest.layers.find((x) => x.collection === h.collection); return l ? layerLabel(l) : h.collection }
   const repeated = $derived.by(() => {
     const n = new Map<string, number>()
     for (const h of hits) { const k = h.name.trim().toLowerCase(); n.set(k, (n.get(k) ?? 0) + 1) }
     return new Set([...n].filter(([, c]) => c > 1).map(([k]) => k))
   })
-  const hitLine = (h: IndexPlace) =>
-    [layerOf(h), h.place_type, h.area_km2 ? `${fmtN(Math.round(h.area_km2))} km²` : '',
-     repeated.has(h.name.trim().toLowerCase()) ? fmtLonLat(h.centroid ?? centres.get((h as IndexPlace & { _row?: number })._row ?? -1)) : ''].filter(Boolean).join(' · ')
+  const hitLine = (h: SearchHit) =>
+    [h.words.meta, repeated.has(h.name.trim().toLowerCase()) ? fmtLonLat(h.centroid ?? centres.get((h as SearchHit & { _row?: number })._row ?? -1)) : ''].filter(Boolean).join(' · ')
   const hitKey = (h: IndexPlace) => `${h.collection}/${h.place_id}`
   let openCopies = $state<string | null>(null)
 
@@ -162,8 +162,8 @@
         <select bind:value={scope}>
           <option value="">All layers</option>
           {#if selected.length}<option value={ON_MAP}>Layers on the map ({selected.length})</option>{/if}
-          {#each groupByAuthority(manifest.layers) as g (g.authority)}
-            <optgroup label={g.authority}>
+          {#each allGroups as g (g.authority)}
+            <optgroup label={g.label}>
               {#each g.layers as l (l.slug)}<option value={l.slug}>{layerLabel(l)}</option>{/each}
             </optgroup>
           {/each}
@@ -187,10 +187,10 @@
                 <strong>{h.name}</strong>
                 <span class="muted">{hitLine(h)}</span>
               </button>
-              {#if h.also?.length}
+              {#if h.also?.length && h.words.also}
                 <button type="button" class="copies" aria-expanded={openCopies === hitKey(h)}
                   onclick={() => (openCopies = openCopies === hitKey(h) ? null : hitKey(h))}>
-                  {openCopies === hitKey(h) ? '▾' : '▸'} also in {h.also.length} other layer{h.also.length > 1 ? 's' : ''}
+                  {openCopies === hitKey(h) ? '▾' : '▸'} {h.words.also}
                 </button>
                 {#if openCopies === hitKey(h)}
                   <ul class="also">
@@ -277,7 +277,7 @@
     {/if}
 
     {#each groups as g (g.authority)}
-      <h3>{g.authority}</h3>
+      <h3>{g.label}</h3>
       <ul class="layers">
         {#each g.layers as l (l.slug)}
           <li>
@@ -321,7 +321,7 @@
         {/each}
       </ul>
     {:else}
-      {#if manifest.status === 'ok' && layerText}<p class="muted">No layer matches.</p>{/if}
+      {#if manifest.status === 'ok' && tree.groups && layerText}<p class="muted">No layer matches.</p>{/if}
     {/each}
   </aside>
 

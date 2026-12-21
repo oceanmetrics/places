@@ -2,8 +2,12 @@
 // only to order equal matches, the copies of one place grouped under it, the computed place ahead of its twins, and a
 // count of every hit so the page can say "12 of N" and show more. the rows are the index's search columns read by range
 // (indexRead.ts `SEARCH_COLUMNS`, about 1.5 of the 5.26 MB). plain functions, tested in searchIndex.test.ts.
-import type { IndexPlace } from '@oceanmetrics/places'
+// the copies of one place are grouped by the client's own `groupHits`, and a hit's words are the place picker's
+// (`@oceanmetrics/places-ui` `hitWords`, audit PLT-01): one rule in every app. this module is a lazy chunk (data.svelte.ts
+// imports it on the search box's focus or the first search), with its own size line (README "Size budget").
+import { groupHits, type IndexPlace } from '@oceanmetrics/places'
 import { canonicalColl } from '@oceanmetrics/places/alias'
+import { hitWords, type HitWords } from '@oceanmetrics/places-ui'
 import { computedFirst, computedPrefer } from './searchRank'
 
 /** lower case, accents off, trimmed */
@@ -68,20 +72,32 @@ const collsOf = (rows: readonly IndexPlace[]): Set<string> => {
   return c
 }
 
+/** a hit as the page lists it: the index row (its copies in other layers in `also`) and its words */
+export type SearchHit = IndexPlace & { words: HitWords }
+
 export interface SearchResult {
   /** the hits shown, one per place (its copies in other layers in `also`) */
-  hits: IndexPlace[]
+  hits: SearchHit[]
   /** every place that matches, the shown included */
   total: number
 }
 
 /**
+ * a hit's words, as every app's place list says them (`@oceanmetrics/places-ui` `hitWords`): "protected area · 3,800 km² ·
+ * <its layer's title>", and "Also in N other collections" counted by collection. a place whose area is 0 (a station, a
+ * line) says no area, as before.
+ */
+export const wordsOf = (h: IndexPlace, titleOf: (slug: string) => string | undefined = () => undefined): HitWords =>
+  hitWords({ placeType: h.place_type ?? '', collection: h.collection, areaKm2: h.area_km2 || null, also: (h.also ?? []).map((a) => ({ id: a.place_id, collection: a.collection })) }, titleOf)
+
+/**
  * the search: every row that matches (`matchScore`), in the collections asked (a legacy slug the index no longer holds
  * stands for its canonical one),
  * best match first and, for equal matches, the larger place first; the copies of one place (`group_id`) folded into one
- * hit (the computed one of the preferred collection shown: searchRank.ts), the first `limit` returned with the total
+ * hit by the client's `groupHits` (the computed one of the preferred collection shown: searchRank.ts), the first `limit`
+ * returned with their words (`titleOf` names a collection) and the total
  */
-export function searchRows(rows: readonly IndexPlace[], q: string, opts: { limit?: number; collection?: readonly string[]; rank?: (p: IndexPlace) => number } = {}): SearchResult {
+export function searchRows(rows: readonly IndexPlace[], q: string, opts: { limit?: number; collection?: readonly string[]; rank?: (p: IndexPlace) => number; titleOf?: (slug: string) => string | undefined } = {}): SearchResult {
   const limit = opts.limit ?? 12
   // a layer asked for by a slug the index no longer holds (the legacy sanctuary slug after the cut) is its canonical layer
   const held = collsOf(rows)
@@ -96,31 +112,6 @@ export function searchRows(rows: readonly IndexPlace[], q: string, opts: { limit
   const prefer = computedPrefer(rows)
   const rank = opts.rank ?? (() => 0)
   const copyRank = (p: IndexPlace) => { const i = prefer.indexOf(p.collection); return (i < 0 ? prefer.length : i) * 100 + rank(p) }
-  const grouped = computedFirst(groupCopies(scored.map((s) => s[1]), copyRank))
-  return { hits: grouped.slice(0, limit), total: grouped.length }
+  const grouped = computedFirst(groupHits(scored.map((s) => s[1]), copyRank))
+  return { hits: grouped.slice(0, limit).map((h) => ({ ...h, words: wordsOf(h, opts.titleOf) })), total: grouped.length }
 }
-
-/** copies of one place (same `group_id`) as one hit at its first copy's position: the lowest `rank` shown, the rest in `also` */
-export function groupCopies(hits: readonly IndexPlace[], rank: (p: IndexPlace) => number): IndexPlace[] {
-  const groups = new Map<string, IndexPlace[]>()
-  const order: (IndexPlace | string)[] = []
-  for (const h of hits) {
-    if (!h.group_id) { order.push(h); continue }
-    if (!groups.has(h.group_id)) { groups.set(h.group_id, []); order.push(h.group_id) }
-    groups.get(h.group_id)!.push(h)
-  }
-  return order.map((o) => {
-    if (typeof o !== 'string') return o
-    const [best, ...rest] = groups.get(o)!.map((h, i) => [h, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0])
-    return rest.length ? { ...best, also: rest } : best
-  })
-}
-
-/** "12 of 340 places", "3 places", "1 place" */
-export function countLine(shown: number, total: number): string {
-  const word = `place${total === 1 ? '' : 's'}`
-  return shown < total ? `${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} ${word}` : `${total.toLocaleString('en-US')} ${word}`
-}
-
-/** how many more a "more" press shows */
-export const MORE = 12

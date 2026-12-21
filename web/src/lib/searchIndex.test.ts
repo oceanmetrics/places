@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { LEGACY_SANCTUARIES_COLL, SANCTUARIES_COLL } from '@oceanmetrics/places/alias'
-import type { IndexPlace } from '@oceanmetrics/places'
-import { countLine, groupCopies, matchScore, nearWord, oneEdit, searchRows } from './searchIndex'
+import { groupHits, type IndexPlace } from '@oceanmetrics/places'
+import { countLine } from './helpers'
+import { matchScore, nearWord, oneEdit, searchRows, wordsOf } from './searchIndex'
 
 const P = (place_id: string, name: string, collection: string, area_km2: number | null = null, extra: Partial<IndexPlace> = {}) =>
   ({ place_id, name, collection, area_km2, group_id: null, keywords: null, ...extra }) as IndexPlace
@@ -83,8 +84,28 @@ describe('copies of one place', () => {
     expect((r.hits[0] as IndexPlace & { also?: IndexPlace[] }).also?.map((a) => a.place_id)).toEqual(['MPA:1'])
   })
 
-  it('groupCopies keeps the first copy\'s position and the lowest rank shown', () => {
+  it('the client\'s groupHits (which replaced the page\'s own copy of it) keeps the first copy\'s position and the lowest rank shown', () => {
     const h = [P('a', 'n', 'x', 0, { group_id: 'g' }), P('b', 'o', 'x'), P('c', 'n', 'y', 0, { group_id: 'g' })]
-    expect(groupCopies(h, (p) => (p.collection === 'y' ? 0 : 1)).map((p) => p.place_id)).toEqual(['c', 'b'])
+    expect(groupHits(h, (p) => (p.collection === 'y' ? 0 : 1)).map((p) => p.place_id)).toEqual(['c', 'b'])
+  })
+})
+
+describe('a hit\'s words: the place picker\'s (@oceanmetrics/places-ui hitWords, audit PLT-01)', () => {
+  const titles: Record<string, string> = { [SANCTUARIES_COLL]: 'National Marine Sanctuaries', mpa: 'MPA Inventory', psg: 'ProtectedSeas MPAs' }
+  const titleOf = (c: string) => titles[c]
+  it('kind of place in words, area, the layer\'s title; "Also in N other collections" counted by collection', () => {
+    const rows = [
+      P('ONMS:CINMS', 'Channel Islands', SANCTUARIES_COLL, 3800.4, { group_id: 'g', place_type: 'protected_area' }),
+      P('MPA:1', 'Channel Islands', 'mpa', 4000, { group_id: 'g', place_type: 'mpa' }),
+      P('MPA:2', 'Channel Islands', 'mpa', 4000, { group_id: 'g', place_type: 'mpa' }),
+      P('PSG:1', 'Channel Islands', 'psg', 4000, { group_id: 'g', place_type: 'mpa' }),
+    ]
+    const [h] = searchRows(rows, 'channel islands', { titleOf }).hits
+    expect(h.words).toEqual({ meta: 'protected area · 3,800 km² · National Marine Sanctuaries', also: 'Also in 2 other collections', alsoTitles: ['MPA Inventory', 'ProtectedSeas MPAs'] })
+    expect(h.also?.map((a) => a.place_id)).toEqual(['MPA:1', 'MPA:2', 'PSG:1'])   // every copy is still listed, to open its page
+  })
+  it('a place with no other copy has no "also"; a layer the manifest does not name is its slug in words; a place of no area says none', () => {
+    expect(wordsOf(P('C:1', 'Station 1', 'calcofi_stations', 0, { place_type: 'station' }))).toEqual({ meta: 'station · calcofi stations', also: null, alsoTitles: [] })
+    expect(wordsOf(P('C:2', 'Line 2', 'calcofi_lines', null, { place_type: 'transect' }), titleOf).meta).toBe('transect · calcofi lines')
   })
 })
