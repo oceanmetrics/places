@@ -21,14 +21,30 @@ SCHEMAS_CANDIDATES = [
   ROOT.parent / "platform/packages/catalog/schemas",
 ]
 SCHEMAS_DIR = next((d for d in SCHEMAS_CANDIDATES if (d / NAME).exists()), SCHEMAS_CANDIDATES[0])
+# the keys layers.json gained on 2026-12-20 (`series`, `sets`, row `series`), as the platform schema v1.2.0 should list them
+ADDITIONS = json.loads((ROOT / "tests" / "fixtures" / "places-layers.v1.2.additions.json").read_text())
+
+
+def installed_schema() -> dict:
+  f = SCHEMAS_DIR / NAME
+  if not f.exists():
+    pytest.skip(f"{f} not found: set OM_SCHEMAS_DIR or run `npm install` in web/")
+  return json.loads(f.read_text())
+
+
+def with_additions(schema: dict) -> dict:
+  """the installed schema plus the 2026-12-20 keys it does not list yet (its own definition wins where it has one)."""
+  s = copy.deepcopy(schema)
+  for k, v in ADDITIONS["properties"].items():
+    s["properties"].setdefault(k, v)
+  for k, v in ADDITIONS["layer"].items():
+    s["$defs"]["layer"]["properties"].setdefault(k, v)
+  return s
 
 
 @pytest.fixture(scope="module")
 def validator():
-  f = SCHEMAS_DIR / NAME
-  if not f.exists():
-    pytest.skip(f"{f} not found: set OM_SCHEMAS_DIR or run `npm install` in web/")
-  schema = json.loads(f.read_text())
+  schema = with_additions(installed_schema())
   jsonschema.Draft202012Validator.check_schema(schema)
   return jsonschema.Draft202012Validator(schema)
 
@@ -45,12 +61,15 @@ def built_manifest():
           bl.layer_row(REF), bl.layer_row(derived)]
   mans = {s: {"places_sha256": SHA_NEW} for s in ("boem_wind_planning_rescinded", "acme_hidden")}
   rows = bl.attach_h3(rows, mans)
-  return bl.manifest(rows, generated="2026-10-22T12:00:00Z")
+  groups = {"series": [{"id": "planning", "title": "Planning areas", "layers": ["boem_wind_planning_rescinded"]}],
+            "sets": [{"id": "cover", "title": "Cover", "groups": ["mr_eez", "acme_high_seas"], "note": "together"}]}
+  return bl.manifest(bl.attach_series(rows, groups), generated="2026-10-22T12:00:00Z", groups=groups)
 
 
 def test_the_builders_layers_json_validates(validator):
   doc = built_manifest()
   assert {r["kind"] for r in doc["layers"]} == {"vector", "raster", "derived"}
+  assert len(doc["series"]) == 1 and len(doc["sets"]) == 1 and doc["layers"][0]["series"] == "planning"
   assert [r["access"] for r in doc["layers"]].count("unlisted") == 1
   errors = sorted(validator.iter_errors(doc), key=lambda e: list(e.path))
   assert errors == [], [f"{list(e.path)}: {e.message}" for e in errors]
@@ -92,3 +111,33 @@ def test_a_download_false_row_validates_once_the_platform_schema_knows_the_key(v
     assert errors, "the installed schema already accepts the row: drop this branch"
     assert all("download" in e.message for e in errors), [e.message for e in errors]
     pytest.xfail("platform packages/catalog places-layers.schema.json does not list `download` yet (needs a catalog release)")
+
+
+def test_series_and_sets_follow_the_additions_strictly(validator):
+  doc = built_manifest()
+  bad_row = copy.deepcopy(doc)
+  bad_row["layers"][0]["series"] = "Planning Areas"
+  assert not validator.is_valid(bad_row)
+  bad_set = copy.deepcopy(doc)
+  bad_set["sets"][0]["layers"] = bad_set["sets"][0].pop("groups")
+  assert not validator.is_valid(bad_set)
+  no_note = copy.deepcopy(doc)
+  del no_note["series"][0]["note"]
+  assert not validator.is_valid(no_note)
+  # a v1.1 manifest (no series, no sets, rows without `series`) stays valid: the keys are optional
+  old = copy.deepcopy(doc)
+  for k in ("series", "sets"):
+    del old[k]
+  for r in old["layers"]:
+    del r["series"]
+  assert validator.is_valid(old)
+
+
+def test_the_installed_platform_schema_lists_series_and_sets():
+  """the row schema is oceanmetrics/platform's (`additionalProperties: false`): until its catalog release lists the
+  2026-12-20 keys, the tests above check them against tests/fixtures/places-layers.v1.2.additions.json."""
+  schema = installed_schema()
+  missing = [k for k in ADDITIONS["properties"] if k not in schema["properties"]]
+  missing += [f"layer.{k}" for k in ADDITIONS["layer"] if k not in schema["$defs"]["layer"]["properties"]]
+  if missing:
+    pytest.xfail(f"platform packages/catalog places-layers.schema.json does not list {missing} yet (needs a catalog release)")

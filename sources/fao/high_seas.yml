@@ -43,6 +43,8 @@ display: {via: fao_major_areas, id_from: fao_id}
 place_id: {template: "FAOHS:{F_CODE}", pattern: '^FAOHS:\d+$'}
 name: "High seas, {NAME_EN} (FAO {F_CODE})"
 source_id: "{fao_id}"
+# the index's `parent` (gazetteer/hierarchy.py): the FAO major area the piece is cut from (fao_major_areas)
+parent: "{fao_id}"
 status:
   value: current
   source: https://www.marineregions.org/downloads.php

@@ -1,0 +1,42 @@
+{
+  "description": "what layers.json gains on 2026-12-20 (places: sources/series.yml, scripts/build_layers_json.py), for oceanmetrics/platform packages/catalog/schemas/places-layers.schema.json v1.2.0. tests/test_layers_schema.py validates the builder's output against the installed schema with these merged in where it does not list them yet; once the catalog release lists them, the release's own definitions are the ones checked. all three are optional, so a v1.1 manifest stays valid.",
+  "properties": {
+    "series": {
+      "type": "array",
+      "description": "the place series a picker offers above the places, in order: one kind of place (national marine sanctuaries, exclusive economic zones ...); `layers` only rows of this manifest, a layer in at most one series",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "layers", "note"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+          "title": {"type": "string", "minLength": 1},
+          "layers": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}},
+          "note": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "sets": {
+      "type": "array",
+      "description": "named lists of layers offered as one choice (`set:<id>`), the indicators viewer's place_sets shape; written only while the manifest holds every group",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "groups", "note"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+          "title": {"type": "string", "minLength": 1},
+          "groups": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}},
+          "note": {"type": ["string", "null"]}
+        }
+      }
+    }
+  },
+  "layer": {
+    "series": {
+      "type": ["string", "null"],
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "description": "the id of the place series (top-level `series`) the layer is in; null for none"
+    }
+  }
+}

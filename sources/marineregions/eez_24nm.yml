@@ -44,6 +44,8 @@ place_id:
   pattern: '^MRGID:\d+(:[a-z0-9-]+)?$'
 name: "{geoname}"
 source_id: "{mrgid}"
+# the index's `parent` (gazetteer/hierarchy.py): the EEZ (mr_eez) the source links each zone to
+parent: "MRGID:{mrgid_eez}"
 status:
   value: current
   source: https://www.marineregions.org/downloads.php

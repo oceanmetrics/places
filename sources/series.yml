@@ -1,0 +1,56 @@
+# place series and place sets: the choices a place picker offers above the places, written to layers.json by
+# scripts/build_layers_json.py (top-level `series` and `sets`, and `series` on each layer row; gazetteer/series.py).
+# not a layer config: config.load_all reads sources/<authority>/*.yml only.
+#
+# a series is one kind of place an app lets people pick among, listed in the order a picker offers them; `layers` are
+# collection slugs (a layer is in at most one series). apps choose their own default (Ben, 2026-12-19: sanctuaries for
+# Indicators and the Atlas, planning areas for MarineSensitivity).
+#
+# a set is a named list of collections offered as one choice (`set:<id>`), the shape of the indicators viewer's
+# config/place_sets.yml: {id, title, groups, note}. it is written only while layers.json holds every one of its groups.
+
+series:
+  - id: sanctuaries
+    title: National marine sanctuaries
+    layers: [noaa_sanctuaries]
+  - id: marine_monuments
+    title: Marine national monuments
+    layers: [noaa_marine_monuments]
+  - id: estuarine_reserves
+    title: National estuarine research reserves
+    layers: [noaa_nerrs]
+  - id: mpas
+    title: Marine protected areas (NOAA MPA Inventory)
+    layers: [mpa_inventory]
+  - id: planning_areas
+    title: BOEM OCS planning areas
+    layers: [boem_ocs_planning]
+  - id: wind_leases
+    title: Offshore wind leases
+    layers: [boem_wind_leases]
+  - id: aquaculture_areas
+    title: Aquaculture opportunity areas
+    layers: [noaa_aoa_socal]
+  - id: eez
+    title: Exclusive economic zones
+    layers: [mr_eez]
+  - id: high_seas
+    title: High seas by FAO major fishing area
+    layers: [fao_high_seas]
+  - id: fao_areas
+    title: FAO major fishing areas
+    layers: [fao_major_areas]
+  - id: oceans_seas
+    title: Oceans and seas
+    layers: [mr_goas]
+  - id: world_heritage
+    title: UNESCO World Heritage marine sites
+    layers: [mr_world_heritage_marine]
+
+sets:
+  - id: political
+    title: Ocean by jurisdiction
+    groups: [mr_eez, fao_high_seas]
+    note: >-
+      the exclusive economic zones and the high seas by FAO major fishing area: together they cover the ocean; a record on a
+      shared boundary counts in each place, so place totals are never summed

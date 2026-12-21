@@ -33,6 +33,8 @@ status:
   value: identified
   source: https://www.fisheries.noaa.gov/west-coast/aquaculture/southern-california-aquaculture-opportunity-areas
   date: "2025-09-19"
+# the index's `parent` (gazetteer/hierarchy.py): the BOEM OCS planning area holding the AOA
+parent: {within: boem_ocs_planning}
 sources:
   - kind: shapefile_zip
     url: https://www.fisheries.noaa.gov/s3//2025-09/aoa-socal.zip
