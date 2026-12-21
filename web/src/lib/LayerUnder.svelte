@@ -8,7 +8,7 @@
   import type { LegendSpec } from '@oceanmetrics/map'
   import { buildSearch } from './grammar'
   import { stepKind, type ErddapLayer, type GridProgress } from './map/gridLayer'
-  import { atLabel, controlValue, FALLBACK_LABEL, fallbackLayer, hiddenCount, layerChoices, legendLine, noDataLayers, sourceLinks, type PlaceFit } from './map/layerControl'
+  import { atLabel, controlValue, FALLBACK_LABEL, fallbackLayer, hiddenCount, layerChoices, legendLine, loadGridBands, noDataLayers, sourceLinks, type GridBands, type PlaceFit } from './map/layerControl'
   import { readCatalog } from './indicators'
   import type { Box } from './layers'
   import { loc, navigate } from './router.svelte'
@@ -25,7 +25,10 @@
   // the variables the metrics catalog has rows for here, none with a value, are not offered either (read once a page, shared)
   let noData = $state<Set<string>>(new Set())
   $effect(() => { const id = placeId; readCatalog().then(([, rows]) => { noData = noDataLayers(rows, id) }).catch(() => {}) })
-  const fit = $derived<PlaceFit>({ box: bbox, noData })
+  // nor a variable whose measured data never reach the place's box (index/grid_extents.json; without it, as before)
+  let bands = $state<GridBands | null>(null)
+  $effect(() => { loadGridBands().then((b) => { bands = b }) })
+  const fit = $derived<PlaceFit>({ box: bbox, noData, bands })
   const choices = $derived(layerChoices(layers, layerKey, fit))
   const hidden = $derived(hiddenCount(layers, fit))
   const chosen = $derived(choices.find((c) => c.value === (layerKey ?? '')) ?? null)

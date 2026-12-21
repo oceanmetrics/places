@@ -4,14 +4,46 @@
 import { parseLayerParam } from '../grammar'
 import { DEFAULT_LAYER } from '../thenNow'
 import { boxesMeet, type Box } from '../layers'
-import { capital, hostOf, isAuxVariable, periodLabel, periodOf, saysDatasetMissing, stepDate, stepLabel, type ErddapLayer, type GridVariable, type StepPick } from './gridLayer'
+import { capital, GAZETTEER_STAC, hostOf, isAuxVariable, periodLabel, periodOf, saysDatasetMissing, stepDate, stepLabel, type ErddapLayer, type GridVariable, type StepPick } from './gridLayer'
 
 // ---- the picker ----
 
 export interface LayerChoice { value: string; label: string; group?: string; /** the code behind the words (`dataset:variable`), for a tooltip */ code?: string }
 
-/** what the picker knows of the place: its box, and the variables the metrics catalog has rows for here but no value (`grid:<dataset>:<variable>`) */
-export interface PlaceFit { box: Box | null; noData?: ReadonlySet<string> }
+/**
+ * what the picker knows of the place: its box, the variables the metrics catalog has rows for here but no value, and where
+ * each measured variable has data (`gridBands`); both keyed `grid:<dataset>:<variable>`
+ */
+export interface PlaceFit { box: Box | null; noData?: ReadonlySet<string>; bands?: GridBands | null }
+
+// ---- where each variable has data ----
+
+/** the latitude bands of each measured variable (`index/grid_extents.json`, gazetteer/grid_extent.py), by `grid:<dataset>:<variable>` */
+export type GridBands = Map<string, Box[]>
+
+const isBox = (b: unknown): b is Box => Array.isArray(b) && b.length === 4 && b.every((x) => typeof x === 'number' && Number.isFinite(x))
+
+/**
+ * the bands of `index/grid_extents.json` (`grids.<dataset>.variables.<variable>.bands`, [west, south, east, north] boxes):
+ * only a variable whose bands are all boxes is taken, so a grid its builder could not read (no variables) or a variable it
+ * did not measure is offered as before. null when the document is not that file
+ */
+export function gridBands(doc: unknown): GridBands | null {
+  const grids = (doc as { grids?: unknown } | null)?.grids
+  if (!grids || typeof grids !== 'object') return null
+  const out: GridBands = new Map()
+  for (const [id, g] of Object.entries(grids as Record<string, { variables?: Record<string, { bands?: unknown }> } | null>))
+    for (const [v, e] of Object.entries(g?.variables ?? {})) if (Array.isArray(e?.bands) && e.bands.every(isBox)) out.set(`grid:${id}:${v}`, e.bands)
+  return out
+}
+
+/** `index/grid_extents.json` read as `gridBands`; null when it is not published or cannot be read (the picker is then as before) */
+export const readGridBands = (fetchFn: typeof fetch = fetch, url = `${GAZETTEER_STAC}index/grid_extents.json`): Promise<GridBands | null> =>
+  fetchFn(url).then((r) => (r.ok ? r.json() : null)).then(gridBands).catch(() => null)
+
+let bandsOnce: Promise<GridBands | null> | undefined
+/** `readGridBands`, once a page */
+export const loadGridBands = () => (bandsOnce ??= readGridBands())
 
 /**
  * a variable in words (audit PLC-11): its description, capitalised (as the publisher wrote it: `PH` for `ph`); a variable
@@ -28,15 +60,18 @@ export function variableLabel(l: Pick<ErddapLayer, 'title' | 'variables'>, v: Pi
 
 /**
  * whether a layer can have data at the place (row "Layers that fit the place"): the dataset's own extent meets the place's
- * box, and so does the variable's when the collection states one; and the metrics catalog does not say the place has no
- * value of it. a place with no box keeps every layer
+ * box, and so does the variable's when the collection states one, and one of the variable's measured bands when
+ * `grid_extents.json` has them (PLC-11: sea ice is not offered at the Florida Keys); and the metrics catalog does not say
+ * the place has no value of it. a place with no box keeps every layer
  */
 export function fits(l: Pick<ErddapLayer, 'id' | 'bbox'>, v: Pick<GridVariable, 'name' | 'bbox'>, fit: PlaceFit | null | undefined): boolean {
   if (!fit) return true
-  if (fit.noData?.has(`grid:${l.id}:${v.name}`)) return false
-  if (!fit.box) return true
-  if (l.bbox && !boxesMeet(fit.box, l.bbox)) return false
-  return !v.bbox || boxesMeet(fit.box, v.bbox)
+  const key = `grid:${l.id}:${v.name}`, box = fit.box, bands = fit.bands?.get(key)
+  if (fit.noData?.has(key)) return false
+  if (!box) return true
+  if (l.bbox && !boxesMeet(box, l.bbox)) return false
+  if (bands && !bands.some((b) => boxesMeet(box, b))) return false
+  return !v.bbox || boxesMeet(box, v.bbox)
 }
 
 /**
