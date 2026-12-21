@@ -8,17 +8,32 @@
   import type { LegendSpec } from '@oceanmetrics/map'
   import { buildSearch } from './grammar'
   import { stepKind, type ErddapLayer, type GridProgress } from './map/gridLayer'
-  import { atLabel, controlValue, FALLBACK_LABEL, fallbackLayer, layerChoices, legendLine, sourceLinks } from './map/layerControl'
+  import { atLabel, controlValue, FALLBACK_LABEL, fallbackLayer, hiddenCount, layerChoices, legendLine, noDataLayers, sourceLinks, type PlaceFit } from './map/layerControl'
+  import { readCatalog } from './indicators'
+  import type { Box } from './layers'
   import { loc, navigate } from './router.svelte'
   import { compareHref, nowMonth } from './thenNow'
 
-  let { layers, layerKey, t, legend, placeId, coll = null, progress = null }: {
+  let { layers, layerKey, t, legend, placeId, coll = null, progress = null, bbox = null }: {
     layers: ErddapLayer[]; layerKey: string | null; t: string | null; legend: LegendSpec | null; placeId: string; coll?: string | null
+    /** the place's box: only the layers whose extent can reach it are offered (layerControl.ts `fits`) */
+    bbox?: Box | null
     /** the slice as it loads (PlacesMap `onprogress`): the step it draws and the record's last day as the server has it */
     progress?: GridProgress | null
   } = $props()
 
-  const choices = $derived(layerChoices(layers, layerKey))
+  // the variables the metrics catalog has rows for here, none with a value, are not offered either (read once a page, shared)
+  let noData = $state<Set<string>>(new Set())
+  $effect(() => { const id = placeId; readCatalog().then(([, rows]) => { noData = noDataLayers(rows, id) }).catch(() => {}) })
+  const fit = $derived<PlaceFit>({ box: bbox, noData })
+  const choices = $derived(layerChoices(layers, layerKey, fit))
+  const hidden = $derived(hiddenCount(layers, fit))
+  const chosen = $derived(choices.find((c) => c.value === (layerKey ?? '')) ?? null)
+  // on a phone the menu is a sheet over the page's bottom (a select's own list is the platform's, and was a wall of codes)
+  let sheet = $state(false)
+  let sheetEl = $state<HTMLElement | null>(null)
+  $effect(() => { if (sheet) sheetEl?.querySelector<HTMLElement>('[aria-pressed="true"], button')?.focus() })
+  const pick = (v: string) => { sheet = false; set({ layer: v || null }) }
   const groups = $derived([...new Set(choices.slice(1).map((c) => c.group ?? ''))])
   const current = $derived(layers.find((l) => layerKey?.startsWith(`grid:${l.id}:`) || layerKey === `grid:${l.id}`) ?? null)
   const kind = $derived(stepKind(current?.step))
@@ -36,17 +51,21 @@
 </script>
 
 <div class="under" id="layer-under">
-  <label>
+  <label class="wide">
     <span>Layer under the map</span>
     <select value={layerKey ?? ''} onchange={(e) => set({ layer: (e.currentTarget as HTMLSelectElement).value || null })}>
       <option value="">None</option>
       {#each groups as g (g)}
         <optgroup label={g}>
-          {#each choices.filter((c) => c.group === g) as c (c.value)}<option value={c.value}>{c.label}</option>{/each}
+          {#each choices.filter((c) => c.group === g) as c (c.value)}<option value={c.value} title={c.code}>{c.label}</option>{/each}
         </optgroup>
       {/each}
     </select>
   </label>
+  <div class="narrow">
+    <span class="lbl">Layer under the map</span>
+    <button class="pickbtn" type="button" aria-haspopup="dialog" aria-expanded={sheet} onclick={() => (sheet = true)}>{chosen && chosen.value ? chosen.label : 'None'} ▾</button>
+  </div>
   {#if layerKey}
     <label>
       <span>{kind === 'month' ? 'Month' : 'Day'}{!t && value ? ' (the latest)' : ''}</span>
@@ -59,6 +78,20 @@
     {/if}
   {/if}
 </div>
+{#if hidden}<p class="legend muted">{hidden} {hidden === 1 ? 'layer' : 'layers'} whose data cannot reach this place {hidden === 1 ? 'is' : 'are'} not offered.</p>{/if}
+{#if sheet}
+  <div class="scrim" role="presentation" onclick={() => (sheet = false)}></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Layer under the map" tabindex="-1" bind:this={sheetEl} onkeydown={(e) => { if (e.key === 'Escape') sheet = false }}>
+    <div class="sheethead"><strong>Layer under the map</strong><button class="btn secondary small" type="button" onclick={() => (sheet = false)}>Close</button></div>
+    <button class="opt" type="button" aria-pressed={!layerKey} onclick={() => pick('')}>None</button>
+    {#each groups as g (g)}
+      <p class="grp">{g}</p>
+      {#each choices.filter((c) => c.group === g) as c (c.value)}
+        <button class="opt" type="button" aria-pressed={c.value === layerKey} onclick={() => pick(c.value)}>{c.label}</button>
+      {/each}
+    {/each}
+  </div>
+{/if}
 {#if legend}
   <p class="legend muted" aria-live="polite">
     {#if gradient}<span class="ramp" style:background={gradient} aria-hidden="true"></span>{/if}
@@ -79,4 +112,14 @@
   .under select, .under input { max-width: min(100%, 28rem); padding: 6px 8px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); }
   .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 12.5px; margin: 6px 0 0; overflow-wrap: anywhere; }
   .ramp { display: inline-block; width: 7rem; height: 10px; border-radius: 2px; box-shadow: 0 0 0 1px var(--border); flex: none; }
+  .narrow { display: none; flex-direction: column; gap: 2px; font-size: 13px; color: var(--text-muted); max-width: 100%; }
+  .pickbtn, .opt { font: inherit; font-size: 15px; text-align: left; padding: 8px; color: var(--text); background: none; border: 0; border-radius: 6px; }
+  .pickbtn { border: 1px solid var(--border); background: var(--bg-card); }
+  .scrim { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0.35); }
+  .sheet { position: fixed; inset: auto 0 0; z-index: 41; max-height: 72dvh; overflow-y: auto; padding: 10px 12px 16px; background: var(--bg-card); border-radius: 14px 14px 0 0; }
+  .sheethead { display: flex; justify-content: space-between; }
+  .grp { margin: 10px 0 2px; font-size: 12px; color: var(--text-muted); }
+  .opt { display: block; width: 100%; }
+  .opt[aria-pressed='true'] { background: var(--bg-tint); font-weight: 600; }
+  @media (max-width: 600px) { .under .wide { display: none; } .narrow { display: flex; } }
 </style>

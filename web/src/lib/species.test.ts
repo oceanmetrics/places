@@ -1,6 +1,7 @@
+import { LEGACY_SANCTUARIES_COLL, SANCTUARIES_COLL } from '@oceanmetrics/places/alias'
 import { describe, expect, it } from 'vitest'
 import {
-  bboxWkt, byGroup, cellAt, eovChips, filterEov, filterSpecies, filterTaxon, inLineage, pickWormsTaxon, speciesLineageUrl, taxonLabel, wormsNameUrl, groupIndexes, groupOf, groupsHolding, groupsHoldingText, inRings, nextSort, obisColls, obisLine, obisLinks, obisSpeciesSql, obisSummary, obisValuesSql, parseCellSpecies, placeCells,
+  bboxWkt, byGroup, cellAt, eovChips, filterEov, filterSpecies, filterTaxon, inLineage, pickWormsTaxon, speciesLineageUrl, taxonLabel, wormsNameUrl, groupIndexes, groupOf, groupsHolding, groupsHoldingText, inRings, nextSort, obisColls, obisFromLine, obisLine, obisTargets, obisWaitLine, historyPointers, countedColls, obisLinks, obisSpeciesSql, obisSummary, obisValuesSql, parseCellSpecies, placeCells,
   placeExactUrl, placeSpecies, placeSpeciesCsv, placeSpeciesUrl, sdmCsv, sdmLine, sdmSpecies, sortSpecies, speciesCheck, speciesCountLine, speciesCounts, speciesDownload, slugPart,
   DEFAULT_SPECIES_SORT, speciesLookupUrl, tilesOf, type CellGrid, type MetaLike, type ObisLookupRow, type ObisRow, type ObisSpecies, type PlaceSpeciesRow,
 } from './species'
@@ -585,5 +586,31 @@ describe('the species download follows the filters', () => {
 
   it('a blank taxon or an EOV of "" is no filter', () => {
     expect(speciesDownload('p', full, { eov: '', taxon: '  ' }).name).toBe('p_species.csv')
+  })
+})
+
+describe('where a place\'s exact OBIS counts may be (PLC-03)', () => {
+  it('its own collection under its id, its copies\' under theirs, a sanctuary\'s earlier id in the legacy collection; each collection once', () => {
+    expect(obisTargets('ONMS:AAA', SANCTUARIES_COLL, [{ collection: 'mpa', place_id: 'MPA:9' }, { collection: SANCTUARIES_COLL, place_id: 'X' }])).toEqual([
+      { coll: SANCTUARIES_COLL, id: 'ONMS:AAA' }, { coll: 'mpa', id: 'MPA:9' }, { coll: LEGACY_SANCTUARIES_COLL, id: 'NMS:AAA' },
+    ])
+    // a copy already in the legacy collection keeps its own id
+    expect(obisTargets('ONMS:AAA', SANCTUARIES_COLL, [{ collection: LEGACY_SANCTUARIES_COLL, place_id: 'NMS:AAA' }])).toHaveLength(2)
+    // not a sanctuary: no alias
+    expect(obisTargets('MRGID:1', 'mr_eez')).toEqual([{ coll: 'mr_eez', id: 'MRGID:1' }])
+    expect(obisTargets('ONMS:florida-keys-national-marine-sanctuary', SANCTUARIES_COLL)).toHaveLength(1)
+  })
+
+  it('the earlier releases newest first, from the storage host\'s listing; the collections a release counted', () => {
+    expect(historyPointers({ folders: ['2026-10-01/', '2026-11-03/', '../x/'] }, 'https://t/obis-h3/')).toEqual([
+      'https://t/obis-h3/_history/2026-11-03/latest.json', 'https://t/obis-h3/_history/2026-10-01/latest.json',
+    ])
+    expect(historyPointers(null)).toEqual([])
+    expect(countedColls({ folders: ['coll=mr_eez/', 'x/', 'coll=fao_high_seas/'] })).toEqual(['fao_high_seas', 'mr_eez'])
+  })
+
+  it('no line over counts of the latest release under the page\'s own id; a plain wait line when nothing could be listed', () => {
+    expect(obisFromLine({ release: { release: 'v2' }, latest: { release: 'v2' }, coll: 'c', placeId: 'P' }, 'P')).toBeNull()
+    expect(obisWaitLine({ release: 'v2' }, [], null)).toBe('The latest OBIS release (v2) has no exact counts for this place. This place is not counted yet: its species wait on an obis-h3 release that counts it.')
   })
 })

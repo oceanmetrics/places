@@ -78,6 +78,15 @@ describe('the atlas link with the place', () => {
     expect(href).toBe('https://oceanmetrics.io/atlas/?c=aquamaps_eov#pl=p.NMS%253ACINMS.Channel%2520Islands')
     expect(new URLSearchParams(new URL(href).hash.slice(1)).get('pl')).toBe('p.NMS%3ACINMS.Channel%20Islands')
   })
+
+  it('passes the box of the place as the camera the atlas reads (`map=lon,lat,zoom`), with or without a collection (PLC-10)', () => {
+    const href = atlasHref('aquamaps_eov', 'ONMS:FKNMS', 'Florida Keys', undefined, [-83.1, 24.2, -80.1, 25.8])
+    expect(href).toBe('https://oceanmetrics.io/atlas/?c=aquamaps_eov&map=-81.6,25,7.64#pl=p.ONMS%253AFKNMS.Florida%2520Keys')
+    const u = new URL(href)
+    expect([u.searchParams.get('c'), u.searchParams.get('map')]).toEqual(['aquamaps_eov', '-81.6,25,7.64'])
+    expect(atlasHref(null, 'ONMS:FKNMS', 'Florida Keys', 'https://a/', [-83.1, 24.2, -80.1, 25.8])).toBe('https://a/?map=-81.6,25,7.64#pl=p.ONMS%253AFKNMS.Florida%2520Keys')
+    expect(atlasHref(null, 'X:1', '', 'https://a/', null)).toBe('https://a/#pl=p.X%253A1.')
+  })
 })
 
 describe('the collections', () => {

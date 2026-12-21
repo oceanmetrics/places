@@ -1,7 +1,8 @@
 <script lang="ts">
   import '@oceanmetrics/nav/define'
   import { onMount } from 'svelte'
-  import { BASE, loadManifest } from './lib/data.svelte'
+  import { BASE, loadManifest, shown } from './lib/data.svelte'
+  import { CHANGES_HREF, FEEDBACK_HREF, navItems } from './lib/navItems'
   import { gaId } from './lib/ga'
   import { navSearchTarget, withBase } from './lib/helpers'
   import { loc, navigate, route, startRouter } from './lib/router.svelte'
@@ -42,11 +43,14 @@
   })
 </script>
 
-<om-nav bind:this={bar} current="places" data-ga={GA_ID || undefined} changes-href="https://oceanmetrics.io/docs/" search-href={new URL(withBase('/', BASE), location.origin).href}>
+<!-- "What changed" is the alerts page, as in the Dashboards app; on a Place page the Atlas door opens the atlas on the place (navItems.ts) -->
+<om-nav bind:this={bar} current="places" data-ga={GA_ID || undefined} changes-href={CHANGES_HREF} items={r.name === 'place' ? navItems(shown.place) : undefined}
+  search-href={new URL(withBase('/', BASE), location.origin).href}>
   <nav class="app-nav" aria-label="Places">
     {#each nav as n}
       <a href={withBase(n.href, BASE)} aria-current={here === n.name ? 'page' : undefined}>{n.label}</a>
     {/each}
+    <a href={FEEDBACK_HREF} target="_blank" rel="noopener">Feedback</a>
   </nav>
   <button class="theme-toggle" type="button" onclick={toggleTheme}
     aria-label={theme.dark ? 'Switch to light theme' : 'Switch to dark theme'}

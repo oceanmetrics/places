@@ -3,14 +3,19 @@
 // link previews read something. The app mounts as usual over the shell. README "Deep links and link previews".
 // the old path of a sanctuary (p/NMS:<CODE>/) and of its layer (l/places/) get the shell of the new page: an old link
 // answers 200, the app opens the canonical place, and the shell's canonical is the new url (shell-lib.mjs `shellPages`).
-//   node scripts/prerender-shells.mjs [--ids=MPAINV:X,MRGID:Y] [--limit=100] [--data=<gazetteer url>] [--origin=https://oceanmetrics.io] [--dist=dist]
-//   env: PRERENDER_IDS (more ids, comma or space separated), PRERENDER_BASE, PRERENDER_ORIGIN, PRERENDER_SKIP=1 (build offline, no shells)
+// every place with computed metrics or statistics gets a shell too (audit PLC-05: their pages answered 404): the places of
+// the metrics catalog's coverage.parquet with a value and those of erddap-places' statistics collection (shell-lib.mjs
+// `computedIds`; 320 places on 2026-12-20, about 2 MB of shells). if neither can be read the build goes on with the
+// sanctuaries and says so.
+//   node scripts/prerender-shells.mjs [--ids=MPAINV:X,MRGID:Y] [--limit=1000] [--data=<gazetteer url>] [--indicators=<catalog url>] [--origin=https://oceanmetrics.io] [--dist=dist]
+//   env: PRERENDER_IDS (more ids, comma or space separated), PRERENDER_BASE, PRERENDER_INDICATORS, PRERENDER_ORIGIN, PRERENDER_SKIP=1 (build offline, no shells)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createClient } from '@oceanmetrics/places'
 import { resolveStorageHost, storageUrl } from '@oceanmetrics/catalog/storage'
+import { DEFAULT_INDICATORS_BASE, loadCoverage } from '@oceanmetrics/catalog/indicators'
 import {
-  baseOfIndex, chooseIds, layerDescription, layerJsonLd, layerPageTitle, layerShells, pageUrl, placeDescription, placeJsonLd, placeTitle,
+  baseOfIndex, chooseIds, computedIds, layerDescription, layerJsonLd, layerPageTitle, layerShells, pageUrl, placeDescription, placeJsonLd, placeTitle,
   renderShell, requireSanctuaries, shellFolder, shellPages, splitIds, SITE_NAME, SITE_ORIGIN,
 } from './shell-lib.mjs'
 
@@ -22,7 +27,9 @@ const DIST   = resolve(arg('dist') ?? new URL('../dist', import.meta.url).pathna
 // runs on a GitHub runner without the publisher's credentials), VITE_OM_STORAGE choosing the host as in src/lib/storage.ts
 const BASE   = arg('data') ?? process.env.PRERENDER_BASE ?? storageUrl('gazetteer/', { host: resolveStorageHost(process.env.VITE_OM_STORAGE) })
 const ORIGIN = arg('origin') ?? process.env.PRERENDER_ORIGIN ?? SITE_ORIGIN
-const LIMIT  = Number(arg('limit') ?? process.env.PRERENDER_LIMIT ?? 100)
+// the guard: 320 computed places and 18 sanctuaries on 2026-12-20; raised from 100 for them (PLC-05), with room to grow
+const LIMIT  = Number(arg('limit') ?? process.env.PRERENDER_LIMIT ?? 1000)
+const INDICATORS = arg('indicators') ?? process.env.PRERENDER_INDICATORS ?? process.env.VITE_INDICATORS_BASE ?? DEFAULT_INDICATORS_BASE
 const EXTRA  = [...splitIds(arg('ids')), ...splitIds(process.env.PRERENDER_IDS)]
 
 const html = readFileSync(join(DIST, 'index.html'), 'utf8')
@@ -44,7 +51,12 @@ for (const p of index) if (!byId.has(p.place_id)) byId.set(p.place_id, p)   // t
 
 // the sanctuaries under either id form (ONMS:<CODE>, NMS:<CODE>), whichever the index holds; with neither, nothing is written
 requireSanctuaries([...byId.keys()], BASE)
-const ids = chooseIds([...byId.keys()], EXTRA, { limit: LIMIT })
+const [coverage, stats] = await Promise.all([
+  loadCoverage(INDICATORS, { columns: ['place_id', 'last_value'] }).catch((e) => { console.warn(`prerender-shells: no computed places from coverage.parquet (${e.message})`); return [] }),
+  fetch(new URL('stats/collection.json', BASE)).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+])
+const computed = computedIds(coverage, stats)
+const ids = chooseIds([...byId.keys()], EXTRA, { limit: LIMIT, computed })
 
 // each shell is the head of the page of `id`, written at p/<at>/: a place's own folder, or the old path of its page
 let nPlaces = 0, nOld = 0
@@ -75,4 +87,4 @@ for (const [path, name, text] of [
   write(path, renderShell(html, { title: `${name} · ${SITE_NAME} marine gazetteer`, description: `${text}`, url: pageUrl(ORIGIN, appBase, `${path}/`), image }))
 }
 
-console.log(`prerender-shells: ${nPlaces} places, ${nLayers} layers, ${nOld} old paths, credits and docs under ${DIST} (app base ${appBase}, data ${BASE})`)
+console.log(`prerender-shells: ${nPlaces} places (${computed.length} with computed metrics or statistics), ${nLayers} layers, ${nOld} old paths, credits and docs under ${DIST} (app base ${appBase}, data ${BASE})`)

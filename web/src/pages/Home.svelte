@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { getPlace, layerLabel, type IndexPlace, type PlaceFeature } from '@oceanmetrics/places'
-  import { BASE, index, manifest, searchPlaces } from '../lib/data.svelte'
+  import { layerLabel, type IndexPlace, type PlaceFeature } from '@oceanmetrics/places'
+  import { BASE, centresOf, findPlace, index, manifest, searchPlaces, warmSearch } from '../lib/data.svelte'
+  import { countLine, MORE } from '../lib/searchIndex'
   import { buildSearch, parseView, type LayerSel } from '../lib/grammar'
   import { collectionDir, defaultColour, derivedLine, drawable, fmtDate, fmtLonLat, fmtN, groupByAuthority, layerPath, placePath, queryOf, sanitizeHtml, withBase } from '../lib/helpers'
-  import { currentLayers, handOver, movedPlace, readAliased, takeOver } from '../lib/oldLinks'
+  import { currentLayers, handOver, movedPlace, takeOver } from '../lib/oldLinks'
   import { loc, navigate } from '../lib/router.svelte'
   import TryThese from '../lib/TryThese.svelte'
 
@@ -29,7 +30,8 @@
     setLayers(ls)
   }
 
-  // search: the places index when it is published, else the layer list is filtered by the same text ----
+  // search: the places index (best match first, one typo allowed: searchIndex.ts), apart from the layer list's own filter
+  // (audit PLC-08); when the index is not published the layer list is filtered by the same text ----
   // scope: '' = all layers, ON_MAP = the layers on the map, else one layer's slug
   const ON_MAP = '@map'
   // the bar's place search arrives as ?q=<text>: it starts the field, and a new ?q= (the bar used again on this page) sets it
@@ -51,23 +53,37 @@
     else if (scope && scope !== ON_MAP && manifest.status === 'ok' && !known.has(scope)) scope = ''
   })
   let hits = $state<IndexPlace[]>([])
+  let total = $state(0)
+  let shownN = $state(MORE)
   let searching = $state(false)
   let timer: ReturnType<typeof setTimeout> | undefined
   let token = 0
+  // a new text starts at the first MORE hits again
+  $effect(() => { void q; void scopeSlugs; shownN = MORE })
   $effect(() => {
-    const text = q.trim(), within = scopeSlugs
+    const text = q.trim(), within = scopeSlugs, n = shownN
     clearTimeout(timer)
-    if (!text) { hits = []; searching = false; return }
+    if (!text) { hits = []; total = 0; searching = false; return }
     searching = true
     const my = ++token
     timer = setTimeout(async () => {
-      const r = await searchPlaces(text, 12, within)
-      if (my === token) { hits = r; searching = false }
+      const r = await searchPlaces(text, n, within)
+      if (my === token) { hits = r.hits; total = r.total; searching = false }
     }, 200)
   })
+  // where each of two hits of one name is (the index's centre of each, read for those rows only)
+  let centres = $state<Map<number, [number, number]>>(new Map())
+  $effect(() => {
+    const twice = hits.filter((h) => repeated.has(h.name.trim().toLowerCase()))
+    if (!twice.length) return
+    centresOf(twice).then((m) => { centres = new Map([...centres, ...m]) }).catch(() => {})
+  })
 
+  // the layer list's own filter (it no longer takes the place search's text); with no places index the search text filters it
+  let layerQ = $state('')
+  const layerText = $derived((layerQ.trim() || (index.status === 'error' ? q.trim() : '')).toLowerCase())
   const filteredLayers = $derived.by(() => {
-    const t = q.trim().toLowerCase()
+    const t = layerText
     return t ? manifest.layers.filter((l) => `${layerLabel(l)} ${l.slug} ${l.authority ?? ''} ${l.place_type ?? ''}`.toLowerCase().includes(t)) : manifest.layers
   })
   const groups = $derived(groupByAuthority(filteredLayers))
@@ -88,19 +104,19 @@
     if (!id) return
     const given = takeOver<PlaceFeature>(`place=${id}`)
     if (given) { place = given; return }
-    readAliased(id, (i) => getPlace(i, { unwrap: true }), (f) => f?.id)
-      .then(async (f) => {
+    // the index first (placeRead.ts): an id it does not hold is said at once
+    findPlace(id)
+      .then((got) => {
         if (my !== pt) return
         // an old link (?place=NMS:<CODE> once the gazetteer holds ONMS:<CODE>): the address takes the id that was read
-        const to = movedPlace(id, f?.id)
-        if (to) { handOver(`place=${to}`, f); write({ place: to }); return }
-        if (f) { place = f; return }
+        const to = movedPlace(id, got.id || null)
+        if (to) { handOver(`place=${to}`, got.feature); write({ place: to }); return }
+        if (got.feature) { place = got.feature; return }
         // a place of a derived layer has no geometry of ours to draw: say what draws it and go to it
-        const row = (await searchPlaces(id, 20)).find((h) => h.place_id === id)
+        const row = got.row
         const dl = row && manifest.layers.find((l) => l.slug === row.collection && l.kind === 'derived')
-        if (my !== pt) return
-        if (dl && row) { placeNote = derivedLine(dl, manifest.layers); placeLabel = row.name; mapRef?.fitTo(row.bbox) }
-        else placeError = `Place ${id} was not found in any published collection.`
+        if (dl && row) { placeNote = derivedLine(dl, manifest.layers); placeLabel = row.name; if (row.bbox) mapRef?.fitTo(row.bbox) }
+        else placeError = `Place ${id} was not found in any published layer.`
       })
       .catch((e: unknown) => { if (my === pt) placeError = `Place ${id} could not be read: ${(e as Error).message}` })
   })
@@ -115,7 +131,7 @@
   })
   const hitLine = (h: IndexPlace) =>
     [layerOf(h), h.place_type, h.area_km2 ? `${fmtN(Math.round(h.area_km2))} km²` : '',
-     repeated.has(h.name.trim().toLowerCase()) ? fmtLonLat(h.centroid) : ''].filter(Boolean).join(' · ')
+     repeated.has(h.name.trim().toLowerCase()) ? fmtLonLat(h.centroid ?? centres.get((h as IndexPlace & { _row?: number })._row ?? -1)) : ''].filter(Boolean).join(' · ')
   const hitKey = (h: IndexPlace) => `${h.collection}/${h.place_id}`
   let openCopies = $state<string | null>(null)
 
@@ -139,7 +155,7 @@
 <div class="home">
   <aside class="panel" aria-label="Search and layers">
     <label class="sr" for="q">Search places</label>
-    <input id="q" type="search" placeholder="Search places or filter layers…" bind:value={q} autocomplete="off" />
+    <input id="q" type="search" placeholder="Search places by name or id…" bind:value={q} autocomplete="off" spellcheck="false" onfocus={warmSearch} />
     {#if manifest.status === 'ok' && manifest.layers.length}
       <label class="scope">
         <span class="muted">Search in</span>
@@ -163,7 +179,7 @@
 
     {#if q.trim() && index.status !== 'error'}
       <section aria-live="polite">
-        <h2>Places {searching ? '…' : `(${hits.length})`}</h2>
+        <h2>Places {#if searching}…{:else}<span class="muted count">{countLine(hits.length, total)}</span>{/if}</h2>
         <ul class="hits">
           {#each hits as h (hitKey(h))}
             <li>
@@ -186,9 +202,12 @@
               {/if}
             </li>
           {:else}
-            {#if !searching}<li class="muted">No places match.</li>{/if}
+            {#if !searching}<li class="muted">No places match, even with one letter changed.</li>{/if}
           {/each}
         </ul>
+        {#if !searching && hits.length < total}
+          <button class="btn secondary small more" type="button" onclick={() => (shownN += MORE)}>Show {Math.min(MORE, total - hits.length)} more</button>
+        {/if}
       </section>
     {/if}
 
@@ -203,6 +222,10 @@
     {/if}
 
     <h2>Layers</h2>
+    {#if manifest.status === 'ok' && manifest.layers.length}
+      <label class="sr" for="lq">Filter layers</label>
+      <input id="lq" class="lq" type="search" placeholder="Filter layers…" bind:value={layerQ} autocomplete="off" />
+    {/if}
     {#if manifest.status === 'loading'}
       <p class="muted">Loading layers…</p>
     {:else if manifest.status === 'error'}
@@ -298,7 +321,7 @@
         {/each}
       </ul>
     {:else}
-      {#if manifest.status === 'ok' && q.trim()}<p class="muted">No layer matches.</p>{/if}
+      {#if manifest.status === 'ok' && layerText}<p class="muted">No layer matches.</p>{/if}
     {/each}
   </aside>
 
@@ -355,6 +378,9 @@
   .sliders { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: var(--text-muted); align-items: center; }
   .sliders input[type='range'] { width: 6rem; vertical-align: middle; }
   .placecard { margin-top: 10px; }
+  .count { font-size: 13px; font-weight: 400; }
+  .more { margin-top: 6px; }
+  .lq { width: 100%; box-sizing: border-box; margin: 2px 0 4px; }
   .loading { padding: 16px; }
   .hint { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font-size: 13px; pointer-events: none; }
   @media (max-width: 800px) {

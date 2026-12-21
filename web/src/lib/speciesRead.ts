@@ -4,37 +4,72 @@ import { asyncBufferFromUrl, cachedAsyncBuffer, parquetMetadataAsync, parquetRea
 import { compressors } from 'hyparquet-compressors'
 import { store } from './storage'
 import {
-  groupIndexes, groupsHolding, groupsHoldingText, obisSummary, pickWormsTaxon, wormsNameUrl, OBIS_LATEST, parseCellSpecies, placeCells, placeExactUrl, placeSpecies, placeSpeciesUrl, sdmSpecies,
+  countedColls, groupIndexes, groupsHolding, groupsHoldingText, historyPointers, obisSummary, pickWormsTaxon, wormsNameUrl, OBIS_LATEST, parseCellSpecies, placeCells, placeExactUrl, placeSpecies, placeSpeciesUrl, sdmSpecies,
   speciesLookupUrl, tilesOf,
-  type CellSpeciesHook, type MetaLike, type ObisLookupRow, type ObisRelease, type ObisRow, type ObisSpecies, type ObisSummary, type PlaceSpeciesRow,
+  type CellSpeciesHook, type MetaLike, type ObisLookupRow, type ObisRelease, type ObisRow, type ObisSpecies, type ObisSummary, type ObisTarget, type PlaceSpeciesRow,
   type SdmSpecies, type SpeciesLookupRow, type WormsTaxon,
 } from './species'
 
 /** the AquaMaps EOV collection of the atlas */
 export const AQUAMAPS_EOV = store('atlas/aquamaps_eov/collection.json')
 
-async function readWhole(url: string, columns: string[]): Promise<Record<string, unknown>[]> {
-  const r = await fetch(url)
+async function readWhole(url: string, columns: string[], fetchFn: typeof fetch = fetch): Promise<Record<string, unknown>[]> {
+  const r = await fetchFn(url)
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   const file = await r.arrayBuffer()
   return parquetReadObjects({ file, columns, compressors })
 }
 
-export interface ObisResult { release: ObisRelease; coll: string; url: string; summary: ObisSummary }
+export interface ObisResult {
+  release: ObisRelease
+  /** the newest release (`latest.json`): `release` is an earlier one when the newest has no counts for the place */
+  latest: ObisRelease
+  coll: string
+  url: string
+  /** the id the place has in that file (`NMS:<CODE>` for a sanctuary counted under its earlier id) */
+  placeId: string
+  summary: ObisSummary
+}
 
-/** the place's OBIS rows from the first collection file that has them; null when none does */
-export async function readObis(placeId: string, colls: readonly string[]): Promise<ObisResult | null> {
-  const r = await fetch(OBIS_LATEST)
-  if (!r.ok) throw new Error(`obis-h3 latest.json: HTTP ${r.status}`)
-  const release = (await r.json()) as ObisRelease
-  for (const coll of colls) {
-    const url = placeExactUrl(release, coll)
-    let rows: Record<string, unknown>[]
-    try { rows = await readWhole(url, ['place_id', 'eov', 'decade', 'n', 'sp', 'es']) } catch { continue }
-    const summary = obisSummary(rows as unknown as ObisRow[], placeId)
-    if (summary) return { release, coll, url, summary }
+/** no release has exact counts for the place: the newest release and the collections it counts (for the line that says so) */
+export interface ObisNone { latest: ObisRelease; counted: string[] }
+
+/** releases to look in: the newest and the earlier pointers (obis-h3 `_history/`), at most this many */
+export const OBIS_RELEASES = 3
+
+const jsonOf = async (url: string, fetchFn: typeof fetch, accept = false) => {
+  const r = await fetchFn(url, accept ? { headers: { Accept: 'application/json' } } : undefined)
+  if (!r.ok) throw new Error(`${url.replace(/^https?:\/\/[^/]+\//, '')}: HTTP ${r.status}`)
+  return r.json()
+}
+
+/**
+ * the place's OBIS rows (audit PLC-03): in the newest release, then the earlier ones (obis-h3 keeps each earlier
+ * `latest.json` under `_history/<date>/`), the first collection file that holds the place under the id it has there
+ * (species.ts `obisTargets`: its own, its copies', and a sanctuary's earlier id in the legacy collection). none: the
+ * newest release and the collections it counts, so the page can say what the section waits on
+ */
+export async function readObis(targets: readonly ObisTarget[], fetchFn: typeof fetch = fetch): Promise<ObisResult | ObisNone> {
+  const latest = (await jsonOf(OBIS_LATEST, fetchFn)) as ObisRelease
+  let releases: ObisRelease[] = [latest]
+  const more = async () => {
+    const pointers = historyPointers(await jsonOf(store('obis-h3/_history/'), fetchFn, true).catch(() => null))
+    const got = await Promise.all(pointers.slice(0, OBIS_RELEASES - 1).map((u) => jsonOf(u, fetchFn).catch(() => null)))
+    return got.filter((x): x is ObisRelease => !!x?.release && !!x?.base)
   }
-  return null
+  for (let i = 0; i < releases.length; i++) {
+    const release = releases[i]
+    for (const t of targets) {
+      const url = placeExactUrl(release, t.coll)
+      let rows: Record<string, unknown>[]
+      try { rows = await readWhole(url, ['place_id', 'eov', 'decade', 'n', 'sp', 'es'], fetchFn) } catch { continue }
+      const summary = obisSummary(rows as unknown as ObisRow[], t.id)
+      if (summary) return { release, latest, coll: t.coll, url, placeId: t.id, summary }
+    }
+    if (i === 0) releases = [latest, ...(await more()).filter((r) => r.release !== latest.release)]
+  }
+  const listing = await jsonOf(`${latest.base.replace(/\/?$/, '/')}place_exact/`, fetchFn, true).catch(() => null)
+  return { latest, counted: countedColls(listing) }
 }
 
 // ---- OBIS, exact: the species of the place ----
