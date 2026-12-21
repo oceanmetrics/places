@@ -13,6 +13,13 @@ The Places website (`web/`). Each version bump of `package.json` has its entry h
   13,061 places, 0.37 MB of its 1.59 MB file). With the file missing or unreadable the page is as in 0.3. The list is a
   lazy chunk with its own size line (`regions`, 2.0 kB of 2.5 kB).
 
+## 0.3.1 (2026-12-21)
+
+- **A layer its server no longer holds is not offered.** "Layer under the map" leaves out every variable of a grid whose
+  ERDDAP answered "Currently unknown datasetID" when the gazetteer last measured it (`index/grid_extents.json`, `error`):
+  today the ten CMEMS grids USF took down. Any other failure (a timeout, a certificate) leaves the grid offered, a layer the
+  link names stays, and the grid comes back once a later sync reads it.
+
 ## 0.3.0 (2026-12-21)
 
 - **The layer under the map leaves out a variable whose data never reach the place** (audit PLC-11, layers that fit the
