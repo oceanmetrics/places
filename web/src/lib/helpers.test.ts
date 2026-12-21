@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Layer } from '@oceanmetrics/places'
 import {
-  authorityOf, calcofiLink, defaultColour, erddapLink, fmtDate, fmtN, fmtValue, geojsonSql, groupByAuthority,
+  authorityOf, calcofiLink, countLine, defaultColour, erddapLink, fmtDate, fmtN, fmtValue, geojsonSql,
   DEFAULT_BASE, derivedLine, drawable, fileLinks, keepsGeometry, noFileLine, offersFiles, layerForPlace, matchRoute, navSearchTarget, queryOf, pieceProps, viaTitle, parquetUrl, placePath, sanitizeHtml, stacRoot, withBase,
 } from './helpers'
 
@@ -66,15 +66,6 @@ describe('urls', () => {
 })
 
 describe('layers', () => {
-  it('groups by authority, Other last, titles sorted', () => {
-    const g = groupByAuthority([
-      L({ slug: 'a', title: 'Zed', authority: 'NOAA' }), L({ slug: 'b', title: 'Alpha', authority: 'NOAA' }),
-      L({ slug: 'c', title: 'C', authority: null }), L({ slug: 'd', title: 'D', authority: 'BOEM' }),
-    ])
-    expect(g.map((x) => x.authority)).toEqual(['BOEM', 'NOAA', 'Other'])
-    expect(g[1].layers.map((l) => l.title)).toEqual(['Alpha', 'Zed'])
-  })
-
   it('finds the default colour in fill, line then circle, else a fallback', () => {
     expect(defaultColour(L({ paint: { fill: { 'fill-color': '#112233' } } }))).toBe('#112233')
     expect(defaultColour(L({ paint: { line: { 'line-color': '#AABBCC' } } }))).toBe('#aabbcc')

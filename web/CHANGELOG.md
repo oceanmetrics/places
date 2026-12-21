@@ -2,6 +2,28 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.6.0 (2026-12-21)
+
+- **The place search and the layer list use the place picker's rules** (audit PLT-01, one place list, search and tree in
+  every app; `@oceanmetrics/places-ui` `^0.2.0` from npm). Nothing in the site was a copy of the picker as a whole: it has
+  no "choose places" flow, so `<om-place-picker>` is not used. What was a copy is replaced:
+  - a hit's line is the picker's `hitWords`: kind of place in words, area, then the layer's title ("protected area ·
+    3,800 km² · National Marine Sanctuaries"; was "National Marine Sanctuaries · protected_area · 3,800 km²"), and the
+    copies of one place say "Also in N other collections", counted by collection (was "also in N other layers", counted by
+    copy). The list under it still opens each copy's page. A place of no area still says none; two hits of one name still
+    say where each is.
+  - the copies of one place are grouped by the client's own `groupHits` (`@oceanmetrics/places`), of which the site held a
+    copy (`groupCopies`). The ranking (one typo, every word a word start, "12 of N places") and the computed copy first
+    stay the site's own: the picker has no ranking of its own (it calls the client's `search`, which has neither).
+  - the layer list, the "Search in" menu and the Credits page are grouped by publisher by the picker's `authorityGroups`:
+    a heading is the publisher's name when most of its layers share it ("Marine Regions (VLIZ)", "Bureau of Ocean Energy
+    Management (BOEM)", "ProtectedSeas Navigator"), else the authority code as before ("NMFS"); the Credits anchors stay
+    the codes (`/credits#MRGID`). The layer filter is the picker's `filterChooser`: every word, in any order, in a layer's
+    title, slug, kind of place or heading (was one run of text, which also matched the authority code).
+- **Both are lazy chunks**, with the picker's rules they share (2.9 kB, size line `places-ui`, 3.2 kB): the search is
+  fetched on the search box's focus beside the index's columns, the tree beside the manifest. The first load went from
+  171.77 to 171.44 kB and never imports `@oceanmetrics/places-ui` (`entryImports.test.ts`).
+
 ## 0.5.0 (2026-12-21)
 
 - **Copernicus Marine's tiles under the place map** (`@oceanmetrics/map` `^0.4.0` and its `@oceanmetrics/map/cmems` entry).

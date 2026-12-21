@@ -76,6 +76,10 @@ describe('the first load', () => {
     expect(names.filter((n) => n === 'lib/map/cmems.ts')).toEqual([])
     expect([...packages].filter((p) => p.startsWith('@oceanmetrics/map'))).toEqual([])
   })
+  it('never imports the place picker\'s rules, the search or the layer tree: lazy chunks with their own size line (0.6.0)', () => {
+    expect(names.filter((n) => n === 'lib/searchIndex.ts' || n === 'lib/layerTree.ts')).toEqual([])
+    expect([...packages].filter((p) => p.startsWith('@oceanmetrics/places-ui'))).toEqual([])
+  })
   it('never imports the layer page\'s places by region: a lazy chunk with its own size line (0.4.0)', () => {
     expect(names.filter((n) => n === 'lib/LayerRegions.svelte' || n === 'lib/layerRegions.ts')).toEqual([])
   })

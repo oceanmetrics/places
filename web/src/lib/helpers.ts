@@ -88,18 +88,14 @@ export const effectiveDark = (choice: string | null | undefined, osDark: boolean
   choice === 'dark' ? true : choice === 'light' ? false : osDark
 
 // grouping and formatting ----
-/** layers grouped by authority (sorted, "Other" last), each group sorted by title. */
-export function groupByAuthority(layers: Layer[]): Array<{ authority: string; layers: Layer[] }> {
-  const m = new Map<string, Layer[]>()
-  for (const l of layers) {
-    const k = l.authority?.trim() || 'Other'
-    if (!m.has(k)) m.set(k, [])
-    m.get(k)!.push(l)
-  }
-  return [...m.entries()]
-    .sort(([a], [b]) => (a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b)))
-    .map(([authority, ls]) => ({ authority, layers: ls.slice().sort((a, b) => a.title.localeCompare(b.title)) }))
+/** "12 of 340 places", "3 places", "1 place" (the place search's count) */
+export function countLine(shown: number, total: number): string {
+  const word = `place${total === 1 ? '' : 's'}`
+  return shown < total ? `${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} ${word}` : `${total.toLocaleString('en-US')} ${word}`
 }
+
+/** how many more hits a "more" press shows */
+export const MORE = 12
 
 export const fmtN = (n: number | null | undefined) => (n == null ? '–' : n.toLocaleString('en-US'))
 

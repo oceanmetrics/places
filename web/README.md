@@ -343,8 +343,10 @@ browser). A server that ignores ranges sends the whole file once, which is kept.
   exactly, the name's start, every word the start of a word of the name, inside the name or id, a keyword, then one typo
   (a letter added, dropped, changed or two swapped, for words of four letters or more, against the words of the name and
   of the id); the place's area only orders equal tiers, so a huge EEZ that merely contains the text no longer leads. The
-  copies of one place are one hit, the computed copy shown (`searchRank.ts`), and the page says "12 of N places" with
-  "Show 12 more". The layer list has its own filter box; the place search no longer filters it (with no index published,
+  copies of one place are one hit (the client's `groupHits`), the computed copy shown (`searchRank.ts`), and the page says
+  "12 of N places" with "Show 12 more". A hit's words are the place picker's (`@oceanmetrics/places-ui` `hitWords`, 0.6.0,
+  audit PLT-01): kind of place, area, the layer's title, and "Also in N other collections". The module is a lazy chunk
+  (size line `places-ui`). The layer list has its own filter box; the place search no longer filters it (with no index published,
   the search text still does). Two hits of one name show where each is (`centresOf`: the centroid columns of their groups).
 - **The client** keeps its own whole-file read for what it still does itself (a derived layer's pieces, a reference
   layer's place under a click, the bbox that narrows a big layer's row groups): `configure({ fetch: indexFetch(...),
@@ -503,6 +505,7 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
 | regions | the layer page's places by region (`LayerRegions.svelte` with `layerRegions.ts`), its JS and its stylesheet (0.4.0) | 2.0 kB (1.8 JS, 0.2 CSS) | 2.5 kB |
 | cmems | Copernicus Marine's tiles under the place map (`map/cmems.ts` with `@oceanmetrics/map/cmems`: the 30 layers, `GRID_TO_CMEMS`, the WMTS kind), loaded by the control under the map, the map and the time bar (0.5.0) | 7.5 kB | 8.5 kB |
+| places-ui | the place search's rules (`searchIndex.ts`) and the layer list's tree (`layerTree.ts`), with the place picker's rules they share (`@oceanmetrics/places-ui`, 0.6.0) | 2.9 kB (rules 1.6, search 1.1, tree 0.2) | 3.2 kB |
 
 Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 kB: the bar is a lazy chunk of 10.0 kB
 (`TimeBar.svelte` with its rules and the statistics reader) beside the 21.2 kB the line held once the control under the
@@ -521,6 +524,13 @@ imported the layer list's loader from `map/gridKind.ts`, and a module the first 
 factory and `@oceanmetrics/map`'s `gridSlot` came with it. The loader is now `map/erddapLayers.ts`; the entry went from
 172.0 to 166.1 kB and the map's chunk took the 5.6 kB (`entryImports.test.ts` holds the rule: nothing the first load
 imports may import `map/gridKind.ts`, `map/gridSource.ts` or `@oceanmetrics/map`).
+
+0.6.0 (2026-12-21) added the `places-ui` line and raised none. The layer list's tree from the place picker's rules
+(`authorityGroups`, `collectionOf`, `filterChooser`) costs about 1.5 kB gzip, mostly the picker's theme tables, against
+0.15 kB for the site's own grouping; the entry had 0.23 kB left. So the tree (`layerTree.ts`, asked for beside the manifest:
+`data.svelte.ts` `loadTree`) and the search (`searchIndex.ts`, on the search box's focus) are lazy chunks that share the
+picker's rules, and the entry went from 171.77 to 171.44 kB. `entryImports.test.ts` holds it: the first load imports neither
+module nor `@oceanmetrics/places-ui`.
 
 0.2.0 (2026-12-20) raised no line: the entry took the range reader, the search and the metric rows (166.6 -> 171.4 kB),
 the rest the OBIS release fallback and the layer sheet (32.1 -> 33.6 kB), and the CSS the rows and the sheet (5.1 -> 5.6
