@@ -4,6 +4,24 @@ What the gazetteer build publishes and the checks around it (`build.py`, `gazett
 `@oceanmetrics/places` client has its own changelog in oceanmetrics/platform `packages/places`; `web/` and `worker/` are
 their own npm packages.
 
+## 0.4.0 (2026-12-21)
+
+- **`python -m gazetteer.stats_rekey`** (plan B2 of the one sanctuary collection): the precomputed statistics of a
+  sanctuary whose outline did not change are copied from `NMS:<CODE>` to `ONMS:<CODE>`, into a folder to upload; the
+  units are by default the `ONMS:` entries of `erddap-places:pending` in the published `stats/collection.json` (270 on
+  2026-12-21: 15 Copernicus Marine variables x 18 places, which the engine cannot compute while the ERDDAP that serves
+  `cmems_*` answers 404).
+  - Only an outline carried byte for byte: the `ONMS:` row of `noaa_sanctuaries/places.parquet` must hold the WKB of the
+    `NMS:` row of `places/places.parquet` (17 of 18; Florida Keys was rebuilt on its 2025 outline and stays pending).
+  - The data: the `NMS:` rows with `place_id` rewritten and nothing else (schema, ZSTD, one row group), the `NMS:` file
+    checked against its Item's checksum. The provenance: `place_id`, `bytes` and `carried_from`. The Item: what the engine
+    writes for an `ONMS:` unit (id, place id, `gazetteer:collection`, description, hrefs, sizes and checksums, the column
+    example, the place collection link) plus `updated`, `gazetteer:carried_from` and a `derived_from` link to the `NMS:`
+    Item. JSON as the engine writes it; a file it cannot write again byte for byte is not copied.
+  - Never over anything published (an `ONMS:` Item or data file in the store leaves the unit alone), never a delete: the
+    `NMS:` files stay. It prints the om-publish.sh upload (the parquet and provenance files, then the Items, with
+    `--keep-history`) and writes `rekey.json` / `rekey.txt` beside the folder.
+
 ## 0.3.0 (2026-12-21)
 
 - **The monthly area check of the sanctuaries** (`.github/workflows/area-check.yml`, the 2nd of each month on the Mac
