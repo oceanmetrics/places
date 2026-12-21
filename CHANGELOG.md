@@ -4,6 +4,23 @@ What the gazetteer build publishes and the checks around it (`build.py`, `gazett
 `@oceanmetrics/places` client has its own changelog in oceanmetrics/platform `packages/places`; `web/` and `worker/` are
 their own npm packages.
 
+## 0.3.1 (2026-12-21)
+
+- **CalCOFI's station files are found on its Station Positions page** (`calcofi_stations`, `calcofi_lines`): calcofi.org
+  moved to a new site in late 2026; the old `/downloads/` URLs answer 404 and the files (byte for byte the ones published)
+  are served from a dated folder, `/system/files/2026-06/`. A `calcofi_positions` source now names its `page` and the
+  two file names (`file`, `core_file`); `calcofi.station_files` reads the page and finds each file by name (a new dated
+  folder, or Drupal's `<name>_0.csv` copy, is followed; two links to one file stop the build, named). `url` and
+  `core_url` hold the links found last and are read only when the page cannot be read or no longer links a file (the
+  provenance says which, `links`, and why, `links_note`). `source_page` is the new page.
+- **Change detection of CalCOFI compares the bytes**, not HTTP validators: the checksum of the two files where the page
+  links them, as the build computes it, so the move reads as unchanged (both collections stay 1.0.1) and a changed
+  75-station KML is now a change too. The weekly sync's probe of both collections had failed since the move (404, "probe failed" warnings from the
+  2026-12-07 run; the 2026-11-30 run still read the old URL).
+- **`parse_station_order` refuses a text that is not the station table**: `ValueError: not a station table (got HTML?)`,
+  naming the missing columns and the first line, where a 404 page used to fail as `KeyError: 'Line'`. The live test
+  finds the table on the page and calls `raise_for_status()`.
+
 ## 0.3.0 (2026-12-21)
 
 - **The monthly area check of the sanctuaries** (`.github/workflows/area-check.yml`, the 2nd of each month on the Mac

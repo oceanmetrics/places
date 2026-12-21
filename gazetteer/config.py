@@ -121,6 +121,8 @@ def validate_config(cfg: dict, label: str = "config") -> None:
       errs += [f"sources[{i}]: {p}" for p in derive_problems(src)]
     if src.get("kind") == "onms_gis_page":
       errs += [f"sources[{i}]: {p}" for p in onms_problems(src)]
+    if src.get("kind") == "calcofi_positions":
+      errs += [f"sources[{i}]: {p}" for p in calcofi_problems(src)]
     for key in ("exclude", "include"):
       rule = src.get(key)
       if rule is None:
@@ -164,6 +166,25 @@ def derive_problems(src: dict) -> list[str]:
   for key in ("min_area_km2", "min_part_km2"):
     if key in src and not (isinstance(src[key], (int, float)) and not isinstance(src[key], bool) and src[key] >= 0):
       errs.append(f"{key} must be a number >= 0")
+  return errs
+
+
+def calcofi_problems(src: dict) -> list[str]:
+  """checks of a `kind: calcofi_positions` source (gazetteer/calcofi.py): `core_url` (the 75-station KML) is set; a
+  source with a `page` (the Station Positions page, read for the files' links) names the two files it finds there,
+  `file` (the station table) and `core_file`, each the file name its fallback URL (`url`, `core_url`) ends in."""
+  errs = [] if src.get("core_url") else ["core_url missing (the 75-station KML)"]
+  if not src.get("page"):
+    return errs
+  for name, url in (("file", "url"), ("core_file", "core_url")):
+    f = src.get(name)
+    if not (isinstance(f, str) and f.strip() and "/" not in f):
+      errs.append(f"{name} must be the file name the page links (a source with a page)")
+    elif src.get(url):
+      stem, dot, ext = f.rpartition(".")
+      last = str(src[url]).split("?", 1)[0].rsplit("/", 1)[-1]
+      if not re.fullmatch(re.escape(stem) + r"(?:_\d+)?" + re.escape(dot + ext), last, flags=re.I):
+        errs.append(f"{url} ({src[url]}) is not a link to {f}")
   return errs
 
 

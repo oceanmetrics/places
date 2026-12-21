@@ -24,10 +24,10 @@ attribution: >-
   California Cooperative Oceanic Fisheries Investigations (CalCOFI), calcofi.org. CC BY 4.0. Processed by Ocean Metrics.
 providers:
   - {name: California Cooperative Oceanic Fisheries Investigations (CalCOFI), roles: [producer, licensor], url: "https://calcofi.org/"}
-source_page: https://calcofi.org/sampling-info/station-positions/
+source_page: https://calcofi.org/cruises/station-positions
 status:
   value: active
-  source: https://calcofi.org/sampling-info/station-positions/
+  source: https://calcofi.org/cruises/station-positions
   date: data_last_edit
 place_id: {template: "CALCOFI:line-{line_id}", pattern: '^CALCOFI:line-\d{3}\.\d$'}
 name: "CalCOFI line {line_id}"
@@ -44,9 +44,15 @@ column_docs:
   station_max: "highest (most offshore) station number on the line"
   length_km: "geodesic length of the linestring, km (WGS 84)"
 sources:
+  # the two files are found on the Station Positions page by name (calcofi.org serves them from a dated folder);
+  # url and core_url are the links found there last (2026-12-21; the /downloads/ URLs answer 404 since late 2026),
+  # read only when the page cannot be read or no longer links a file
   - kind: calcofi_positions
-    url: https://calcofi.org/downloads/maps/CalCOFIStationOrder.csv
-    core_url: https://calcofi.org/downloads/CalCOFI_75StandardStations.kml
+    page: https://calcofi.org/cruises/station-positions
+    file: CalCOFIStationOrder.csv
+    core_file: CalCOFI_75StandardStations.kml
+    url: https://calcofi.org/system/files/2026-06/CalCOFIStationOrder.csv
+    core_url: https://calcofi.org/system/files/2026-06/CalCOFI_75StandardStations.kml
     product: lines
     item_id: ""
     expected_count: 11
