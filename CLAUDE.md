@@ -54,7 +54,8 @@ made in oceanmetrics/platform `packages/places` and released there (version, `CH
 in `web/package.json` here. `@oceanmetrics/catalog` 0.3.0 holds the indicator cards (`@oceanmetrics/catalog/indicators`, shared
 with the indicators viewer; `web/src/lib/indicators.ts` only wires it) and brings the JSON schemas that
 `tests/test_layers_schema.py` validates against; it comes from npm (`^0.3.0`) like the client, with no sibling checkout.
-`@oceanmetrics/map` ^0.3.4 is the map stack (MapLibre 6 setup, `composeStyle` and the GEBCO basemap, the `grid` slot; its tiers
+`@oceanmetrics/map` ^0.4.0 is the map stack (MapLibre 6 setup, `composeStyle` and the GEBCO basemap, the `grid` slot, and the
+`cmems` kind, Copernicus Marine's tiles, from its `@oceanmetrics/map/cmems` entry in the lazy `web/src/lib/map/cmems.ts`; its tiers
 are read from the storage host: `web/src/lib/map/basemap.ts`) and
 `@oceanmetrics/engine` ^0.1.1 the grid slice in DuckDB-WASM 1.32 (pinned exactly; a lazy chunk). The Place page's rules are
 plain tested modules in `web/src/lib/` (`map/gridLayer.ts`, `map/layerControl.ts`, `map/gridStep.ts`, `layers.ts`, `species.ts`, `reports.ts`, `downloads.ts`); the
@@ -125,7 +126,7 @@ the `rashid check` gate. Read `catalog/staging/RUNBOOK_PUBLISH.md` first: it has
 must not be published yet (e.g. `noaa_esa_critical_habitat`) and the reference collections (metadata only; none since 2026-12-20: the `mr_*` are `download: false`, published with their parquet and PMTiles and never linked as files; AGENTS.md "Distribution tier"). `.github/workflows/sync.yml` is the weekly detect ->
 rebuild -> publish (through `publish_collections.sh --republish`) -> H3 / index / layers.json job on the self-hosted
 `macmini` runner (Mondays 07:43 UTC; this repo is the only publisher of the place collections since 2026-10-16, when the
-BOEM / NOAA AOA ones moved here from erddap-places); it reads the published catalog straight from the store through the same om-publish.sh (`get` and `ls`, `gazetteer/store.py`: exit 4 is "not published yet", any other failure stops the job), never from a host in front of it and no longer from the S3 bucket, which is retired; `pages.yml` deploys `web/` on pushes touching `web/` (npm ci, check, test, build, the size budget `npm run size`); `validate-contribution.yml` checks PRs adding `contrib/OM-<ulid>/` (see CONTRIBUTING.md); `layer-health.yml` (daily, read-only, no secrets) asks every layer of the apps' layer menus for one small request (`gazetteer/health.py`) and fails when one does not answer (job summary + artifact `layer-health`).
+BOEM / NOAA AOA ones moved here from erddap-places); it reads the published catalog straight from the store through the same om-publish.sh (`get` and `ls`, `gazetteer/store.py`: exit 4 is "not published yet", any other failure stops the job), never from a host in front of it and no longer from the S3 bucket, which is retired; `pages.yml` deploys `web/` on pushes touching `web/` (npm ci, check, test, build, the size budget `npm run size`); `validate-contribution.yml` checks PRs adding `contrib/OM-<ulid>/` (see CONTRIBUTING.md); `layer-health.yml` (daily, read-only, no secrets) asks every layer of the apps' layer menus for one small request (`gazetteer/health.py`) and fails when one does not answer (job summary + artifact `layer-health`); a grid a Copernicus Marine tile layer replaces (`GRID_TO_CMEMS`, read from the map package `web/package-lock.json` resolves) is reported `replaced`, not failed.
 
 **Where a place sits, series and sets** (index 1.1.0, CHANGELOG 0.2.0): the index's `region` (FAO major area holding the place) and
 `parent` (the source YAML's optional `parent`: a template of native columns, or `{within: <slug>}`) are `gazetteer/hierarchy.py`;
