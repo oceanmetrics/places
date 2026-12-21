@@ -7,7 +7,7 @@
 // for, the time bar on a cmems layer; never the first load. a product's capabilities are read once a page, shared by the
 // slot and the control and the time bar (`capsFetch`).
 import {
-  capabilitiesUrl, cmemsCredit, cmemsLayerOf, cmemsSlot, datasetsOf, gridToCmems, layersOf, withCmemsChoices,
+  capabilitiesUrl, cmemsCredit, cmemsLayerOf, cmemsSlot, datasetsOf, gridToCmems, layersOf, unitText, withCmemsChoices,
   type CmemsProduct, type CmemsSlot, type WmtsLayer,
 } from '@oceanmetrics/map/cmems'
 import type { LayerSpec, LegendSpec, SlotOptions } from '@oceanmetrics/map'
@@ -106,6 +106,13 @@ export const depthLabel = (d: number, top: boolean): string => `${metres(d)} m${
 
 export interface CmemsInfo {
   product: CmemsProduct
+  /** the monthly dataset (no version) and the variable: what the published series and the browser's computation read */
+  dataset: string
+  variable: string
+  /** the variable's unit in words ("°C", "PSU", "mg/m³"; '' for none), for the time bar's readouts */
+  unit: string
+  /** where the tile draws it: the top level of a 3-D variable, the sea floor, or a 2-D field */
+  level: 'surface' | 'floor' | 'field'
   /** the variable's name and its product, as the slot's title */
   title: string
   /** the first and last month the layer holds, as first days ("1993-01-01"); null when the capabilities list none */
@@ -137,7 +144,10 @@ export async function cmemsInfo(key: string, fetchFn: typeof fetch = pageFetch):
   const r = await fetchFn(capabilitiesUrl(product.id))
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   const layers = layersOf(await r.text(), variable.variable, datasetsOf(variable.dataset))
-  return { product, title: `${variable.name}, ${product.title}`, ...spanOf(layers, variable.level) }
+  return {
+    product, dataset: variable.dataset, variable: variable.variable, unit: unitText(variable.units), level: variable.level,
+    title: `${variable.name}, ${product.title}`, ...spanOf(layers, variable.level),
+  }
 }
 
 /** the legend the map hands the page (PlacesMap `onlegend`): a Copernicus Marine slot adds its own line and what its layer holds */
@@ -164,4 +174,4 @@ export const cmemsSources = (p: Pick<CmemsProduct, 'title' | 'doi'>): SourceLink
 export const cmemsCreditLine = (p: Pick<CmemsProduct, 'title' | 'doi'>): string => cmemsCredit(p)
 
 /** the plain note under the control: what server-drawn tiles are not */
-export const CMEMS_NOTE = "Copernicus Marine draws these tiles for the whole ocean, in its own colours and range: they are not cut to the place, and there is no place mean of them here."
+export const CMEMS_NOTE = "Copernicus Marine draws these tiles for the whole ocean, in its own colours and range: they are not cut to the place. The place's mean is under the map: the series published for it, or one computed in your browser."

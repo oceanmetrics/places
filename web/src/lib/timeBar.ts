@@ -43,6 +43,17 @@ export const earlierPlaceIds = (placeId: string): string[] =>
 export const itemUrls = (root: string, dataset: string, variable: string, placeId: string): { url: string; placeId: string }[] =>
   [placeId, ...earlierPlaceIds(placeId)].map((p) => ({ url: `${root}items/${itemId(dataset, variable, p)}.json`, placeId: p }))
 
+/**
+ * where the Copernicus Marine series of a place may be published (the indicators' producer, om-extract's Copernicus
+ * reader: `<dataset>/<variable>/<place id, ':' as '-'>/data.parquet`), the place's own id first, then each earlier id
+ */
+export const cmemsSeriesUrls = (root: string, dataset: string, variable: string, placeId: string): { url: string; placeId: string }[] =>
+  [placeId, ...earlierPlaceIds(placeId)].map((p) => ({ url: `${root}${dataset}/${variable}/${p.replace(/:/g, '-')}/data.parquet`, placeId: p }))
+
+/** a published Copernicus Marine file's month rows as the bar's rows (its year rows are means of them, not steps) */
+export const publishedRows = (rows: readonly { time_grain?: unknown; time?: unknown; value?: unknown; sd?: unknown }[]): { date: unknown; mean: unknown; sd: unknown }[] =>
+  rows.filter((r) => r.time_grain === 'month').map((r) => ({ date: r.time, mean: r.value, sd: r.sd }))
+
 export interface StatsItem {
   properties?: Record<string, unknown>
   assets?: { data?: { href?: string } }

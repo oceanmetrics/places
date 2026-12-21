@@ -2,6 +2,26 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.9.0 (2026-12-21)
+
+- **A Copernicus Marine layer under the map has the place's series in the time bar.** Where the indicators' producer has
+  published it (the sanctuaries computed so far), the bar reads it (`indicators/producers/cmems/<dataset>/<variable>/<place>/data.parquet`,
+  its month rows, under the place's id or its earlier one) and charts it as any record, with a link to the file.
+- **Everywhere else, "Compute in your browser".** One click reads the place's polygon, finds the dataset in Copernicus
+  Marine's catalogue (STAC) and reads, with no login and no server of ours, only the parts of Copernicus Marine's own data
+  store (its ARCO Zarr store) that hold the place: the mean of the cells whose centres fall inside, month by month, with
+  their spread, by the rule the published series are made with (`@oceanmetrics/engine` `^0.3.0`, its `/cmems-arco` entry).
+  A line says how far it is, with Cancel; the chart then says "computed in this browser", and under it are the dataset
+  version, the read time, the cells and the level, **Download CSV** and **Where it comes from** (product and DOI, dataset
+  version, store and its update time, what was read, method, citation). A level asked with `lvl=` is computed at that
+  level. A series computed once is kept for the page. The Senegal EEZ's whole record (1993 to 2026): about 3 s and 12 MB
+  for sea temperature, on desktop and phone.
+- The note under the layer control no longer says there is no place mean of the tiles: it says where it is.
+- Sizes: a new line, `arco` (9.3 kB of 13 kB), loaded on the button only; the first load is unchanged (171.86 kB); rest JS
+  34.6 -> 35.8 kB, engine JS 64.5 -> 65.5 kB (the engine modules the computation shares with the grid slice); no line raised.
+- **Needs `@oceanmetrics/engine` 0.3.0 published** (oceanmetrics/platform): `package.json` asks for `^0.3.0`; run
+  `npm install` in `web/` once it is on npm to update the lock.
+
 ## 0.8.0 (2026-12-21)
 
 - **One time cursor for the place page** ("Several places, one cursor"): the time bar's chart, the metrics and the OBIS

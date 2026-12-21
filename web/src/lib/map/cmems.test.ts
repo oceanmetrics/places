@@ -81,6 +81,8 @@ describe('what a layer holds', () => {
     const { f } = server()
     const i = await cmemsInfo(SO, capsFetch(f))
     expect(i).toMatchObject({ title: 'Salinity, Global Ocean Physics Reanalysis', first: '1993-01-01', last: '2027-01-01', depths: [0.494, 47.37, 1062.44] })
+    // what the time bar reads to find the published series or compute one in the browser (0.9.0)
+    expect(i).toMatchObject({ dataset: 'cmems_mod_glo_phy_my_0.083deg_P1M-m', variable: 'so', unit: 'PSU', level: 'surface' })
     expect(i?.product).toMatchObject({ id: P, doi: '10.48670/moi-00021' })
     expect((await cmemsInfo('cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:zos', capsFetch(f)))?.depths).toEqual([])
   })
@@ -153,5 +155,6 @@ describe('the words', () => {
   it('says plainly that the tiles are not cut to the place and are in Copernicus Marine\'s own colours', () => {
     expect(CMEMS_NOTE).toMatch(/not cut to the place/)
     expect(CMEMS_NOTE).toMatch(/its own colours/)
+    expect(CMEMS_NOTE).toMatch(/computed in your browser/)
   })
 })

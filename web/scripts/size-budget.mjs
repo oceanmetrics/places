@@ -16,6 +16,9 @@
 //   cursor     the place page's time cursor (lib/cursor/ with lib/cursor.ts, 0.8.0): the metric rows with their records, the
 //              OBIS decades, the bar that says the date; its JS and its stylesheets. the state it shares with the time bar
 //              (cursor/page.svelte.ts) is on the rest line
+//   arco       a place's Copernicus Marine series computed in the browser (map/arco.ts with its panel and
+//              @oceanmetrics/engine/cmems-arco, 0.9.0): loaded by the time bar's "Compute in your browser", never before. the
+//              engine's modules it shares with the grid slice (the patient fetch, the lobes, the WKB reader) stay on the engine line
 // outside every line, and printed: DuckDB-WASM's worker scripts and wasm (fetched by the engine's worker), MapLibre's
 // worker (.mjs), and geotiff's decoders that @oceanmetrics/map's COG protocol would import (never: no cog slot here).
 //   node scripts/size-budget.mjs      (after npm run build)
@@ -38,7 +41,10 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // computedPrefer and computedFirst moved from searchRank.ts to the search's lazy chunk: entry 171.86 kB, places-ui 2.9 -> 2.5 kB
 // added 2026-12-21 with 0.8.0: cursor 9.5 kB, the place page's time cursor (a lazy chunk of its own, 8.5 kB: as regions, no other
 // line raised). the metric rows and the decades table moved into it from the entry (entry 171.86 -> 171.17 kB, CSS 5.58 -> 5.23 kB; rest 34.65 -> 35.20 kB, the time bar's share)
-const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 36_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500 }   // bytes, gzip
+// added 2026-12-21 with 0.9.0: arco 13 kB, the browser's Copernicus Marine computation (its own chunk, 9.3 kB, about 1.4x); no line raised.
+// the engine modules it shares with the grid slice (patient fetch, lobes, WKB; 2.1 kB) left gridSource's chunk for one of their own,
+// counted on the engine line (64.5 -> 65.5 kB); the time bar took the published series, the button and the panel's slot (rest 34.6 -> 35.8 kB)
+const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 36_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500, arco: 13_000 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))
@@ -53,7 +59,8 @@ const onlyFrom = (test, by = reachedBy) => (f) => { const rs = by.get(f) ?? []; 
 const isCmems = onlyFrom((r) => r.endsWith('src/lib/map/cmems.ts'))
 // the map package's own modules that the tile kind shares with the map (its slot registry, 0.5.0) stay on the map line
 const isMap = (f) => !isCmems(f) && onlyFrom((r) => r.endsWith('src/lib/PlacesMap.svelte') || r.endsWith('src/lib/map/cmems.ts'))(f)
-const isEngine = onlyFrom((r) => r.endsWith('src/lib/map/gridSource.ts'))
+const isArco = onlyFrom((r) => r.endsWith('src/lib/map/arco.ts'))
+const isEngine = (f) => !isArco(f) && onlyFrom((r) => r.endsWith('src/lib/map/gridSource.ts') || r.endsWith('src/lib/map/arco.ts'))(f)
 const isRegions = onlyFrom((r) => r.endsWith('src/lib/LayerRegions.svelte'))
 const isPlacesUi = onlyFrom((r) => r.endsWith('src/lib/searchIndex.ts') || r.endsWith('src/lib/layerTree.ts'))
 const isCursor = onlyFrom((r) => r.includes('src/lib/cursor/'))
@@ -75,19 +82,20 @@ const rows = [
   ['entry JS', sum(js.filter((x) => upfront.has(x.f))), BUDGET.jsEntry],
   ['map JS', sum(js.filter((x) => isMap(x.f) && !upfront.has(x.f))), BUDGET.jsMap],
   ['engine JS', sum(js.filter((x) => isEngine(x.f))), BUDGET.jsEngine],
-  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f) && !isPlacesUi(x.f) && !isCursor(x.f))), BUDGET.jsRest],
+  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f) && !isPlacesUi(x.f) && !isCursor(x.f) && !isArco(x.f))), BUDGET.jsRest],
   ['CSS', sum(css.filter((x) => !isMapCss(x.f) && !isRegionsCss(x.f) && !isCursorCss(x.f))), BUDGET.css],
   ['map CSS', sum(css.filter((x) => isMapCss(x.f))), BUDGET.cssMap],
   ['regions', sum(js.filter((x) => isRegions(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isRegionsCss(x.f))), BUDGET.regions],
   ['cmems', sum(js.filter((x) => isCmems(x.f) && !upfront.has(x.f))), BUDGET.cmems],
   ['places-ui', sum(js.filter((x) => isPlacesUi(x.f) && !upfront.has(x.f))), BUDGET.placesUi],
   ['cursor', sum(js.filter((x) => isCursor(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isCursorCss(x.f))), BUDGET.cursor],
+  ['arco', sum(js.filter((x) => isArco(x.f) && !upfront.has(x.f))), BUDGET.arco],
 ]
 let over = false
 for (const [name, got, max] of rows) {
   const ok = got <= max
   over ||= !ok
-  console.log(`${ok ? 'ok  ' : 'OVER'} ${name.padEnd(10)} ${(got / 1000).toFixed(1).padStart(6)} kB gzip (budget ${max / 1000} kB)`)
+  console.log(`${ok ? 'ok  ' : 'OVER'} ${name.padEnd(10)} ${(got / 1000).toFixed(1).padStart(6)} kB gzip (budget ${max / 1000} kB)${process.env.SIZE_BYTES ? ` ${got} B` : ''}`)
 }
 const kb = (n) => `${(n / 1000).toFixed(1)} kB`
 const wasm = files.filter((f) => f.endsWith('.wasm'))
