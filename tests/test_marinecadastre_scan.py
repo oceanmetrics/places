@@ -188,13 +188,48 @@ def test_coral_zone_id_is_the_zone_name_not_the_cfr_section():
   assert name("noaa_coral_protection_areas", attrs[0]) == "Block Canyon (50 CFR Part 648.372.c.1)"
 
 
-def test_regression_right_whale_areas_sharing_a_cfr_paragraph_get_distinct_ids_from_location():
-  attrs = [{"objectid": 8, "cfrsection": "50 CFR 224.105(a) 2ii", "location": "Ports of New York and New Jersey",
-            "restrictedperiod": "November 15 to April 30"},
-           {"objectid": 9, "cfrsection": "50 CFR 224.105(a) 2ii", "location": "Delaware Bay",
-            "restrictedperiod": "November 15 to April 30"}]
-  assert ids_for("noaa_narw_sma", attrs) == ["NMFS:SMA:ports-of-new-york-and-new-jersey", "NMFS:SMA:delaware-bay"]
-  assert name("noaa_narw_sma", attrs[1]) == "Delaware Bay Seasonal Management Area (November 15 to April 30)"
+# the published ids of noaa_narw_sma 1.0.0 (MarineCadastre's layer, ids from its `location`)
+NARW_PUBLISHED = {
+  "BI": "NMFS:SMA:block-island-sound", "CCB": "NMFS:SMA:cape-cod-bay", "GSC": "NMFS:SMA:great-south-channel",
+  "ORP": "NMFS:SMA:off-race-point", "MOR": "NMFS:SMA:ports-of-morehead-city-and-beaufort-nc",
+  "NY": "NMFS:SMA:ports-of-new-york-and-new-jersey", "PHI": "NMFS:SMA:delaware-bay", "SE": "NMFS:SMA:southeast-us",
+  "NOR": "NMFS:SMA:entrance-to-the-chesapeake-bay", "NC_GA": "NMFS:SMA:mid-atlantic-us"}
+
+
+def narw(abbr, name, st, end):
+  """a zone as NOAA Fisheries' layer serves it (months and days are doubles)"""
+  return {"OBJECTID": 1, "zone_type": "sma", "zone_name": name, "zone_abbr": abbr,
+          "st_mo": float(st[0]), "st_day": float(st[1]), "end_mo": float(end[0]), "end_day": float(end[1])}
+
+
+def test_regression_right_whale_areas_keep_the_ids_published_from_marinecadastre():
+  # noaa_narw_sma 1.1.0 (2026-12-22): read from NOAA Fisheries' layer, whose zones are named otherwise ("Block Island",
+  # "Philadelphia"); each overlaps one published area (IoU >= 0.990), so every 1.0.0 id survives
+  attrs = [narw(a, a, (11, 1), (4, 30)) for a in NARW_PUBLISHED]
+  assert ids_for("noaa_narw_sma", attrs) == list(NARW_PUBLISHED.values())
+  assert len(set(NARW_PUBLISHED.values())) == 10
+
+
+def test_right_whale_area_name_and_season_come_from_noaa_fisheries_fields():
+  maps = CFGS["noaa_narw_sma"].get("maps")
+  render_name = lambda a: render(CFGS["noaa_narw_sma"]["name"], a, maps)
+  assert render_name(narw("BI", "Block Island", (11, 1), (4, 30))) == \
+    "Block Island Seasonal Management Area (November 1 to April 30)"
+  assert render_name(narw("SE", "Southeast", (11, 15), (4, 15))) == "Southeast Seasonal Management Area (November 15 to April 15)"
+  assert render_name(narw("CCB", "Cape Cod Bay", (1, 1), (5, 15))) == "Cape Cod Bay Seasonal Management Area (January 1 to May 15)"
+  assert source_id("noaa_narw_sma", narw("NC_GA", "North Carolina to Georgia", (11, 1), (4, 30))) == "NC_GA"
+
+
+def test_right_whale_area_unknown_to_the_id_table_fails_the_build():
+  # a zone NOAA adds gets no id by guess: the table keeps its abbreviation, which fails the pattern
+  with pytest.raises(ValueError, match="do not match"):
+    ids_for("noaa_narw_sma", [narw("XX", "New zone", (11, 1), (4, 30))])
+
+
+def test_right_whale_areas_read_noaa_fisheries_layer_not_the_gone_marinecadastre_one():
+  src = CFGS["noaa_narw_sma"]["sources"][0]
+  assert src["url"].startswith("https://services2.arcgis.com/C8EMgrsFcRFL6LrL/") and src["url"].endswith("/FeatureServer/3")
+  assert src["item_id"] == "a41d8e7670074ddeb262fabd55a3369b" and CFGS["noaa_narw_sma"]["version"] == "1.1.0"
 
 
 def test_bia_id_is_bia_id_and_the_name_carries_species_and_type():

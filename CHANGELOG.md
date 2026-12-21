@@ -4,6 +4,17 @@ What the gazetteer build publishes and the checks around it (`build.py`, `gazett
 `@oceanmetrics/places` client has its own changelog in oceanmetrics/platform `packages/places`; `web/` and `worker/` are
 their own npm packages.
 
+## 0.4.2 (2026-12-22)
+
+- **`noaa_narw_sma` 1.1.0: the right whale Seasonal Management Areas read from NOAA Fisheries' own layer.** The
+  MarineCadastre service the collection was built from answers 404 and its ArcGIS Online item is private, so every sync
+  since then kept the published 1.0.0. The source is now NOAA Fisheries' public `Seasonal_Management_Areas` layer (item
+  a41d8e7670074ddeb262fabd55a3369b). Its ten zones are the ten published areas (intersection over union 0.990 to 1.000),
+  so every id is kept, through a table from the layer's `zone_abbr` (`maps.sma_ids`); a zone the table does not know
+  fails the build instead of getting a guessed id. Names and seasons are NOAA Fisheries' as served: "Block Island"
+  (was "Block Island Sound"), "Philadelphia" (was "Delaware Bay"), and most seasons start November 1 (were November 15).
+  Tests for the ids (the regression that all ten 1.0.0 ids survive), the names and seasons, an unknown zone, the source.
+
 ## 0.4.1 (2026-12-21)
 
 - **`boem_ocs_withdrawals` 1.1.0: 29 areas, two of them Flower Garden Banks.** BOEM added the 1991 sanctuary's withdrawal
