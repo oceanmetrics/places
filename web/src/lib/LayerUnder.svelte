@@ -6,7 +6,7 @@
   // opens the indicators Map at the place with compare on (thenNow.ts `compareHref`). no rules here. Place.svelte loads
   // it once a polygon place is shown, so it and layerControl.ts stay out of the page's first load. after the grids come
   // Copernicus Marine's tile layers, grouped by product (map/cmems.ts, a chunk of its own loaded with this control), with a
-  // depth for a 3-D one (`depth=`), its months for the period, the product's DOI, its credit and a note on what tiles are not;
+  // depth for a 3-D one (`lvl=`, metres), its months for the period, the product's DOI, its credit and a note on what tiles are not;
   // a grid a tile layer replaces is not listed (its links open the tiles).
   import { buildSearch } from './grammar'
   import { stepKind, type ErddapLayer, type GridProgress } from './map/gridLayer'

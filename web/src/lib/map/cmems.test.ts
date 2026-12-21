@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { CARRIED } from '../grammar'
 import {
-  capsFetch, CMEMS_NOTE, cmemsCreditLine, cmemsInfo, cmemsMenu, cmemsSources, cmemsSpec, depthKey, depthLabel, depthOf, depthValue, gridToCmems, parseDepth, spanOf,
+  capsFetch, CMEMS_NOTE, cmemsCreditLine, cmemsInfo, cmemsMenu, cmemsSources, cmemsSpec, depthKey, depthLabel, depthOf, depthValue, gridToCmems, LEVEL_PARAM, parseDepth, spanOf,
   withDepth, withoutReplaced,
 } from './cmems'
 import { toErddapLayer } from './gridLayer'
@@ -89,15 +91,23 @@ describe('what a layer holds', () => {
 })
 
 describe('the depth', () => {
-  it('takes metres down from 0 to 11,000 from `depth=`; anything else is the top level', () => {
+  it('takes metres down from 0 to 11,000 from `lvl=` (the Dashboards Map\'s name: its `depth=` is another thing); anything else is the top level', () => {
+    expect(LEVEL_PARAM).toBe('lvl')
     expect(['0', '47.37', '1062', '11000'].map(parseDepth)).toEqual([0, 47.37, 1062, 11000])
     expect(['-5', '11001', 'deep', '', null].map(parseDepth)).toEqual([null, null, null, null, null])
-    expect(depthOf('?layer=x&depth=500')).toBe(500)
+    expect(depthOf('?layer=x&lvl=500')).toBe(500)
+    expect(depthOf('?layer=x&depth=500')).toBeNull()
   })
-  it('writes `depth=` into the query and keeps the rest readable; null drops it', () => {
-    expect(withDepth(`?layer=${SO}&t=2024-07`, 47.37)).toBe(`?layer=${SO}&t=2024-07&depth=47.37`)
-    expect(withDepth(`?layer=${SO}&depth=47.37`, null)).toBe(`?layer=${SO}`)
-    expect(withDepth('?depth=1', null)).toBe('')
+  it('writes `lvl=` into the query and keeps the rest readable; null drops it', () => {
+    expect(withDepth(`?layer=${SO}&t=2024-07`, 47.37)).toBe(`?layer=${SO}&t=2024-07&lvl=47.37`)
+    expect(withDepth(`?layer=${SO}&lvl=47.37`, null)).toBe(`?layer=${SO}`)
+    expect(withDepth('?lvl=1', null)).toBe('')
+  })
+  it('names the level `lvl` wherever it is read or carried: grammar.ts carries it, PlacesMap.svelte reads it (a literal there, so the chunk stays lazy)', () => {
+    expect(CARRIED).toContain(LEVEL_PARAM)
+    const map = readFileSync(new URL('../PlacesMap.svelte', import.meta.url), 'utf8')
+    expect(map).toContain(`.get('${LEVEL_PARAM}')`)
+    expect(map).not.toContain(".get('depth')")
   })
   it('the select shows the listed depth the slot draws (the nearest), to the centimetre, and the top level as none asked', () => {
     const ds = [0.494, 47.37, 77.85385131835938, 1062.44]

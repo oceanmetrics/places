@@ -5,8 +5,9 @@
 //   &layer=<kind>:<id>[:<variable>]               the layer under the map (@oceanmetrics/map's slot key, e.g.
 //                                                grid:jplMURSST41mday:sst, cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:so);
 //                                                absent = none
-//   &depth=<metres>                              the level a Copernicus Marine 3-D layer is drawn at (the listed one nearest);
-//                                                absent = its top level. read by map/cmems.ts (a lazy chunk), not here
+//   &lvl=<metres>                                the level a Copernicus Marine 3-D layer is drawn at, metres down (the listed
+//                                                one nearest); absent = its top level. the Dashboards Map's name too (its
+//                                                `depth=` is another thing). read by map/cmems.ts (a lazy chunk), not here
 //   &t=<period>                                  the period the layer is drawn at: 2024, 2024-07 or 2024-07-15; absent =
 //                                                the dataset's latest. the same `t` as the indicators app's hash
 //   &eov=<group>                                 the Species section's EOV chip: one of the seven groups of the OBIS release's
@@ -111,7 +112,7 @@ export function parseView(search: string): ViewState {
 
 /** view settings that follow the user from page to page (not part of a page's own state): the projection, and the
  * layer under the map at its period and depth, so the same place in another layer opens on the same layer */
-export const CARRIED = ['proj', 'layer', 't', 'depth'] as const
+export const CARRIED = ['proj', 'layer', 't', 'lvl'] as const
 
 /**
  * add the carried settings of the current query to an in-app url that does not set them itself, so a page change

@@ -57,9 +57,15 @@ export function cmemsSpec(key: string | null | undefined): { id: string; variabl
 export const cmemsPlaceSlot = (spec: LayerSpec, opts: SlotOptions, depth: number | null): Promise<CmemsSlot> =>
   cmemsSlot(spec, { ...opts, fetch: opts.fetch ?? pageFetch, depth })
 
-// ---- the depth (`depth=` in the query) ----
+// ---- the depth (`lvl=` in the query) ----
 
-/** the query's `depth=`: metres down from the surface, 0 to 11,000; anything else (or none) is null, the top level */
+/**
+ * the query parameter of the level drawn, metres down: `lvl`, as the Dashboards Map names it (its `depth=` already means
+ * another thing, so both apps say `lvl=` for the tile level)
+ */
+export const LEVEL_PARAM = 'lvl'
+
+/** the query's `lvl=`: metres down from the surface, 0 to 11,000; anything else (or none) is null, the top level */
 export function parseDepth(v: string | null | undefined): number | null {
   const s = (v ?? '').trim()
   if (!/^\d+(\.\d+)?$/.test(s)) return null
@@ -68,24 +74,24 @@ export function parseDepth(v: string | null | undefined): number | null {
 }
 
 /** the depth a query asks for */
-export const depthOf = (search: string): number | null => parseDepth(new URLSearchParams(search).get('depth'))
+export const depthOf = (search: string): number | null => parseDepth(new URLSearchParams(search).get(LEVEL_PARAM))
 
-/** the query with `depth=` set (null drops it), every other parameter kept; colons and commas left readable as grammar.ts writes them */
+/** the query with `lvl=` set (null drops it), every other parameter kept; colons and commas left readable as grammar.ts writes them */
 export function withDepth(search: string, depth: number | null): string {
   const p = new URLSearchParams(search)
-  if (depth == null) p.delete('depth'); else p.set('depth', String(depth))
+  if (depth == null) p.delete(LEVEL_PARAM); else p.set(LEVEL_PARAM, String(depth))
   const s = p.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',')
   return s ? `?${s}` : ''
 }
 
 const metres = (d: number) => (d >= 100 ? d.toFixed(0) : d >= 10 ? d.toFixed(1) : d.toFixed(2))
 
-/** a listed depth as `depth=` writes it: to the centimetre (77.85385131835938 -> "77.85"); the slot draws the listed level nearest */
+/** a listed depth as `lvl=` writes it: to the centimetre (77.85385131835938 -> "77.85"); the slot draws the listed level nearest */
 export const depthKey = (d: number): string => String(Math.round(d * 100) / 100)
 
 /**
  * the select's value for the depth asked: the listed depth nearest it (the slot draws that one), '' for the top level
- * (the first listed, the option that writes no `depth=`) or when none is asked
+ * (the first listed, the option that writes no `lvl=`) or when none is asked
  */
 export function depthValue(depth: number | null, depths: readonly number[]): string {
   if (depth == null || !depths.length) return ''

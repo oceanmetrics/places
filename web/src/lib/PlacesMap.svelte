@@ -4,7 +4,7 @@
   // undersea names, both themes: map/basemap.ts), the gazetteer layers through the places client, a highlighted place,
   // popups and identify, and on the place page the layer under the map: a `grid` slot (`@oceanmetrics/map` `gridSlot` over
   // the engine's slice of the place's own lobes at `t`, map/gridKind.ts) or a `cmems` slot (Copernicus Marine's own tiles at
-  // the month of `t` and the query's `depth`, map/cmems.ts, a lazy chunk) mounted under the land mask; a link to a grid a
+  // the month of `t` and the query's `lvl` (metres down), map/cmems.ts, a lazy chunk) mounted under the land mask; a link to a grid a
   // tile layer replaces is rewritten to that layer (`gridToCmems`, with `replaceState`). what is the
   // basemap's is the layer ids of the style set (`basemapLayerIds`); a theme flip carries every other layer into the next
   // style (`carryLayers`), then the place layers go back under the names.
@@ -521,8 +521,9 @@
         onlegend?.({ title: spec.id + (spec.variable ? ` (${spec.variable})` : ''), t: stepDate(untrack(() => t)), via: tiles ? 'Copernicus Marine tiles' : 'grid slice', problem: `not drawn: ${(e as Error)?.message ?? e}` }, null)
       })
   }
-  // the depth of a Copernicus Marine layer (`depth=`): the slot draws the listed level nearest it
-  const depthParam = $derived(new URLSearchParams(loc.search).get('depth'))
+  // the depth of a Copernicus Marine layer (`lvl=`, metres; cmems.ts `LEVEL_PARAM`, not imported here so the chunk stays
+  // lazy): the slot draws the listed level nearest it
+  const depthParam = $derived(new URLSearchParams(loc.search).get('lvl'))
   let lastDepth: string | null | undefined
   $effect(() => {
     const d = depthParam

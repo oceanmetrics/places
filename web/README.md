@@ -102,7 +102,8 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    Dashboards' compare needs a layer sliced in the browser), and the page says so under the control (`CMEMS_NOTE`), with
    the product's DOI on the "Data:" line (`cmemsSources`) and its credit (`cmemsCredit`). The legend line is the slot's own
    (`legendLine`: the month drawn, the level, the server's colour scale, a month moved into the record). A 3-D layer has a
-   Depth select (`?depth=<metres>`, the listed level nearest; carried from page to page like `t`; a new layer drops it).
+   Depth select (`?lvl=<metres>`, the listed level nearest; the Dashboards Map's name, where `depth=` is another thing;
+   carried from page to page like `t`; a new layer drops it).
    The period control and the time bar step over the layer's months from the product's capabilities (`cmemsInfo`), as for
    a grid with no computed series; a product's capabilities are read once a page (`capsFetch`), shared by the slot, the
    control and the bar. **An old link to a removed grid** (`?layer=grid:cmems_salinity:so`, or any key of
@@ -545,7 +546,7 @@ control under the map took 0.58 kB (the tile choices, the Depth select, the cred
 (the months of a tile layer, handed on by the map with the legend rather than read again), measured 34.6 kB. The map
 package's slot registry (0.7 kB), which the kind shares with the map, became a chunk of its own; it is counted on the
 map line (files only the map and the kind reach), where it sat before. The entry took 29 B (the `cmems` kind and the
-carried `depth` in `grammar.ts`): 171.77 of 172 kB.
+carried `lvl` in `grammar.ts`): 171.77 of 172 kB.
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG

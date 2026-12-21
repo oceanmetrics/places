@@ -10,7 +10,7 @@ The Places website (`web/`). Each version bump of `package.json` has its entry h
   grouped by product, as `?layer=cmems:<monthly dataset>:<variable>`. They are Copernicus Marine's own WMTS tiles, drawn by
   its server for the whole ocean in its own colours and range: the page says plainly that they are not cut to the place,
   links the product by its DOI on the "Data:" line and gives its credit. The legend line names the month drawn, the level
-  and the server's colour scale; a 3-D layer has a **Depth** choice (`?depth=<metres>`, the listed level nearest; carried
+  and the server's colour scale; a 3-D layer has a **Depth** choice (`?lvl=<metres>`, the listed level nearest, the Dashboards Map's name; carried
   from page to page like `t`, dropped when the layer changes). The period control and the time bar step over the layer's
   own months, as for a grid without a computed series. Then vs Now is not offered for them (the Dashboards' compare
   needs a layer sliced in the browser).

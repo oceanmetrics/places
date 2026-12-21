@@ -140,9 +140,9 @@ describe('view in the query string', () => {
     expect(carryView('/p/MRGID:8439', '?layer=grid:jplMURSST41mday:sst&t=2024-07')).toBe('/p/MRGID:8439?layer=grid:jplMURSST41mday:sst&t=2024-07')
   })
 
-  it('carries the depth of a Copernicus Marine layer with it', () => {
-    expect(carryView('/p/MRGID:8439', '?layer=cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:thetao&depth=500'))
-      .toBe('/p/MRGID:8439?layer=cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:thetao&depth=500')
+  it('carries the level of a Copernicus Marine layer (`lvl=`, metres) with it', () => {
+    expect(carryView('/p/MRGID:8439', '?layer=cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:thetao&lvl=500'))
+      .toBe('/p/MRGID:8439?layer=cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:thetao&lvl=500')
   })
 })
 
