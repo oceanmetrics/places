@@ -1,38 +1,67 @@
-# noaa_narw_sma: North Atlantic right whale Seasonal Management Areas (NMFS, 50 CFR 224.105) (10), MarineCadastre scan 2026-10-20 #6
+# noaa_narw_sma: North Atlantic right whale Seasonal Management Areas (NMFS, 50 CFR 224.105) (10), MarineCadastre scan 2026-10-20 #6;
+# from 1.1.0 (2026-12-22) read from NOAA Fisheries' own layer: the MarineCadastre service is gone (404) and its AGOL item
+# (cd20d79c656f45f6b0fdbf06505d577a) is private
 slug: noaa_narw_sma
 title: North Atlantic right whale Seasonal Management Areas
 description: >-
   Seasonal Management Areas (SMAs) where vessels of 65 ft or longer must slow to 10 knots or less in season, to
   reduce ship strikes of endangered North Atlantic right whales (10 polygons; 50 CFR 224.105, 73 FR 60173, 2008),
-  with the `restrictedperiod` (e.g. November 15 to April 30). The id is the area's `location`
-  (NMFS:SMA:cape-cod-bay): four Mid-Atlantic port entrances share the CFR paragraph 224.105(a)(2)(ii).
+  named and dated as NOAA Fisheries' layer gives them (e.g. November 1 to April 30, from its start and end month and
+  day). The id is the one published since 1.0.0 (NMFS:SMA:cape-cod-bay), kept through `maps.sma_ids` from the layer's
+  `zone_abbr`: an area the table does not know fails the id pattern and the build.
 authority: NMFS
 place_type: managed_area
-version: 1.0.0
+version: 1.1.0
 cadence: monthly
 license: CC-PDDC
 license_url: https://www.copyright.gov/title17/92chap1.html#105
 license_note: >-
-  U.S. federal government work (NOAA); the AGOL item carries NOAA's 17 U.S.C. 403 notice (material 'not subject
-  to copyright protection within the United States'; foreign copyrights may apply). Credit NOAA, do not imply
-  endorsement.
+  U.S. federal government work (NOAA Fisheries), not subject to copyright protection within the United States
+  (17 U.S.C. 105); foreign copyrights may apply. Credit NOAA, do not imply endorsement.
 attribution: >-
-  National Oceanic and Atmospheric Administration (NOAA Fisheries regulation 50 CFR 224.105), via MarineCadastre.gov
-  (NOAA Office for Coastal Management). Public domain. Processed by Ocean Metrics.
+  National Oceanic and Atmospheric Administration (NOAA Fisheries, Office of Protected Resources; regulation
+  50 CFR 224.105). Public domain. Processed by Ocean Metrics.
 providers:
-  - {name: NOAA Fisheries Office of Protected Resources, roles: [producer, licensor], url: "https://www.fisheries.noaa.gov/national/endangered-species-conservation/reducing-vessel-strikes-north-atlantic-right-whales"}
-  - {name: NOAA Office for Coastal Management (MarineCadastre.gov), roles: [processor], url: "https://hub.marinecadastre.gov"}
-source_page: https://www.arcgis.com/home/item.html?id=cd20d79c656f45f6b0fdbf06505d577a
-place_id: {template: "NMFS:SMA:{location|slug}", pattern: "^NMFS:SMA:[a-z0-9-]+$"}
-name: "{location} Seasonal Management Area ({restrictedperiod})"
-source_id: "{location}"
+  - {name: NOAA Fisheries Office of Protected Resources, roles: [producer, licensor, host], url: "https://www.fisheries.noaa.gov/national/endangered-species-conservation/reducing-vessel-strikes-north-atlantic-right-whales"}
+source_page: https://www.arcgis.com/home/item.html?id=a41d8e7670074ddeb262fabd55a3369b
+place_id: {template: "{zone_abbr|map:sma_ids}", pattern: "^NMFS:SMA:[a-z0-9-]+$"}
+name: "{zone_name} Seasonal Management Area ({st_mo|round|map:months} {st_day|round} to {end_mo|round|map:months} {end_day|round})"
+source_id: "{zone_abbr}"
+maps:
+  # zone_abbr -> the id published since 1.0.0. evidence (2026-12-22): each zone of NOAA Fisheries' layer overlaps one
+  # published area and no other, intersection over union in an equal-area projection (EPSG:5070) 0.990 to 1.000:
+  # BI 1.000, CCB 0.990, GSC 1.000, ORP 0.999, MOR 0.992, NY 0.992, PHI 0.991, SE 0.998, NOR 0.990, NC_GA 0.997
+  sma_ids:
+    "BI": "NMFS:SMA:block-island-sound"
+    "CCB": "NMFS:SMA:cape-cod-bay"
+    "GSC": "NMFS:SMA:great-south-channel"
+    "ORP": "NMFS:SMA:off-race-point"
+    "MOR": "NMFS:SMA:ports-of-morehead-city-and-beaufort-nc"
+    "NY": "NMFS:SMA:ports-of-new-york-and-new-jersey"
+    "PHI": "NMFS:SMA:delaware-bay"
+    "SE": "NMFS:SMA:southeast-us"
+    "NOR": "NMFS:SMA:entrance-to-the-chesapeake-bay"
+    "NC_GA": "NMFS:SMA:mid-atlantic-us"
+  months:
+    "1": January
+    "2": February
+    "3": March
+    "4": April
+    "5": May
+    "6": June
+    "7": July
+    "8": August
+    "9": September
+    "10": October
+    "11": November
+    "12": December
 status:
   value: in_force
   source: https://www.ecfr.gov/current/title-50/chapter-II/subchapter-C/part-224/section-224.105
   date: data_last_edit
 sources:
   - kind: arcgis
-    url: https://coast.noaa.gov/arcgis/rest/services/Hosted/NorthAtlanticRightWhaleSeasonalManagementAreas/FeatureServer/0
-    item_id: cd20d79c656f45f6b0fdbf06505d577a
+    url: https://services2.arcgis.com/C8EMgrsFcRFL6LrL/arcgis/rest/services/Seasonal_Management_Areas/FeatureServer/3
+    item_id: a41d8e7670074ddeb262fabd55a3369b
     expected_count: 10
     page_size: 100
