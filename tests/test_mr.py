@@ -62,6 +62,14 @@ def test_goas_has_a_distinct_mrgid_for_each_of_its_ten_features():
   assert len(m) == 10 and len(set(m.values())) == 10 and m["Arctic Ocean"] == 1906 and m["Mediterranean Region"] == 4278
 
 
+def test_goas_south_china_seas_uses_the_name_the_service_returns():
+  # regression 2026-12-21: geo.vliz.be's goas layer now names it "...Eastern...", not the old "...Easter..."; the
+  # weekly sync failed with "no MRGID configured"
+  spec = CFGS["mr_goas"]["sources"][0]["mrgid"]
+  assert fetch_wfs.resolve_mrgid({"name": "South China and Eastern Archipelagic Seas"}, spec) == 4331
+  assert "South China and Easter Archipelagic Seas" not in spec["map"]
+
+
 # annotate / ids -------------------------------------------------------------------------------------------------------
 
 def test_mrgid_uri_is_the_canonical_http_form():
