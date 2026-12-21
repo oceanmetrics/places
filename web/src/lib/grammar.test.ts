@@ -124,6 +124,8 @@ describe('view in the query string', () => {
   it('takes a known slot kind only, and reads erddap: as grid:', () => {
     expect(parseLayerParam('erddap:dhw_5km:CRW_SST')).toBe('grid:dhw_5km:CRW_SST')
     expect(parseLayerParam('cog:aquamaps_eov')).toBe('cog:aquamaps_eov')
+    expect(parseLayerParam('cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:so')).toBe('cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:so')
+    expect(parseLayerParam('cmems:cmems_mod_glo_bgc-car_anfc_0.25deg_P1M-m:dissic')).toBe('cmems:cmems_mod_glo_bgc-car_anfc_0.25deg_P1M-m:dissic')
     expect(parseLayerParam('wms:x')).toBeNull()
     expect(parseLayerParam('grid:')).toBeNull()
     expect(parseLayerParam('grid:a b')).toBeNull()
@@ -136,6 +138,11 @@ describe('view in the query string', () => {
 
   it('carries the layer and its period to another page, as it does proj', () => {
     expect(carryView('/p/MRGID:8439', '?layer=grid:jplMURSST41mday:sst&t=2024-07')).toBe('/p/MRGID:8439?layer=grid:jplMURSST41mday:sst&t=2024-07')
+  })
+
+  it('carries the depth of a Copernicus Marine layer with it', () => {
+    expect(carryView('/p/MRGID:8439', '?layer=cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:thetao&depth=500'))
+      .toBe('/p/MRGID:8439?layer=cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:thetao&depth=500')
   })
 })
 
