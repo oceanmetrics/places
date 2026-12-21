@@ -2,6 +2,12 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.9.1 (2026-12-21)
+
+- `@oceanmetrics/map` 0.4.2: a grid slice's cells are never simplified away, so a place far from the frame keeps its slice
+  at a wide zoom (Papahanaumokuakea on the Dashboards' national map was the case found).
+- `@oceanmetrics/catalog` 0.8.2: one copy of `@oceanmetrics/places` in the bundle. Sizes unchanged.
+
 ## 0.9.0 (2026-12-21)
 
 - **A Copernicus Marine layer under the map has the place's series in the time bar.** Where the indicators' producer has
