@@ -2,6 +2,25 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.8.0 (2026-12-21)
+
+- **One time cursor for the place page** ("Several places, one cursor"): the time bar's chart, the metrics and the OBIS
+  decades read one date. Point at any of them (or Tab to one and use ← →, Home, End) and every record reads that date, at
+  its own grain: the period that holds it, else the nearest of its own periods, said as such ("2.066 mol m⁻³ (2022, the
+  record's first)"). Moving the map's date moves every record.
+- **Each metric row shows its record** beside it (under it on a phone): the last 40 periods of the metric at this place, with
+  the rule at the date shown. The row's value is its value at that date; with no date chosen, its latest, as before.
+- **A click, a tap or Enter pins the date.** A record of the map layer's grain moves the map (the time bar always does); a
+  record of another grain (the metrics are yearly, the decades decades) pins on the page alone, until the map's date moves,
+  Clear or Esc. A bar above the metrics says the date once, stays at the top of the screen while the rows scroll, and says
+  a pin or an unpin to a screen reader.
+- **The OBIS decades are drawn as bars** of the species recorded, the decade at the date shown marked in the table.
+- **The time bar shades a period from another record** (a year pinned on a metric, a decade) where it falls in its window,
+  and marks the day under its own pointer.
+- The rule (`src/lib/cursor.ts`) is a tested copy of the Dashboards viewer's, which has the same cursor on its Report.
+- **The first load got smaller**: the metric rows and the decades table moved into the cursor's lazy chunk (a size line of
+  its own, `cursor`, 9.5 kB; entry 171.86 -> 171.17 kB, CSS 5.58 -> 5.23 kB; no line raised).
+
 ## 0.7.0 (2026-12-21)
 
 - **The place search ranks places by the rules every Ocean Metrics app now shares** (`@oceanmetrics/places` `^0.7.0`, its

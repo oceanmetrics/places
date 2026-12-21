@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  addMonths, areaPath, chartAlt, chartKey, clampWin, columns, cursorOf, dateLabel, dayAt, dayOf, defaultPreset, dragWin, earlierPlaceIds, extentIndex, extentReach, extentStep,
+  addMonths, areaPath, chartAlt, chartKey, clampWin, columns, cursorOf, cursorSpan, dateLabel, dayAt, dayOf, defaultPreset, dragWin, earlierPlaceIds, extentIndex, extentReach, extentStep,
   extremes, followWin, fullYears, isoOf, isoStepDays, itemId, itemUrls, jumpChoices, linePath, mapDay, move, moveLabel, niceTicks, presetChoices, presetWin, PRESETS, readouts,
   recordUrl, sliceDrawn, snap, stepDays, stepWord, timeTicks, tOf, toSeries, usual, usualKey, usualOf, valueAxis, valueLabel, winRange, xOf, yearsLabel, type Series,
 } from './timeBar'
@@ -409,5 +409,21 @@ describe('the slider inside the map', () => {
     expect(extentReach(0, 120)).toBe(120)
     expect(extentReach(0, 400, 24)).toBe(24)     // a monthly dataset: two years of months
     expect(extentReach(5, 0)).toBe(0)
+  })
+})
+
+describe('another chart\'s date on the time bar (the page\'s one cursor)', () => {
+  const win: [number, number] = [D('2016-02-15'), D('2017-02-14')]
+  it('a day is one day; a month, a year or a decade all its days, clipped to the window', () => {
+    expect(cursorSpan({ t: '2016-08-09', grain: 'day' }, win)).toEqual([D('2016-08-09'), D('2016-08-09')])
+    expect(cursorSpan({ t: '2016-02-01', grain: 'month' }, win)).toEqual([D('2016-02-15'), D('2016-02-29')])
+    expect(cursorSpan({ t: '2016-01-01', grain: 'year' }, win)).toEqual([D('2016-02-15'), D('2016-12-31')])
+    expect(cursorSpan({ t: '2010-01-01', grain: 'decade' }, win)).toEqual(win)
+  })
+  it('none outside the window, for the whole record, or with no date', () => {
+    expect(cursorSpan({ t: '2018-01-01', grain: 'year' }, win)).toBeNull()
+    expect(cursorSpan({ t: '2015-01-01', grain: 'year' }, win)).toBeNull()
+    expect(cursorSpan({ t: '1900-01-01', grain: 'all' }, win)).toBeNull()
+    expect(cursorSpan(null, win)).toBeNull()
   })
 })

@@ -13,6 +13,9 @@
 //              control under the map, the map and the time bar
 //   places-ui  the place search's rules (searchIndex.ts) and the layer list's tree (layerTree.ts), with the place picker's
 //              rules they share (@oceanmetrics/places-ui, 0.6.0): what only those two lazy roots reach
+//   cursor     the place page's time cursor (lib/cursor/ with lib/cursor.ts, 0.8.0): the metric rows with their records, the
+//              OBIS decades, the bar that says the date; its JS and its stylesheets. the state it shares with the time bar
+//              (cursor/page.svelte.ts) is on the rest line
 // outside every line, and printed: DuckDB-WASM's worker scripts and wasm (fetched by the engine's worker), MapLibre's
 // worker (.mjs), and geotiff's decoders that @oceanmetrics/map's COG protocol would import (never: no cog slot here).
 //   node scripts/size-budget.mjs      (after npm run build)
@@ -33,7 +36,9 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // 1.6, the search 1.1, the tree 0.2), lazy chunks of their own; the entry went from 171.77 to 171.44 kB
 // 0.7.0 (2026-12-21): no line raised. the client 0.7.0 brings the shared search rules into the entry (+0.57 kB, 172.01 kB, over);
 // computedPrefer and computedFirst moved from searchRank.ts to the search's lazy chunk: entry 171.86 kB, places-ui 2.9 -> 2.5 kB
-const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 36_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200 }   // bytes, gzip
+// added 2026-12-21 with 0.8.0: cursor 9.5 kB, the place page's time cursor (a lazy chunk of its own, 8.5 kB: as regions, no other
+// line raised). the metric rows and the decades table moved into it from the entry (entry 171.86 -> 171.17 kB, CSS 5.58 -> 5.23 kB; rest 34.65 -> 35.20 kB, the time bar's share)
+const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 36_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))
@@ -51,6 +56,7 @@ const isMap = (f) => !isCmems(f) && onlyFrom((r) => r.endsWith('src/lib/PlacesMa
 const isEngine = onlyFrom((r) => r.endsWith('src/lib/map/gridSource.ts'))
 const isRegions = onlyFrom((r) => r.endsWith('src/lib/LayerRegions.svelte'))
 const isPlacesUi = onlyFrom((r) => r.endsWith('src/lib/searchIndex.ts') || r.endsWith('src/lib/layerTree.ts'))
+const isCursor = onlyFrom((r) => r.includes('src/lib/cursor/'))
 const isCog = onlyFrom((r) => /maplibre-cog-protocol|geotiff/.test(r))
 const isDuck = (f) => f.startsWith('duckdb-')
 const gz = (f) => gzipSync(readFileSync(join(DIST, f)), { level: 9 }).length
@@ -64,16 +70,18 @@ const upfront = new Set([...html.matchAll(/(?:src|href)="[^"]*\/assets\/([^"/]+\
 if (!upfront.size) throw new Error('size budget: found no script in dist/index.html')
 const isMapCss = onlyFrom((r) => r.endsWith('src/lib/PlacesMap.svelte'), cssOf)
 const isRegionsCss = onlyFrom((r) => r.endsWith('src/lib/LayerRegions.svelte'), cssOf)
+const isCursorCss = onlyFrom((r) => r.includes('src/lib/cursor/'), cssOf)
 const rows = [
   ['entry JS', sum(js.filter((x) => upfront.has(x.f))), BUDGET.jsEntry],
   ['map JS', sum(js.filter((x) => isMap(x.f) && !upfront.has(x.f))), BUDGET.jsMap],
   ['engine JS', sum(js.filter((x) => isEngine(x.f))), BUDGET.jsEngine],
-  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f) && !isPlacesUi(x.f))), BUDGET.jsRest],
-  ['CSS', sum(css.filter((x) => !isMapCss(x.f) && !isRegionsCss(x.f))), BUDGET.css],
+  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f) && !isPlacesUi(x.f) && !isCursor(x.f))), BUDGET.jsRest],
+  ['CSS', sum(css.filter((x) => !isMapCss(x.f) && !isRegionsCss(x.f) && !isCursorCss(x.f))), BUDGET.css],
   ['map CSS', sum(css.filter((x) => isMapCss(x.f))), BUDGET.cssMap],
   ['regions', sum(js.filter((x) => isRegions(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isRegionsCss(x.f))), BUDGET.regions],
   ['cmems', sum(js.filter((x) => isCmems(x.f) && !upfront.has(x.f))), BUDGET.cmems],
   ['places-ui', sum(js.filter((x) => isPlacesUi(x.f) && !upfront.has(x.f))), BUDGET.placesUi],
+  ['cursor', sum(js.filter((x) => isCursor(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isCursorCss(x.f))), BUDGET.cursor],
 ]
 let over = false
 for (const [name, got, max] of rows) {

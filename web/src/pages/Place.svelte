@@ -42,6 +42,8 @@
   // the layer's slice as it loads (PlacesMap `onprogress`): the line over the map, and the step the period control shows
   let progress = $state<GridProgress | null>(null)
   const under = $derived(erddap.find((l) => l.id === gridKeyParts(view.layer)?.id) ?? null)
+  // the grain of the layer's steps: a chart of that grain moves the map's date (the page's time cursor, lib/cursor.ts)
+  const layerGrain = $derived(!view.layer ? null : view.layer.startsWith('cmems:') ? 'month' : under ? stepKind(under.step) : null)
 
   onMount(async () => {
     loadErddapLayers().then((ls) => { erddap = ls }).catch(() => { erddap = [] })
@@ -179,10 +181,11 @@
       {#if view.layer}{#await import('../lib/TimeBar.svelte') then m}<m.default placeId={id} {name} layerKey={view.layer} t={view.t} layers={erddap} {legend} />{/await}{/if}
     {/if}
 
-    <Indicators placeId={id} {layer} {copies} />
+    <!-- the metrics and the OBIS decades are on the page's one time cursor, tied to the map's date (lazy: lib/cursor/) -->
+    <Indicators placeId={id} {layer} {copies} t={view.t} {layerGrain} />
 
     {#if copiesRead}
-      <Species placeId={id} {name} eov={view.eov} taxon={view.taxon} onfilter={setSpeciesFilter} geometry={feature && /Polygon$/.test(feature.geometry?.type ?? '') ? feature.geometry as never : null} {bbox} {targets} coll={ownColl} {collTitle} />
+      <Species placeId={id} {name} eov={view.eov} taxon={view.taxon} onfilter={setSpeciesFilter} geometry={feature && /Polygon$/.test(feature.geometry?.type ?? '') ? feature.geometry as never : null} {bbox} {targets} coll={ownColl} {collTitle} t={view.t} {layerGrain} />
     {/if}
 
     <Layers placeId={id} {name} {bbox} {erddap} />

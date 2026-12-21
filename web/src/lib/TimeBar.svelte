@@ -7,7 +7,10 @@
   // inside the map: a slider and the step buttons over its bottom edge, put there by this chunk. no rules here: timeBar.ts.
   // a Copernicus Marine layer (`cmems:`, server-drawn tiles) has no record of the place: the bar steps over its months, which
   // the map reads from its capabilities and hands on with the legend (PlacesMap `onlegend`, map/cmems.ts `cmemsInfo`).
+  // the chart is one of the page's charts on its one time cursor (cursor/page.svelte.ts): the date under the pointer here
+  // reads on every chart of the page, and a date shown from another chart (or pinned on the page) is a dashed rule here.
   import { untrack } from 'svelte'
+  import { page } from './cursor/page.svelte'
   import { buildSearch } from './grammar'
   import { gridKeyParts, gridTitle, stepDate, unitLabel, type ErddapLayer } from './map/gridLayer'
   import { loc, navigate } from './router.svelte'
@@ -15,7 +18,7 @@
   import { RECORD_LAYER } from './thenNow'
   import type { TilesLegend } from './map/cmems'
   import {
-    areaPath, chartAlt, chartKey, columns, cursorOf, dateLabel, dayAt, dayOf, defaultPreset, dragWin, extentIndex, extentReach, extentStep, extremes, followWin, fullYears,
+    areaPath, chartAlt, chartKey, columns, cursorOf, cursorSpan, dateLabel, dayAt, dayOf, defaultPreset, dragWin, extentIndex, extentReach, extentStep, extremes, followWin, fullYears,
     isMonthly, isoOf, isoStepDays, jumpChoices, linePath, mapDay, move, moveLabel, presetChoices, presetWin, PRESETS, readouts, sliceDrawn, snap, stepDays, stepWord, timeTicks,
     usual, valueAxis, valueLabel, winRange, xOf, yearsLabel, type Jump, type SliceLegend, type PresetId, type Win,
   } from './timeBar'
@@ -186,7 +189,20 @@
     stop()
     drag = snap(s, atPointer(e, win))
   }
-  const chartMove = (e: PointerEvent) => { if (s && win && drag !== null) drag = snap(s, atPointer(e, win)) }
+  // the pointer over the chart (a drag too) is the page's date under the pointer, at the record's grain
+  function chartMove(e: PointerEvent) {
+    if (!s || !win) return
+    const i = snap(s, atPointer(e, win))
+    if (drag !== null) drag = i
+    const iso = isoOf(s.day[i])
+    page.hover = isMonthly(step) ? { t: `${iso.slice(0, 7)}-01`, grain: 'month' } : { t: iso, grain: 'day' }
+  }
+  // the date shown from another chart, or pinned on the page, or under the pointer here: its days in the window, a dashed
+  // rule for a day, shaded for a month, a year or a decade (timeBar.ts `cursorSpan`)
+  const ospan = $derived.by(() => {
+    const sp = win && drag === null ? cursorSpan(page.other(t), win) : null
+    return sp && win ? [xOf(sp[0], win, pw), xOf(sp[1] + 1, win, pw)] : null
+  })
   function chartUp() {
     if (!s || drag === null) return
     const i = drag
@@ -313,7 +329,7 @@
     <div class="plot" bind:this={plot}>
       <div class="chart" role="slider" tabindex="0" aria-label="Map date, along the place's record" aria-describedby="tb-alt"
         aria-valuemin={0} aria-valuemax={s.day.length - 1} aria-valuenow={ci} aria-valuetext={`${dateLabel(s.day[ci])}${read ? `: ${read.mean}` : ''}`}
-        onpointerdown={chartDown} onpointermove={chartMove} onpointerup={chartUp} onpointercancel={() => { drag = null }} onkeydown={chartKeys}>
+        onpointerdown={chartDown} onpointermove={chartMove} onpointerup={chartUp} onpointercancel={() => { drag = null }} onpointerleave={() => { page.hover = null }} onkeydown={chartKeys}>
       <svg width={width} height={MT + PH + MB} aria-hidden="true">
         <g transform={`translate(${ML} ${MT})`}>
           {#each axis.ticks as v (v)}
@@ -330,6 +346,8 @@
             <path class="usual" d={linePath(cols.x, cols.u, y)} />
             <path class="line" d={linePath(cols.x, cols.mean, y)} />
           {/if}
+          {#if ospan && ospan[1] - ospan[0] > 3}<rect class="ospan" x={ospan[0]} width={ospan[1] - ospan[0]} y="0" height={PH} />
+          {:else if ospan}<line class="cursor other" x1={ospan[0]} x2={ospan[0]} y1="0" y2={PH} />{/if}
           {#if cx !== null}
             <line class="cursor" x1={cx} x2={cx} y1="-4" y2={PH} />
             {#if !Number.isNaN(s.value[ci])}<circle class="dot" cx={cx} cy={y(s.value[ci])} r="4.5" />{/if}
@@ -393,6 +411,8 @@
   .thin { stroke-width: 0.8; }
   .usual { fill: none; stroke: var(--text-muted); stroke-dasharray: 4 3; }
   .cursor { stroke: var(--text); stroke-width: 1.5; }
+  .other { stroke-dasharray: 4 3; }
+  .ospan { fill: var(--text); opacity: 0.07; }
   .dot { fill: var(--sun); stroke: var(--text); stroke-width: 1.5; }
   .flag { fill: var(--text); font-size: 11.5px; font-weight: 600; stroke: var(--bg-card); stroke-width: 4; paint-order: stroke; }
   .brush { fill: var(--sun); fill-opacity: 0.25; stroke: var(--text); }

@@ -156,6 +156,17 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    (`thenNow.ts` `recordLayer`, `RECORD_LAYER` = `grid:dhw_5km:CRW_SST`), so the first click shows the map and its series
    together; "MUR SST, latest month" stays beside it. Not here yet: one colour scale across the days (each slice is
    stretched to its own range until the slot is given a `domain`), a hover readout, the window in the link.
+   **One time cursor for the page** (0.8.0; the rules in `src/lib/cursor.ts`, a tested copy of the Dashboards viewer's
+   `viewer/src/lib/cursor.ts`: no platform package holds it yet, so a change is made in both with their tests): the time
+   bar's chart, the metric rows' records and the OBIS decades read one date. It is the date under the pointer (or the keys)
+   on any of them, else a date pinned on the page, else the map's `t`. Each record reads it at its own grain: the period
+   that holds the date, else the nearest of its own periods, said as such ("8.043 (2016)", "2.066 mol m⁻³ (2022, the
+   record's first)"). Moving the map moves every record; a click, a tap or Enter on a record pins its date, and **a pin
+   moves the map only from a chart of the layer's grain** (`pinTo`: a monthly layer and a monthly record, a daily one and a
+   daily record; the time bar always is). The metrics' records are yearly, so their pin stays on the page
+   (`cursor/page.svelte.ts` `local`, no query key: the map shows one step of its layer, and a year is not one), until the
+   map's date moves or Esc or Clear unpins it. The time bar shades the period of a date from another record, or under the
+   pointer on its own chart (`timeBar.ts` `cursorSpan`).
    **Try these** (Ben 2026-10-23; `src/lib/tryThese.ts`, drawn by `TryThese.svelte`): the home page under the search (until a
    search or a place replaces it) and the Data page (`/docs`) list five examples: three Place pages (Channel Islands with
    `?layer=grid:jplMURSST41mday:sst` under the map, Flower Garden Banks, the Senegalese EEZ `MRGID:8371`) and two ways out, in a
@@ -170,11 +181,20 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    cards), grouped by its section (`sectionsOf`: the manifest's series, in the order its first card comes, "Other
    metrics" last) and stamped **"data through <period>"**, the newest of the metric's rows at the place over every grain
    (`dataThrough`); a click opens the row to its full card (sentence, method, citation, Reproduce, Open in Dashboards).
+   Beside each row (under it on a phone) is **its record** (0.8.0): the coverage's sparkline, the last 40 periods at the
+   card's grain (`cursor.ts` `parseSpark`, read for the place alone with the one column the cards do not read, from the
+   browser's cache of the file the section has just read), a slider on the page's one cursor: the row's value is its value
+   at the date shown, at its own grain. Above the rows a bar says that date once and stays at the top of the screen while
+   they scroll ("Pinned on this page 2016", "Map date 2016-08-15", Clear); a pin or an unpin is said to a screen reader.
+   The rows, the records and the bar are the lazy chunk `src/lib/cursor/` (`MetricRows.svelte`, `Spark.svelte`,
+   `CursorBar.svelte`), loaded while the catalog is read.
 4. **Species** (`src/lib/species.ts`, the reads in the lazy `speciesRead.ts`):
    - *OBIS records in the place*: the obis-h3 release (`obis-h3/latest.json` -> `place_exact/coll=<coll>/indicators.parquet`,
      the place's own collection first, then its copies'), the `eov='all'` rows: records `n`, species `sp` and ES(50) `es`
      for every year and by decade, the latest decade in the line, species by EOV group, with Reproduce (the file and a
-     DuckDB query). They are counted point-in-polygon on the place itself.
+     DuckDB query). They are counted point-in-polygon on the place itself. The decades are bars of the species recorded,
+     on the page's one cursor, with the decade at the date shown marked in their table (0.8.0, `cursor/Decades.svelte`, a
+     lazy chunk; a decade's pin stays on the page).
      **Where the counts are** (audit PLC-03; `species.ts` `obisTargets`, `speciesRead.ts` `readObis`): the targets are the
      place's collection under its id, each copy's collection under the copy's id, and for `ONMS:<CODE>` the legacy collection
      under `NMS:<CODE>` (the package's alias constants). They are tried in the newest release, then in the earlier ones the
@@ -501,15 +521,16 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 
 | line | what | measured | budget |
 |---|---|--:|--:|
-| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs (since 0.7.0 with the shared search rules, `@oceanmetrics/places/search`), the indicator cards, the range reader and the search (0.2.0) | 171.9 kB (0.7.0, 2026-12-21, built with an analytics id as the deploy is) | 172 kB |
+| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs (since 0.7.0 with the shared search rules, `@oceanmetrics/places/search`), the indicator cards, the range reader and the search (0.2.0) | 171.2 kB (0.8.0, 2026-12-21, built with an analytics id as the deploy is; 171.9 kB in 0.7.0) | 172 kB |
 | map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 305.7 kB (2026-12-20, with the slot factory that had sat in the entry) | 330 kB |
 | engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice) | 63.2 kB | 70 kB |
-| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, and since 0.3.0 the grid extents read), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.0 kB) | 33.8 kB (0.3.0) | 34 kB |
-| CSS | the site's styles: the first load's and those of the lazy chunks under the map (the control with its phone sheet 0.8 kB, the time bar 0.95 kB) | 5.6 kB (0.2.0) | 5.7 kB |
+| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, and since 0.3.0 the grid extents read), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.3 kB, and the page's cursor state it shares with the `cursor` chunk) | 35.2 kB (0.8.0) | 36 kB |
+| CSS | the site's styles: the first load's and those of the lazy chunks under the map (the control with its phone sheet 0.8 kB, the time bar 0.95 kB) | 5.2 kB (0.8.0: the metric rows' styles moved to the `cursor` line) | 5.7 kB |
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
 | regions | the layer page's places by region (`LayerRegions.svelte` with `layerRegions.ts`), its JS and its stylesheet (0.4.0) | 2.0 kB (1.8 JS, 0.2 CSS) | 2.5 kB |
 | cmems | Copernicus Marine's tiles under the place map (`map/cmems.ts` with `@oceanmetrics/map/cmems`: the 30 layers, `GRID_TO_CMEMS`, the WMTS kind), loaded by the control under the map, the map and the time bar (0.5.0) | 7.5 kB | 8.5 kB |
 | places-ui | the place search (`searchIndex.ts`: the computed copy first, the hit words) and the layer list's tree (`layerTree.ts`), with the place picker's rules they share (`@oceanmetrics/places-ui`, 0.6.0) | 2.5 kB (0.7.0: rules 1.6, search 0.7, tree 0.2) | 3.2 kB |
+| cursor | the place page's time cursor (`src/lib/cursor/` with `cursor.ts`): the metric rows with their records, the OBIS decades, the bar that says the date; its JS and its stylesheets (0.8.0) | 8.5 kB (7.0 JS, 1.5 CSS) | 9.5 kB |
 
 Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 kB: the bar is a lazy chunk of 10.0 kB
 (`TimeBar.svelte` with its rules and the statistics reader) beside the 21.2 kB the line held once the control under the
@@ -568,6 +589,17 @@ control under the map took 0.58 kB (the tile choices, the Depth select, the cred
 package's slot registry (0.7 kB), which the kind shares with the map, became a chunk of its own; it is counted on the
 map line (files only the map and the kind reach), where it sat before. The entry took 29 B (the `cmems` kind and the
 carried `lvl` in `grammar.ts`): 171.77 of 172 kB.
+
+0.8.0 (2026-12-21) added a line, **cursor** (9.5 kB), and raised none. The place page's one time cursor is a chunk of
+its own (8.5 kB: the rules with the records' slider 3.1, the metric rows with the bar 2.8, the decades 1.1, and their
+stylesheets 1.5), so it would fit neither the entry (171.9 of 172 kB) nor the rest line. What it holds came partly out of
+the first load: the metric rows (`Indicators.svelte`) and the decades table (`Species.svelte`) moved into it, so the
+**entry went down**, 171.86 -> 171.17 kB as the deploy builds, and the **CSS** line 5.58 -> 5.23 kB (the rows' styles left
+it for the chunk's). **rest JS** took 0.55 kB (34.65 -> 35.20 kB): the time bar's share of the cursor (the date under its
+pointer, a period from another record shaded) and the page's cursor state it shares with the chunk. A first try mounted
+the bar from the place page with a lazy import of its own: one more dynamic import from the page made the bundler split
+the client's shared modules into a chunk the entry loads up front, +0.9 kB on the entry line, so the bar is mounted by
+the metric rows instead.
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG
