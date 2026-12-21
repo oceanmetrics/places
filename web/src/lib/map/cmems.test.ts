@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { CARRIED } from '../grammar'
 import {
-  capsFetch, CMEMS_NOTE, cmemsCreditLine, cmemsInfo, cmemsMenu, cmemsSources, cmemsSpec, depthKey, depthLabel, depthOf, depthValue, gridToCmems, LEVEL_PARAM, parseDepth, spanOf,
-  withDepth, withoutReplaced,
+  capsFetch, CMEMS_NOTE, cmemsCreditLine, cmemsHidden, cmemsInfo, cmemsMenu, cmemsSources, cmemsSpec, depthKey, depthLabel, depthOf, depthValue, gridToCmems, isSeaIce,
+  LEVEL_PARAM, parseDepth, seaIceCanReach, spanOf, withDepth, withoutReplaced,
 } from './cmems'
+import { CMEMS_VARIABLES } from '@oceanmetrics/map/cmems'
+import type { Box } from '../layers'
 import { toErddapLayer } from './gridLayer'
 import { layerChoices } from './layerControl'
 
@@ -141,6 +143,41 @@ describe('the choices', () => {
     const cs = cmemsMenu(layerChoices([MUR], SO))
     expect(cs.filter((c) => c.value === SO)).toHaveLength(1)
     expect(cs.some((c) => c.group === 'From the link')).toBe(false)
+  })
+})
+
+describe('sea ice only where it can occur', () => {
+  const ICE = ['siconc', 'sithick', 'usi', 'vsi', 'sialb', 'siage', 'ist', 'sivelo', 'sisnthick']
+  const iceOf = (box: Box | null, current: string | null = null) =>
+    cmemsMenu(layerChoices([], current), box, current).filter((c) => c.value.startsWith('cmems:') && ICE.includes(c.value.split(':')[2])).map((c) => c.value.split(':')[2]).sort()
+  const FKNMS: Box = [-83.1, 24.3, -80.1, 25.8], BOHAI: Box = [117.5, 37.1, 122.3, 41.0], OKHOTSK: Box = [135, 43.5, 157, 62]
+  const ANTARCTIC: Box = [-60, -78, -20, -60], ARCTIC: Box = [-170, 66, -140, 75], STRADDLE: Box = [-125, 30, -118, 35.2]
+  const ALL = [...ICE].sort()
+
+  it('names the sea-ice fields by their CF standard names (the 9 of the physics products), and nothing else', () => {
+    expect(CMEMS_VARIABLES.filter(isSeaIce).map((v) => v.variable).sort()).toEqual(ALL)
+    expect(isSeaIce({ standardName: 'mole_concentration_of_silicate_in_sea_water' })).toBe(false)
+    expect(isSeaIce({ standardName: null })).toBe(false)
+  })
+  it('the Florida Keys get none of them, and the count of layers not offered says so', () => {
+    expect(iceOf(FKNMS)).toEqual([])
+    expect(cmemsHidden(FKNMS)).toBe(9)
+  })
+  it('the Bohai Sea, the Sea of Okhotsk, the Antarctic and the Arctic keep them all', () => {
+    for (const b of [BOHAI, OKHOTSK, ANTARCTIC, ARCTIC]) expect(iceOf(b)).toEqual(ALL)
+    expect(cmemsHidden(BOHAI)).toBe(0)
+  })
+  it('a place whose box only reaches 35 N (or 50 S) keeps them; one just short does not', () => {
+    expect(iceOf(STRADDLE)).toEqual(ALL)
+    expect(seaIceCanReach([-125, 30, -118, 34.9])).toBe(false)
+    expect(seaIceCanReach([150, -50, 160, -45])).toBe(true)
+    expect(seaIceCanReach([150, -49.9, 160, -45])).toBe(false)
+  })
+  it('no box keeps them, and a sea-ice layer the link names is kept at any place', () => {
+    expect(iceOf(null)).toEqual(ALL)
+    const SICONC = 'cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:siconc'
+    expect(iceOf(FKNMS, SICONC)).toEqual(['siconc'])
+    expect(cmemsHidden(FKNMS, SICONC)).toBe(8)
   })
 })
 

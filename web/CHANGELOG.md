@@ -2,6 +2,15 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.9.2 (2026-12-22)
+
+- **Sea ice only where it can occur.** "Layer under the map" no longer offers Copernicus Marine's nine sea-ice fields
+  (concentration, thickness, its velocities and speed, albedo, age, surface temperature, snow on the ice) at a place whose
+  box stays between 35 N and 50 S, such as the Florida Keys; Copernicus Marine publishes no extent per variable, so the rule
+  is ours (`map/cmems.ts` `isSeaIce`, by the CF standard name, and `seaIceCanReach`: the lowest seasonal sea ice is near
+  37 N in the Bohai Sea and the Chesapeake Bay, the Antarctic edge near 55 S; loose on purpose). The layers left out are
+  counted in the control's "not offered" line, and a sea-ice layer a link names is kept. Sizes: cmems 7.6 -> 7.8 kB.
+
 ## 0.9.1 (2026-12-21)
 
 - `@oceanmetrics/map` 0.4.2: a grid slice's cells are never simplified away, so a place far from the frame keeps its slice
