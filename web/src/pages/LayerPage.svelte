@@ -84,6 +84,8 @@
       </tbody>
     </table>
 
+    {#if layer.kind !== 'raster'}{#await import('../lib/LayerRegions.svelte') then m}<m.default slug={layer.slug} base={BASE} />{/await}{/if}
+
     <h2>Licence, attribution and citation</h2>
     <Credit {layer} />
   {:else}

@@ -19,7 +19,7 @@ no second row); on a Place page the bar's `items` are its defaults with the Atla
 |---|---|
 | `/` | search + browse map with layer toggles; reads and writes `?layers=slug[:colour][:opacity][:width],…&place=<place_id>` |
 | `/p/<place_id>` | the Place page: map with the layer under it, metrics, species, layers, reports, same place in other layers, metadata, licence, "use in", downloads; reads `?layer=<kind>:<id>[:<variable>]&t=<period>` |
-| `/l/<slug>` | layer page: n, version, updated, licence, attribution, citation, README, "Add to map" |
+| `/l/<slug>` | layer page: n, version, updated, licence, attribution, citation, README, "Add to map", the layer's places by region (below) |
 | `/credits` | every layer's attribution and citation, grouped by authority |
 | `/docs` | STAC root, the `layers.json` contract, DuckDB / Python / R recipes |
 
@@ -282,6 +282,26 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    concatenated with a `source` column; Parquet by hyparquet-writer with `time` as an ISO date string; FGBNMS: 13,458 values
    from 80 files), then the boundary as before (the collection's GeoParquet, the place's GeoJSON, the DuckDB SQL).
 
+## The layer page's places by region
+
+`/l/<slug>` lists the layer's places under **Places by region** (0.4.0, `src/lib/LayerRegions.svelte`, rules and the read
+in `src/lib/layerRegions.ts`, tested in `layerRegions.test.ts`). The rows are the gazetteer's per-collection index file,
+`index/collections/<slug>.parquet` (index 1.1.0, `scripts/build_index.py`: the places index's columns, that collection's
+rows), read with the site's range reader (`indexRead.ts` `openIndexFile`, `readColumns`) for `place_id, name, region`
+only. `region` is the FAO major fishing area that holds a point on the place (`gazetteer/hierarchy.py`).
+
+- **Groups**: one per region, A-Z; the places of each A-Z by name, then id (`groupByRegion`); a null or blank region goes
+  to the last group, "No region"; a name that occurs twice in a group shows the place's id beside it (`repeatedNames`).
+- **Large layers**: a layer of at most 40 places opens every group (`startOpen`, `OPEN_ALL_MAX`), a bigger one none; a
+  group's links are drawn only while it is open, 200 at first, then "Show all N" (`shown`, `GROUP_PAGE`).
+- **When it is read**: once a mark under the About table comes within 400 px of the screen (an `IntersectionObserver`),
+  and the section is drawn only when the rows are in. A file that is missing, unreadable, without a `region` column or
+  without rows gives null (`readRegions`), and the page is the page of 0.3. Raster layers (no index rows) do not ask.
+- **Measured** (2026-12-21, `vite preview` of the build against the live storage host): `noaa_sanctuaries` 18 places in
+  4 regions and 3 with none (the Great Lakes), one range of 8.9 kB; `mr_eez` 285 places in 18 regions and 4 with none,
+  one range of 43 kB; `protectedseas_mpa` 13,061 places in 19 regions and 62 with none, 0.37 MB of the 1.59 MB file in
+  4 ranges, drawn 1.6 s after the page opened.
+
 ## The places index, read by range
 
 `index/places_index.parquet` is 5.26 MB (49,489 rows in 10 row groups of 5,000, sorted by collection; 2026-12-19). The
@@ -464,6 +484,7 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 | rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, and since 0.3.0 the grid extents read), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.0 kB) | 33.8 kB (0.3.0) | 34 kB |
 | CSS | the site's styles: the first load's and those of the lazy chunks under the map (the control with its phone sheet 0.8 kB, the time bar 0.95 kB) | 5.6 kB (0.2.0) | 5.7 kB |
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
+| regions | the layer page's places by region (`LayerRegions.svelte` with `layerRegions.ts`), its JS and its stylesheet (0.4.0) | 2.0 kB (1.8 JS, 0.2 CSS) | 2.5 kB |
 
 Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 kB: the bar is a lazy chunk of 10.0 kB
 (`TimeBar.svelte` with its rules and the statistics reader) beside the 21.2 kB the line held once the control under the
@@ -489,6 +510,13 @@ kB; the sheet's rules were cut to fit). The first two lines are now within 1 kB 
 
 0.3.0 (2026-12-21) raised no line: the grid extents read sits in the control's lazy chunk (rest JS 33.6 -> 33.8 kB) and
 the entry is unchanged (171.5 kB, built as the deploy builds).
+
+0.4.0 (2026-12-21) raised no line and added one, **regions** (2.5 kB): the layer page's places by region is a chunk of
+its own (1.8 kB JS and 0.2 kB CSS), so it would not fit the rest line (33.8 of 34 kB) nor the CSS line (5.6 of 5.7 kB).
+It reads with the range reader the entry already holds. The entry took 0.25 kB (171.5 -> 171.7 kB, built as the deploy
+builds): the chunk's import in the layer page, the names the entry now exports to it, and a split of the shared modules
+the bundler makes once one more chunk imports `helpers.ts`. Passing the links in as a prop instead split the svelte
+runtime and cost 2.8 kB, so the chunk imports `helpers.ts` itself.
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG
