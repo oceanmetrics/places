@@ -2,6 +2,19 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.7.0 (2026-12-21)
+
+- **The place search ranks places by the rules every Ocean Metrics app now shares** (`@oceanmetrics/places` `^0.7.0`, its
+  `@oceanmetrics/places/search`; `@oceanmetrics/places-ui` `^0.3.0`). These rules began on this site (audit PLC-08) and
+  moved into the places client with their tests, so the place picker of the Atlas and the Dashboards now finds and orders
+  places as this search does: the best match first, one typo forgiven ("montery" finds Monterey Bay), a place's size only
+  ordering equal matches. **What a visitor sees here does not change:** the same hits in the same order, the same "12 of
+  N places", the computed sanctuary still shown ahead of its copies in other layers. The site's own copy of the rules is
+  gone; it keeps only what is its own (the computed copy first, the hit words, the empty search box finding nothing).
+- **The first load stays within its size line** (172 kB): the newer client carries the shared rules up front (+0.57 kB), so
+  the two rules only the search uses (which copy of a place to show first) moved into the search's own lazy chunk, fetched
+  when the search box gets the focus. Entry 171.44 -> 171.86 kB; the search's chunk line (`places-ui`) 2.9 -> 2.5 kB.
+
 ## 0.6.0 (2026-12-21)
 
 - **The place search and the layer list use the place picker's rules** (audit PLT-01, one place list, search and tree in

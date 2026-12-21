@@ -1,7 +1,8 @@
 // which copy of a place leads: in search, and on the pages of its twins. the same sanctuary can be in the gazetteer in
 // two computed collections (`noaa_sanctuaries`, ids ONMS:<CODE>, and the legacy `places`, ids NMS:<CODE>) and in layers
 // that re-use its lines (the MPA Inventory ...). plain rules: no client is imported (the home page's entry chunk); the
-// search that applies them is searchIndex.ts `searchRows`. the two slugs are
+// search that applies them is searchIndex.ts `searchRows`, which holds the two rules only the search uses
+// (`computedPrefer`, `computedFirst`: in the search's lazy chunk, out of the first load). the two slugs are
 // @oceanmetrics/places' alias (0.6.0), never spelled here.
 //
 // three states of the index, one rule:
@@ -31,37 +32,6 @@ export const isComputedPlace = (p: Row, computed: readonly string[] = COMPUTED_C
 /** where a place stands among the copies of one place: its collection's position in the list when it is computed, after every computed copy when it is not */
 export const computedRank = (p: Row, computed: readonly string[] = COMPUTED_COLLECTIONS): number =>
   (isComputedPlace(p, computed) ? computed.indexOf(p.collection) : computed.length)
-
-/**
- * the collections to prefer when copies of one place are grouped (the client's `search({ group, prefer })`): the computed
- * collections the index holds a computed place of, the preferred first. before 2.0.0 that is `places` alone, so no long-id row
- * of `noaa_sanctuaries` is shown ahead of its NMS twin.
- */
-export function computedPrefer(rows: readonly Row[], computed: readonly string[] = COMPUTED_COLLECTIONS): string[] {
-  const have = new Set<string>()
-  for (const r of rows) if (!have.has(r.collection) && isComputedPlace(r, computed)) have.add(r.collection)
-  return computed.filter((c) => have.has(c))
-}
-
-const nameKey = (p: Pick<IndexPlace, 'name'>) => 'n:' + p.name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
-
-/**
- * hits with the computed places ahead of their twins, the preferred collection first: a twin is a hit of the same
- * `group_id`, or with no group the same name. each twin set stays where its first member was; every other order is kept.
- */
-export function computedFirst<T extends Pick<IndexPlace, 'name' | 'collection' | 'group_id' | 'place_id'>>(
-  hits: readonly T[], rank: (p: T) => number = (p) => computedRank(p),
-): T[] {
-  const key = (p: T) => (p.group_id ? 'g:' + p.group_id : nameKey(p))
-  const sets = new Map<string, T[]>()
-  const order: string[] = []
-  for (const h of hits) {
-    const k = key(h)
-    if (!sets.has(k)) { sets.set(k, []); order.push(k) }
-    sets.get(k)!.push(h)
-  }
-  return order.flatMap((k) => byPreference(sets.get(k)!, rank))
-}
 
 /** copies of one place, the preferred first (a stable sort: copies of one rank keep their order) */
 export const byPreference = <T extends Row>(copies: readonly T[], rank: (p: T) => number = (p) => computedRank(p)): T[] =>
