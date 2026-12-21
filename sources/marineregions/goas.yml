@@ -77,7 +77,7 @@ sources:
         Indian Ocean: 1904
         Baltic Sea: 2401
         Mediterranean Region: 4278
-        South China and Easter Archipelagic Seas: 4331
+        South China and Eastern Archipelagic Seas: 4331
     mr:
       product: "Global Oceans and Seas"
       version: "1"
