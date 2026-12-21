@@ -31,6 +31,8 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // time bar took its wiring (depth select, credit and note, the months; +0.74 kB, measured 34.6 kB)
 // added 2026-12-21 with 0.6.0: places-ui 3.2 kB, the search and the layer tree on @oceanmetrics/places-ui's rules (2.9 kB: the shared rules
 // 1.6, the search 1.1, the tree 0.2), lazy chunks of their own; the entry went from 171.77 to 171.44 kB
+// 0.7.0 (2026-12-21): no line raised. the client 0.7.0 brings the shared search rules into the entry (+0.57 kB, 172.01 kB, over);
+// computedPrefer and computedFirst moved from searchRank.ts to the search's lazy chunk: entry 171.86 kB, places-ui 2.9 -> 2.5 kB
 const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 36_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200 }   // bytes, gzip
 
 const files = readdirSync(DIST)

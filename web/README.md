@@ -339,12 +339,15 @@ browser). A server that ignores ranges sends the whole file once, which is kept.
   the index. The copies in other layers are the rows of the same `group_id` (`copiesOf`: that column of every group,
   14 kB, then the copies' rows).
 - **Search** (`src/lib/searchIndex.ts`, audit PLC-08): the seven columns `place_id, name, place_type, collection, area_km2,
-  group_id, keywords` of every group, read once (on the search box's focus). A hit's tier comes first: the name or id
+  group_id, keywords` of every group, read once (on the search box's focus). The ranking is the client's, one for every
+  app (`@oceanmetrics/places/search` `rankRows`, 0.7.0: these rules began here and moved there with their tests; the page
+  runs them over the rows it reads by range, not through the client's `search`). A hit's tier comes first: the name or id
   exactly, the name's start, every word the start of a word of the name, inside the name or id, a keyword, then one typo
   (a letter added, dropped, changed or two swapped, for words of four letters or more, against the words of the name and
-  of the id); the place's area only orders equal tiers, so a huge EEZ that merely contains the text no longer leads. The
-  copies of one place are one hit (the client's `groupHits`), the computed copy shown (`searchRank.ts`), and the page says
-  "12 of N places" with "Show 12 more". A hit's words are the place picker's (`@oceanmetrics/places-ui` `hitWords`, 0.6.0,
+  of the id); the place's area only orders equal tiers, so a huge EEZ that merely contains the text no longer leads. An
+  empty query finds nothing. The copies of one place are one hit (the client's `groupHits`), the computed copy shown
+  (`searchRank.ts`, the page's own rule), and the page says
+  "12 of N places" with "Show 12 more". A hit's words are the place picker's (`@oceanmetrics/places-ui` `hitWords`, since 0.6.0,
   audit PLT-01): kind of place, area, the layer's title, and "Also in N other collections". The module is a lazy chunk
   (size line `places-ui`). The layer list has its own filter box; the place search no longer filters it (with no index published,
   the search text still does). Two hits of one name show where each is (`centresOf`: the centroid columns of their groups).
@@ -367,8 +370,9 @@ they were `NMS:<CODE>` of the legacy collection `places` (the same 18 codes), wh
 for a while and then leaves the catalog. **The alias is `@oceanmetrics/places`' (0.6.0, `@oceanmetrics/places/alias`):**
 `canonicalPlaceId`, `canonicalColl`, `samePlaceId`, `sameColl` and the four constants. No source of the app or of its
 scripts spells a sanctuary slug or id prefix as a value (`src/lib/aliasOnce.test.ts` reads the sources and fails if one
-does), so no rule special-cases a place. The rules hold in all three states of the index (`src/lib/searchRank.ts`, one
-test per state in `searchRank.test.ts`):
+does), so no rule special-cases a place. The rules hold in all three states of the index (`src/lib/searchRank.ts`, and
+the search's own two, `computedPrefer` and `computedFirst`, in `src/lib/searchIndex.ts`, the search's lazy chunk since
+0.7.0; one test per state in `searchRank.test.ts`):
 
 | index | search (`searchIndex.ts` `searchRows`: `computedPrefer`, `computedFirst`) | the pages |
 |---|---|---|
@@ -497,7 +501,7 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 
 | line | what | measured | budget |
 |---|---|--:|--:|
-| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs, the indicator cards, the range reader and the search (0.2.0) | 171.4 kB (0.2.0, 2026-12-20, built with an analytics id as the deploy is) | 172 kB |
+| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs (since 0.7.0 with the shared search rules, `@oceanmetrics/places/search`), the indicator cards, the range reader and the search (0.2.0) | 171.9 kB (0.7.0, 2026-12-21, built with an analytics id as the deploy is) | 172 kB |
 | map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 305.7 kB (2026-12-20, with the slot factory that had sat in the entry) | 330 kB |
 | engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice) | 63.2 kB | 70 kB |
 | rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, and since 0.3.0 the grid extents read), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.0 kB) | 33.8 kB (0.3.0) | 34 kB |
@@ -505,7 +509,7 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
 | regions | the layer page's places by region (`LayerRegions.svelte` with `layerRegions.ts`), its JS and its stylesheet (0.4.0) | 2.0 kB (1.8 JS, 0.2 CSS) | 2.5 kB |
 | cmems | Copernicus Marine's tiles under the place map (`map/cmems.ts` with `@oceanmetrics/map/cmems`: the 30 layers, `GRID_TO_CMEMS`, the WMTS kind), loaded by the control under the map, the map and the time bar (0.5.0) | 7.5 kB | 8.5 kB |
-| places-ui | the place search's rules (`searchIndex.ts`) and the layer list's tree (`layerTree.ts`), with the place picker's rules they share (`@oceanmetrics/places-ui`, 0.6.0) | 2.9 kB (rules 1.6, search 1.1, tree 0.2) | 3.2 kB |
+| places-ui | the place search (`searchIndex.ts`: the computed copy first, the hit words) and the layer list's tree (`layerTree.ts`), with the place picker's rules they share (`@oceanmetrics/places-ui`, 0.6.0) | 2.5 kB (0.7.0: rules 1.6, search 0.7, tree 0.2) | 3.2 kB |
 
 Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 kB: the bar is a lazy chunk of 10.0 kB
 (`TimeBar.svelte` with its rules and the statistics reader) beside the 21.2 kB the line held once the control under the
@@ -531,6 +535,13 @@ imports may import `map/gridKind.ts`, `map/gridSource.ts` or `@oceanmetrics/map`
 `data.svelte.ts` `loadTree`) and the search (`searchIndex.ts`, on the search box's focus) are lazy chunks that share the
 picker's rules, and the entry went from 171.77 to 171.44 kB. `entryImports.test.ts` holds it: the first load imports neither
 module nor `@oceanmetrics/places-ui`.
+
+0.7.0 (2026-12-21) raised no line. `@oceanmetrics/places` 0.7.0 ranks its own `search()` by the rules this site's search
+had, so they are in the client's module graph and arrive with the client in the first load (`search.js`, about 0.57 kB
+more than 0.6.0's client): 171.44 -> 172.01 kB, over the line. What paid for it: the two rules only the search uses,
+`computedPrefer` and `computedFirst`, moved from `searchRank.ts` (which the first load imports for the place page's twin
+notice) to `searchIndex.ts` (the search's lazy chunk). The entry is 171.86 kB (171.87 as the deploy builds, 0.13 kB under
+the line); `places-ui` went from 2.9 to 2.5 kB, its own copy of the ranking gone.
 
 0.2.0 (2026-12-20) raised no line: the entry took the range reader, the search and the metric rows (166.6 -> 171.4 kB),
 the rest the OBIS release fallback and the layer sheet (32.1 -> 33.6 kB), and the CSS the rows and the sheet (5.1 -> 5.6

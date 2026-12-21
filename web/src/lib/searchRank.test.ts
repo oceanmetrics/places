@@ -1,7 +1,7 @@
 import type { IndexPlace } from '@oceanmetrics/places'
 import { describe, expect, it } from 'vitest'
-import { byPreference, computedFirst, computedPrefer, computedRank, COMPUTED_COLLECTIONS, isComputedPlace, replacedBy } from './searchRank'
-import { searchRows } from './searchIndex'
+import { byPreference, computedRank, COMPUTED_COLLECTIONS, isComputedPlace, replacedBy } from './searchRank'
+import { computedFirst, computedPrefer, searchRows } from './searchIndex'
 
 const hit = (place_id: string, collection: string, name: string, group_id: string | null = null, area_km2 = 1) => ({ place_id, collection, name, group_id, area_km2 })
 const ids = (hs: readonly { place_id: string }[]) => hs.map((h) => h.place_id)

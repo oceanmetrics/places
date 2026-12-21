@@ -80,6 +80,10 @@ describe('the first load', () => {
     expect(names.filter((n) => n === 'lib/searchIndex.ts' || n === 'lib/layerTree.ts')).toEqual([])
     expect([...packages].filter((p) => p.startsWith('@oceanmetrics/places-ui'))).toEqual([])
   })
+  it('holds no rule only the search uses: computedPrefer and computedFirst sit in the search\'s lazy chunk (regression: 0.7.0, the entry was 9 bytes over)', () => {
+    const held = [...files].filter((f) => /export (function|const) (computedPrefer|computedFirst)\b/.test(readFileSync(f, 'utf8')))
+    expect(held.map((f) => f.slice(SRC.length + 1))).toEqual([])
+  })
   it('never imports the layer page\'s places by region: a lazy chunk with its own size line (0.4.0)', () => {
     expect(names.filter((n) => n === 'lib/LayerRegions.svelte' || n === 'lib/layerRegions.ts')).toEqual([])
   })

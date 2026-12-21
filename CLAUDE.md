@@ -51,7 +51,10 @@ JS (`web/` and `worker/` are each their own npm package; run `npm install` insid
 `packages/places` since 2026-10-22 and is on npm: `web/` depends on
 `@oceanmetrics/places` from the registry and consumes the client's built `dist/` like any other consumer. A client change is
 made in oceanmetrics/platform `packages/places` and released there (version, `CHANGELOG.md`, npm publish); then bump the range
-in `web/package.json` here. `@oceanmetrics/catalog` 0.3.0 holds the indicator cards (`@oceanmetrics/catalog/indicators`, shared
+in `web/package.json` here. The place search's ranking (the match tiers, one typo, `groupHits`) is the client's too
+(`@oceanmetrics/places/search`, since 0.7.0): `web/src/lib/searchIndex.ts` runs `rankRows` over the rows it reads by range and
+keeps only the page's own rules (the computed copy first, `searchRank.ts`; the empty-query guard; the hit words), so a ranking
+change is made in platform, not here. `@oceanmetrics/catalog` 0.3.0 holds the indicator cards (`@oceanmetrics/catalog/indicators`, shared
 with the indicators viewer; `web/src/lib/indicators.ts` only wires it) and brings the JSON schemas that
 `tests/test_layers_schema.py` validates against; it comes from npm (`^0.3.0`) like the client, with no sibling checkout.
 `@oceanmetrics/map` ^0.4.0 is the map stack (MapLibre 6 setup, `composeStyle` and the GEBCO basemap, the `grid` slot, and the
