@@ -19,21 +19,29 @@ export interface PlaceFit { box: Box | null; noData?: ReadonlySet<string>; bands
 // ---- where each variable has data ----
 
 /** the latitude bands of each measured variable (`index/grid_extents.json`, gazetteer/grid_extent.py), by `grid:<dataset>:<variable>` */
-export type GridBands = Map<string, Box[]>
+export type GridBands = Map<string, Box[]>   // also `grid:<dataset>` (no bands) for a dataset its server does not hold
 
 const isBox = (b: unknown): b is Box => Array.isArray(b) && b.length === 4 && b.every((x) => typeof x === 'number' && Number.isFinite(x))
+
+/** ERDDAP's answer for a dataset it does not hold */
+const UNKNOWN_DATASET = /Currently unknown datasetID/
 
 /**
  * the bands of `index/grid_extents.json` (`grids.<dataset>.variables.<variable>.bands`, [west, south, east, north] boxes):
  * only a variable whose bands are all boxes is taken, so a grid its builder could not read (no variables) or a variable it
- * did not measure is offered as before. null when the document is not that file
+ * did not measure is offered as before. A grid whose server answered that it does not hold the dataset (ERDDAP's 404
+ * "Currently unknown datasetID", `error`) is keyed `grid:<dataset>` with no bands: it is not offered anywhere until a later
+ * build reads it again (2026-12-21: ten CMEMS grids USF took down). Any other error (a timeout, a certificate) is not that.
+ * null when the document is not that file
  */
 export function gridBands(doc: unknown): GridBands | null {
   const grids = (doc as { grids?: unknown } | null)?.grids
   if (!grids || typeof grids !== 'object') return null
   const out: GridBands = new Map()
-  for (const [id, g] of Object.entries(grids as Record<string, { variables?: Record<string, { bands?: unknown }> } | null>))
+  for (const [id, g] of Object.entries(grids as Record<string, { error?: unknown; variables?: Record<string, { bands?: unknown }> } | null>)) {
+    if (typeof g?.error === 'string' && UNKNOWN_DATASET.test(g.error)) out.set(`grid:${id}`, [])
     for (const [v, e] of Object.entries(g?.variables ?? {})) if (Array.isArray(e?.bands) && e.bands.every(isBox)) out.set(`grid:${id}:${v}`, e.bands)
+  }
   return out
 }
 
@@ -67,7 +75,7 @@ export function variableLabel(l: Pick<ErddapLayer, 'title' | 'variables'>, v: Pi
 export function fits(l: Pick<ErddapLayer, 'id' | 'bbox'>, v: Pick<GridVariable, 'name' | 'bbox'>, fit: PlaceFit | null | undefined): boolean {
   if (!fit) return true
   const key = `grid:${l.id}:${v.name}`, box = fit.box, bands = fit.bands?.get(key)
-  if (fit.noData?.has(key)) return false
+  if (fit.noData?.has(key) || fit.bands?.has(`grid:${l.id}`)) return false
   if (!box) return true
   if (l.bbox && !boxesMeet(box, l.bbox)) return false
   if (bands && !bands.some((b) => boxesMeet(box, b))) return false

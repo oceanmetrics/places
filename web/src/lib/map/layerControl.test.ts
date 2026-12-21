@@ -137,6 +137,27 @@ describe('where each variable has data (index/grid_extents.json, PLC-11)', () =>
     for (const x of [null, undefined, 'x', 3, {}, { grids: 3 }, { grids: null }]) expect(gridBands(x)).toBeNull()
   })
 
+  it('a grid whose server does not hold the dataset is not offered anywhere; another error leaves it offered (2026-12-21)', () => {
+    const GONE = toErddapLayer('gone', { title: 'Gone grid', extent: { spatial: { bbox: [[-180, -90, 180, 90]] } }, 'cube:variables': {
+      so: { type: 'data', description: 'salinity' },
+    } })
+    const CERT = toErddapLayer('cert', { title: 'Certificate grid', extent: { spatial: { bbox: [[-180, -90, 180, 90]] } }, 'cube:variables': {
+      sst: { type: 'data', description: 'sea surface temperature' },
+    } })
+    const b = gridBands({ grids: {
+      gone: { error: 'HTTP 404: Not Found: Currently unknown datasetID=gone', variables: {} },
+      cert: { error: '<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed>', variables: {} },
+    } })!
+    expect([...b]).toEqual([['grid:gone', []]])
+    expect(fits(GONE, GONE.variables[0], { box: KEYS, bands: b })).toBe(false)
+    expect(fits(GONE, GONE.variables[0], { box: null, bands: b })).toBe(false)
+    expect(fits(CERT, CERT.variables[0], { box: KEYS, bands: b })).toBe(true)
+    expect(layerChoices([GONE, CERT], null, { box: KEYS, bands: b }).map((c) => c.value)).toEqual(['', 'grid:cert:sst'])
+    expect(hiddenCount([GONE, CERT], { box: KEYS, bands: b })).toBe(1)
+    // a link that names the gone layer still shows it (the slot then says the server does not have it)
+    expect(layerChoices([GONE, CERT], 'grid:gone:so', { box: KEYS, bands: b }).map((c) => c.value)).toContain('grid:gone:so')
+  })
+
   it('a file that is not published, does not answer or is not JSON is no file (the picker is then as before)', async () => {
     const asked: string[] = []
     const answer = (status: number, body: string) => (async (u: string | URL | Request) => { asked.push(String(u)); return new Response(body, { status }) }) as typeof fetch
