@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { toErddapLayer } from './gridLayer'
 import { MISSING_DATASET } from './gridLayer'
 import { DEFAULT_LAYER } from '../thenNow'
-import { atLabel, controlValue, FALLBACK_LAYER, fallbackLayer, fits, hiddenCount, layerChoices, legendLine, noDataLayers, sourceLinks, variableLabel } from './layerControl'
+import { atLabel, controlValue, FALLBACK_LAYER, fallbackLayer, fits, gridBands, hiddenCount, layerChoices, legendLine, noDataLayers, readGridBands, sourceLinks, variableLabel } from './layerControl'
 
 const MUR = toErddapLayer('jplMURSST41mday', {
   title: 'JPL MUR SST v4.1 — monthly mean', 'erddap:protocol': 'griddap', 'erddap:base_url': 'https://erddap.oceanmetrics.io/erddap',
@@ -69,6 +69,82 @@ describe('the layers that fit the place', () => {
       { place_id: 'P', indicator: 'sst_mean', last_value: null },
     ]
     expect([...noDataLayers(rows, 'P')]).toEqual(['grid:glob:thetao'])
+  })
+})
+
+describe('where each variable has data (index/grid_extents.json, PLC-11)', () => {
+  // a synthetic global grid with sea surface temperature and a sea-ice field: one extent for the dataset, none per variable,
+  // as the published MUR collection states them (no real data)
+  const SST = toErddapLayer('mur', { title: 'MUR SST, daily', extent: { spatial: { bbox: [[-180, -90, 180, 90]] } }, 'cube:variables': {
+    analysed_sst: { type: 'data', description: 'analysed sea surface temperature' },
+    sea_ice_fraction: { type: 'data', description: 'sea ice area fraction' },
+  } })
+  const KEYS: [number, number, number, number] = [-83.1, 24.2, -80.1, 25.8]          // a box at the Florida Keys
+  // the file's shape (gazetteer/grid_extent.py): ice near both poles, sst over the whole ocean
+  const DOC = { generated: '2026-12-21T07:43:00Z', target_deg: 2, samples: 4, grids: {
+    mur: { title: 'MUR SST, daily', dataset_id: 'mur', stale: false, error: null, variables: {
+      analysed_sst: { bands: [[-180, -79, 180, 89]] },
+      sea_ice_fraction: { bands: [[-180, -79, 180, -53], [-180, 45, 180, 89]] },
+    } },
+    down: { title: 'Down', dataset_id: 'down', stale: false, error: 'HTTP 404', variables: {} },
+  } }
+  const bands = gridBands(DOC)!
+
+  it('the Florida Keys are not offered sea ice: its measured bands miss the place box; sea surface temperature stays', () => {
+    expect(layerChoices([SST], null, { box: KEYS, bands }).map((c) => c.value)).toEqual(['', 'grid:mur:analysed_sst'])
+    expect(hiddenCount([SST], { box: KEYS, bands })).toBe(1)
+    // today's rule alone (the dataset's one global extent) offers both
+    expect(layerChoices([SST], null, { box: KEYS }).map((c) => c.value)).toEqual(['', 'grid:mur:analysed_sst', 'grid:mur:sea_ice_fraction'])
+  })
+
+  it('a place a band meets is offered the variable: a polar place has its sea ice', () => {
+    expect(fits(SST, SST.variables[1], { box: [-20, 62, -10, 68], bands })).toBe(true)
+    expect(fits(SST, SST.variables[1], { box: [160, -78, 170, -70], bands })).toBe(true)
+  })
+
+  it('a band meets a place box across ±180, whether the box crosses it (west > east) or is unwrapped (east beyond 180)', () => {
+    const ice = new Map([['grid:mur:sea_ice_fraction', [[-180, 45, -150, 89]] as [number, number, number, number][]]])
+    expect(fits(SST, SST.variables[1], { box: [175, 50, -175, 55], bands: ice })).toBe(true)
+    expect(fits(SST, SST.variables[1], { box: [177.8, 50, 199, 55], bands: ice })).toBe(true)
+    expect(fits(SST, SST.variables[1], { box: [100, 50, 120, 55], bands: ice })).toBe(false)         // the band's latitudes, not its longitudes
+    expect(fits(SST, SST.variables[1], { box: [177.8, 19.2, 199, 31.8], bands: ice })).toBe(false)   // a box like PMNM's, south of the band
+  })
+
+  it('a variable measured with no band had no data where it was read: not offered', () => {
+    const none = new Map([['grid:mur:sea_ice_fraction', [] as [number, number, number, number][]]])
+    expect(fits(SST, SST.variables[1], { box: [-20, 62, -10, 68], bands: none })).toBe(false)
+  })
+
+  it('a grid the file does not hold, a grid it could not read, and a variable it did not measure are offered as before', () => {
+    const other = toErddapLayer('other', { title: 'Other', 'cube:variables': { siconc: { type: 'data', description: 'sea ice concentration' } } })
+    const down = toErddapLayer('down', { title: 'Down', 'cube:variables': { siconc: { type: 'data', description: 'sea ice concentration' } } })
+    const more = toErddapLayer('mur', { title: 'MUR SST, daily', 'cube:variables': { sst_anomaly: { type: 'data', description: 'anomaly' } } })
+    expect(fits(other, other.variables[0], { box: KEYS, bands })).toBe(true)
+    expect(fits(down, down.variables[0], { box: KEYS, bands })).toBe(true)
+    expect(fits(more, more.variables[0], { box: KEYS, bands })).toBe(true)
+  })
+
+  it('a layer the link names is kept, at the top, even where its data never reach', () => {
+    expect(layerChoices([SST], 'grid:mur:sea_ice_fraction', { box: KEYS, bands }).slice(0, 2).map((c) => c.value)).toEqual(['', 'grid:mur:sea_ice_fraction'])
+  })
+
+  it('reads the file by grid and variable; a variable whose bands are not all boxes is left out; anything else is no file', () => {
+    expect([...bands]).toEqual([
+      ['grid:mur:analysed_sst', [[-180, -79, 180, 89]]],
+      ['grid:mur:sea_ice_fraction', [[-180, -79, 180, -53], [-180, 45, 180, 89]]],
+    ])
+    expect([...gridBands({ grids: { g: { variables: { a: { bands: [[0, 0, 1]] }, b: { bands: 'x' }, c: {}, d: { bands: [[0, 0, 1, 1]] } } }, h: null } })!]).toEqual([['grid:g:d', [[0, 0, 1, 1]]]])
+    for (const x of [null, undefined, 'x', 3, {}, { grids: 3 }, { grids: null }]) expect(gridBands(x)).toBeNull()
+  })
+
+  it('a file that is not published, does not answer or is not JSON is no file (the picker is then as before)', async () => {
+    const asked: string[] = []
+    const answer = (status: number, body: string) => (async (u: string | URL | Request) => { asked.push(String(u)); return new Response(body, { status }) }) as typeof fetch
+    expect(await readGridBands(answer(200, JSON.stringify(DOC)))).toEqual(bands)
+    expect(asked[0]).toMatch(/\/gazetteer\/index\/grid_extents\.json$/)
+    expect(await readGridBands(answer(404, '{"error":"not_found"}'))).toBeNull()
+    expect(await readGridBands(answer(200, '<html>'))).toBeNull()
+    expect(await readGridBands((async () => { throw new TypeError('Failed to fetch') }) as typeof fetch)).toBeNull()
   })
 })
 

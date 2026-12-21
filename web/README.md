@@ -259,11 +259,18 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    (`cube:variables.<v>.bbox`) must meet the place's box, and a variable the metrics catalog has rows for at the place
    without a value is left out (`noDataLayers`); the line under the control says how many are not offered. Variables are
    named in words (`variableLabel`: the description, else the dataset's title for its one field; the code is the option's
-   tooltip). Below 600 px the menu is a sheet over the bottom of the page. **Not yet:** the sea ice of a tropical place.
-   The sea-ice variables are fields of global datasets (`cmems_altimetry`: `siconc`, `sithick`, ...; MUR's
-   `sea_ice_fraction`) whose collections state one global extent and no per-variable one, and no metric of them is
-   computed at the sanctuaries, so no published metadata says the Florida Keys have none; the rule reads a variable's
-   `bbox` as soon as the ERDDAP collections carry one (erddap-places), with no hand list.
+   tooltip). Below 600 px the menu is a sheet over the bottom of the page.
+   **Where each variable has data** (0.3.0, audit PLC-11): the sea-ice variables are fields of global datasets whose
+   collections state one global extent, so the box rule offered them at the Florida Keys. The gazetteer measures where each
+   variable of its ERDDAP grids has values (`index/grid_extents.json`, `scripts/build_grid_extents.py`: latitude bands,
+   `[west, south, east, north]` boxes), and `fits` also asks that one of the variable's bands meets the place's box
+   (`gridBands`, `readGridBands`: the file read once a page, by the lazy control only). Only what the file measured
+   narrows the menu: a grid it does not hold, a grid whose ERDDAP did not answer the builder (no variables), or a variable
+   it did not measure is offered as before, and with the file missing or unreadable the menu is the one of 0.2. A variable
+   measured with no band at all is not offered anywhere. The layer a link names stays in the menu, as before. On
+   2026-12-21 (file of 09:03 UTC) this leaves MUR's `sea_ice_fraction` out at the Florida Keys (43 entries, not 44); the
+   sea ice of `cmems_altimetry` (`siconc`, `sithick`, ...) is still offered there, because the builder could not read that
+   grid (its ERDDAP answered "Currently unknown datasetID") and so the file has no bands for it yet.
 6. **Reports** (`src/lib/reports.ts`): the Dashboards app's Report view (`#view=report&pi=<id>`) for the place alone, the
    default selection (the sanctuaries) when the place's values are in the sanctuaries' collection (`noaa_sanctuaries`, or
    its legacy slug `places`), each manifest `place_sets` entry whose groups hold one of the place's collections (`set:political`
@@ -454,7 +461,7 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 | entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs, the indicator cards, the range reader and the search (0.2.0) | 171.4 kB (0.2.0, 2026-12-20, built with an analytics id as the deploy is) | 172 kB |
 | map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 305.7 kB (2026-12-20, with the slot factory that had sat in the entry) | 330 kB |
 | engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice) | 63.2 kB | 70 kB |
-| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.0 kB) | 33.6 kB (0.2.0) | 34 kB |
+| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, and since 0.3.0 the grid extents read), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.0 kB) | 33.8 kB (0.3.0) | 34 kB |
 | CSS | the site's styles: the first load's and those of the lazy chunks under the map (the control with its phone sheet 0.8 kB, the time bar 0.95 kB) | 5.6 kB (0.2.0) | 5.7 kB |
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
 
@@ -479,6 +486,9 @@ imports may import `map/gridKind.ts`, `map/gridSource.ts` or `@oceanmetrics/map`
 0.2.0 (2026-12-20) raised no line: the entry took the range reader, the search and the metric rows (166.6 -> 171.4 kB),
 the rest the OBIS release fallback and the layer sheet (32.1 -> 33.6 kB), and the CSS the rows and the sheet (5.1 -> 5.6
 kB; the sheet's rules were cut to fit). The first two lines are now within 1 kB of their budgets.
+
+0.3.0 (2026-12-21) raised no line: the grid extents read sits in the control's lazy chunk (rest JS 33.6 -> 33.8 kB) and
+the entry is unchanged (171.5 kB, built as the deploy builds).
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG

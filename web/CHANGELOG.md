@@ -2,6 +2,17 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.3.0 (2026-12-21)
+
+- **The layer under the map leaves out a variable whose data never reach the place** (audit PLC-11, layers that fit the
+  place). The menu and its phone sheet read the gazetteer's `index/grid_extents.json` (where each variable of the ERDDAP
+  grids has values, as latitude bands) and offer a variable only where one of its bands meets the place's box: MUR's sea
+  ice fraction is no longer offered at the Florida Keys, and the line under the control counts it among the layers not
+  offered. Only what the file measured narrows the menu: a grid or variable it has no bands for is offered as before, and
+  with the file missing or unreadable the menu is exactly as in 0.2. The sea ice of the CMEMS ocean physics grid is still
+  offered at the Florida Keys until the file has bands for that grid (its ERDDAP did not answer the gazetteer's builder on
+  2026-12-21).
+
 ## 0.2.1 (2026-12-21)
 
 - **Engine 0.2.0 and catalog 0.8.1** (`@oceanmetrics/engine` `^0.2.0`, `@oceanmetrics/catalog` `^0.8.1`). A map layer whose
