@@ -8,7 +8,11 @@ import { capital, GAZETTEER_STAC, hostOf, isAuxVariable, periodLabel, periodOf, 
 
 // ---- the picker ----
 
-export interface LayerChoice { value: string; label: string; group?: string; /** the code behind the words (`dataset:variable`), for a tooltip */ code?: string }
+export interface LayerChoice {
+  value: string; label: string; group?: string; /** the code behind the words (`dataset:variable`), for a tooltip */ code?: string
+  /** where a layer added from a URL is read (`src=`: its ERDDAP server or Copernicus Marine product; web 0.10.2) */
+  src?: string
+}
 
 /**
  * what the picker knows of the place: its box, the variables the metrics catalog has rows for here but no value, and where

@@ -90,6 +90,9 @@ describe('the first load', () => {
   it('never imports the place page\'s time cursor, its rules or its state: a lazy chunk with its own size line (0.8.0)', () => {
     expect(names.filter((n) => n === 'lib/cursor.ts' || n.startsWith('lib/cursor/'))).toEqual([])
   })
+  it('never imports a layer added from a URL, its form or its readers: lazy chunks, the reader with its own size line (0.10.2)', () => {
+    expect(names.filter((n) => n === 'lib/map/urlLayer.ts' || n === 'lib/UrlLayerForm.svelte')).toEqual([])
+  })
   it('never imports the browser\'s Copernicus Marine computation: a lazy chunk with its own size line, loaded on "Compute in your browser" (0.9.0)', () => {
     expect(names.filter((n) => /^lib\/map\/arco(Words)?\.ts$/.test(n))).toEqual([])
     expect([...packages].filter((p) => p.startsWith('@oceanmetrics/engine'))).toEqual([])
@@ -114,5 +117,26 @@ describe('the time bar', () => {
     expect([...files].map((f) => f.slice(SRC.length + 1)).filter((n) => n.startsWith('lib/map/arco'))).toEqual([])
     expect([...packages].filter((p) => p.startsWith('@oceanmetrics/engine'))).toEqual([])
     expect(readFileSync(resolve(SRC, 'lib/TimeBar.svelte'), 'utf8')).toContain("await import('./map/arco')")
+  })
+})
+
+describe('a layer added from a URL (0.10.2)', () => {
+  const rel = (fs: Set<string>) => [...fs].map((x) => x.slice(SRC.length + 1))
+  it('its reader is reached only by import(), from the control under the map, the time bar and the grid kind', () => {
+    for (const f of ['lib/LayerUnder.svelte', 'lib/TimeBar.svelte', 'lib/map/gridKind.ts']) {
+      const { files, packages } = firstLoad(resolve(SRC, f))
+      expect(rel(files).filter((n) => n === 'lib/map/urlLayer.ts')).toEqual([])
+      expect([...packages].filter((p) => p === '@oceanmetrics/engine')).toEqual([])
+      expect(readFileSync(resolve(SRC, f), 'utf8')).toContain("import('./map/urlLayer')".replace('./map/', f.startsWith('lib/map/') ? './' : './map/'))
+    }
+  })
+  it('its reader imports none of the first load\'s modules: the page hands its rules in (navSuggest.ts: a module both reach can be split out of the entry)', () => {
+    const entry = firstLoad(resolve(SRC, 'main.ts')).files
+    expect(rel(firstLoad(resolve(SRC, 'lib/map/urlLayer.ts')).files).filter((n) => entry.has(resolve(SRC, n)))).toEqual([])
+  })
+  it('its form is part of the control under the map, not a root of its own (regression: 0.10.2, a root of its own split the places client out of the entry, +1.5 kB)', () => {
+    const asks = [...readFileSync(resolve(SRC, 'lib/LayerUnder.svelte'), 'utf8').matchAll(/import\('([^']*UrlLayerForm[^']*)'\)/g)]
+    expect(asks).toEqual([])
+    expect(rel(firstLoad(resolve(SRC, 'lib/UrlLayerForm.svelte')).files)).toEqual(['lib/UrlLayerForm.svelte'])
   })
 })

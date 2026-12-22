@@ -7,7 +7,8 @@
 //              package's modules only it and the tile kind reach: the slot registry)
 //   engine JS  map/gridSource.ts's chunk (on the first slice of a layer under the map): @oceanmetrics/engine, Apache Arrow,
 //              the mask, DuckDB-WASM's JS API
-//   rest JS    the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map, the time bar
+//   rest JS    the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (with the
+//              paste form of a layer added from a URL, 0.10.2), the time bar
 //   scale      the layer's colour scale (<om-ramp>) and the ramps as data, loaded with the first layer drawn
 //   regions    the layer page's places by region (LayerRegions.svelte with layerRegions.ts, 0.4.0): its JS and its stylesheet
 //   cmems      Copernicus Marine's tiles under the place map (map/cmems.ts with @oceanmetrics/map/cmems, 0.5.0): loaded by the
@@ -23,6 +24,10 @@
 //   arco       a place's Copernicus Marine series computed in the browser (map/arco.ts with its panel and
 //              @oceanmetrics/engine/cmems-arco, 0.9.0): loaded by the time bar's "Compute in your browser", never before. the
 //              engine's modules it shares with the grid slice (the patient fetch, the lobes, the WKB reader) stay on the engine line
+//   url        a layer added from a URL (map/urlLayer.ts with @oceanmetrics/map's paste rules and @oceanmetrics/engine's ERDDAP info
+//              reader, 0.10.2): loaded by the control under the map, the time bar and the grid kind when the query names a
+//              source, or by "Add a layer from a URL". the engine's modules it shares with the grid slice (the JSONP and patient
+//              fetches) stay on the engine line; its form is in the control's chunk (rest), not a root of its own
 // outside every line, and printed: DuckDB-WASM's worker scripts and wasm (fetched by the engine's worker), MapLibre's
 // worker (.mjs), and geotiff's decoders that @oceanmetrics/map's COG protocol would import (never: no cog slot here).
 //   node scripts/size-budget.mjs      (after npm run build)
@@ -61,7 +66,14 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // lazy root; 8.0 kB: JS 6.9, CSS 1.1). no other line raised. the entry 172.05 -> 172.63 kB: the places client 0.8.0 (+0.29 kB, its paint
 // rules) and the wiring (+0.29 kB, with the Docs page's grammar). one root on purpose: a second root of the rules alone moved the client
 // out of the entry (+1.2 kB)
-const BUDGET = { jsEntry: 173_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 37_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500, arco: 13_000, scale: 10_000, suggest: 3_000, style: 9_500 }   // bytes, gzip
+// added 2026-12-22 with 0.10.2: url 6.5 kB, a layer added from a URL (map/urlLayer.ts: the paste rules of @oceanmetrics/map 0.6.0 and
+// the engine 0.4.0's ERDDAP info reader, 5.4 kB, about 1.2x); the engine's JSONP and patient fetches it shares with the grid slice
+// stay on the engine line. rest JS 37 -> 40 kB: the paste form is part of the control under the map's chunk (+1.9 kB with the
+// control's wiring; the time bar +0.12 kB), because a lazy root of its own, the form or the readers holding it, split the places
+// client out of the entry (+1.5 kB, 174.3 kB, over); measured 38.9 kB. cmems 8.5 -> 11 kB: @oceanmetrics/map 0.6.0's product reader and daily
+// layers (9.7 kB with no change here) and the products read at run time (+0.36 kB), measured 10.1 kB. the entry 172.67 -> 172.81 kB
+// (the `src=` key in grammar.ts, the slice's host and grain in the place page); no entry raise
+const BUDGET = { jsEntry: 173_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 40_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 11_000, placesUi: 3_200, cursor: 9_500, arco: 13_000, scale: 10_000, suggest: 3_000, style: 9_500, url: 6_500 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))
@@ -79,7 +91,8 @@ const isMap = (f) => !isCmems(f) && onlyFrom((r) => r.endsWith('src/lib/PlacesMa
 const isArco = onlyFrom((r) => r.endsWith('src/lib/map/arco.ts'))
 // the colour scale and the ramps as data (@oceanmetrics/map's rampDefine.js and ramps.js, Vite's chunks of the same names)
 const isScale = (f) => f.startsWith('rampDefine-') || f.startsWith('ramps-')
-const isEngine = (f) => !isArco(f) && onlyFrom((r) => r.endsWith('src/lib/map/gridSource.ts') || r.endsWith('src/lib/map/arco.ts'))(f)
+const isUrl = onlyFrom((r) => r.endsWith('src/lib/map/urlLayer.ts'))
+const isEngine = (f) => !isArco(f) && !isUrl(f) && onlyFrom((r) => r.endsWith('src/lib/map/gridSource.ts') || r.endsWith('src/lib/map/arco.ts') || r.endsWith('src/lib/map/urlLayer.ts'))(f)
 const isRegions = onlyFrom((r) => r.endsWith('src/lib/LayerRegions.svelte'))
 const isPlacesUi = onlyFrom((r) => r.endsWith('src/lib/searchIndex.ts') || r.endsWith('src/lib/layerTree.ts'))
 const isCursor = onlyFrom((r) => r.includes('src/lib/cursor/'))
@@ -104,7 +117,7 @@ const rows = [
   ['entry JS', sum(js.filter((x) => upfront.has(x.f))), BUDGET.jsEntry],
   ['map JS', sum(js.filter((x) => isMap(x.f) && !upfront.has(x.f))), BUDGET.jsMap],
   ['engine JS', sum(js.filter((x) => isEngine(x.f))), BUDGET.jsEngine],
-  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f) && !isPlacesUi(x.f) && !isCursor(x.f) && !isArco(x.f) && !isScale(x.f) && !isSuggest(x.f) && !isStyle(x.f))), BUDGET.jsRest],
+  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f) && !isPlacesUi(x.f) && !isCursor(x.f) && !isArco(x.f) && !isScale(x.f) && !isSuggest(x.f) && !isStyle(x.f) && !isUrl(x.f))), BUDGET.jsRest],
   ['CSS', sum(css.filter((x) => !isMapCss(x.f) && !isRegionsCss(x.f) && !isCursorCss(x.f) && !isStyleCss(x.f))), BUDGET.css],
   ['map CSS', sum(css.filter((x) => isMapCss(x.f))), BUDGET.cssMap],
   ['regions', sum(js.filter((x) => isRegions(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isRegionsCss(x.f))), BUDGET.regions],
@@ -115,6 +128,7 @@ const rows = [
   ['scale', sum(js.filter((x) => isScale(x.f) && !upfront.has(x.f))), BUDGET.scale],
   ['suggest', sum(js.filter((x) => isSuggest(x.f) && !upfront.has(x.f))), BUDGET.suggest],
   ['style', sum(js.filter((x) => isStyle(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isStyleCss(x.f))), BUDGET.style],
+  ['url', sum(js.filter((x) => isUrl(x.f) && !upfront.has(x.f))), BUDGET.url],
 ]
 let over = false
 for (const [name, got, max] of rows) {

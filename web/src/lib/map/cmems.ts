@@ -5,11 +5,14 @@
 // control and the time bar step over them), and the words of the Data line, the credit and the note. a lazy chunk of its
 // own (the `cmems` size line): the control under the map loads it, the map when a `cmems:` key or a replaced grid is asked
 // for, the time bar on a cmems layer; never the first load. a product's capabilities are read once a page, shared by the
-// slot and the control and the time bar (`capsFetch`).
+// slot and the control and the time bar (`capsFetch`). since web 0.10.2 any product can be drawn: one a person adds from a
+// URL (`src=<PRODUCT>` beside `layer=`) is read at run time (`ensureProduct`: its capabilities and its STAC, map 0.6.0's
+// `readCmemsProduct`) and registered, so the slot, the control and the time bar find its layers as they find the catalog's;
+// its daily layers are stepped by day (`CmemsInfo.grain`).
 import {
-  capabilitiesUrl, cmemsCredit, cmemsLayerOf, cmemsLeftOut, cmemsSlot, datasetsOf, gridToCmems, isSeaIce, layersOf,
-  SEA_ICE_NORTH, SEA_ICE_SOUTH, seaIceCanReach, unitText, withCmemsChoices,
-  type CmemsProduct, type CmemsSlot, type WmtsLayer,
+  addCmemsProduct, capabilitiesUrl, cmemsCredit, cmemsLayerOf, cmemsProductOf, cmemsLeftOut, cmemsProductChoices, cmemsSlot, datasetsOf, gridToCmems, isSeaIce, layersOf,
+  productPageUrl, readCmemsProduct, SEA_ICE_NORTH, SEA_ICE_SOUTH, seaIceCanReach, unitText, withCmemsChoices,
+  type CmemsProduct, type CmemsProductInfo, type CmemsProductRead, type CmemsSlot, type WmtsLayer,
 } from '@oceanmetrics/map/cmems'
 import type { Box } from '../layers'
 import type { LayerSpec, LegendSpec, SlotOptions } from '@oceanmetrics/map'
@@ -55,9 +58,39 @@ export function cmemsSpec(key: string | null | undefined): { id: string; variabl
   return m ? { id: m[1], variable: m[2] } : null
 }
 
-/** the slot of a `cmems:` key at a depth (metres down; null: the layer's top level), its capabilities read through the page's one read */
-export const cmemsPlaceSlot = (spec: LayerSpec, opts: SlotOptions, depth: number | null): Promise<CmemsSlot> =>
-  cmemsSlot(spec, { ...opts, fetch: opts.fetch ?? pageFetch, depth })
+// ---- a product named at run time (`src=`) ----
+
+const products = new Map<string, Promise<CmemsProductRead>>()
+
+/**
+ * a product read once a page (its capabilities through the page's one read, and its STAC) and registered, so `cmemsLayerOf`
+ * finds its layers; a failure is not kept, so a retry reads again. rejects with the package's sentence
+ */
+export function ensureProduct(product: string, fetchFn: typeof fetch = pageFetch): Promise<CmemsProductRead> {
+  let p = products.get(product)
+  if (!p) {
+    p = readCmemsProduct(product, { fetch: fetchFn }).then((r) => { addCmemsProduct(r); return r })
+    products.set(product, p)
+    p.catch(() => products.delete(product))
+  }
+  return p
+}
+
+/**
+ * the slot of a `cmems:` key at a depth (metres down; null: the layer's top level), its capabilities read through the page's
+ * one read; `product` (the query's `src=`) is read and registered first when the catalog does not hold the key
+ */
+export async function cmemsPlaceSlot(spec: LayerSpec, opts: SlotOptions, depth: number | null, product: string | null = null): Promise<CmemsSlot> {
+  if (product && !cmemsLayerOf({ id: spec.id, variable: spec.variable ?? null })) await ensureProduct(product, opts.fetch ?? pageFetch)
+  return cmemsSlot(spec, { ...opts, fetch: opts.fetch ?? pageFetch, depth })
+}
+
+/** the product of a Copernicus Marine dataset id, when the catalog or a product read on this page holds it (null: ask for the product) */
+export const productOf = (dataset: string): string | null => cmemsProductOf(dataset)
+
+/** a product's layers as the control's choices, each carrying the product as its source (`src=`), grouped by dataset and grain */
+export const productMenu = (read: CmemsProductRead): LayerChoice[] =>
+  cmemsProductChoices(read).map((c) => ({ ...c, code: c.value.slice(6), src: read.product.id }))
 
 // ---- the depth (`lvl=` in the query) ----
 
@@ -107,7 +140,9 @@ export const depthLabel = (d: number, top: boolean): string => `${metres(d)} m${
 // ---- what a layer holds ----
 
 export interface CmemsInfo {
-  product: CmemsProduct
+  product: CmemsProduct & Partial<Pick<CmemsProductInfo, 'page' | 'licence' | 'producer'>>
+  /** how its steps go: by month, or by day (a daily dataset of a product read at run time) */
+  grain: 'month' | 'day'
   /** the monthly dataset (no version) and the variable: what the published series and the browser's computation read */
   dataset: string
   variable: string
@@ -117,7 +152,7 @@ export interface CmemsInfo {
   level: 'surface' | 'floor' | 'field'
   /** the variable's name and its product, as the slot's title */
   title: string
-  /** the first and last month the layer holds, as first days ("1993-01-01"); null when the capabilities list none */
+  /** the first and last month the layer holds, as first days ("1993-01-01"), or its first and last day; null when the capabilities list none */
   first: string | null
   last: string | null
   /** the depths a 3-D variable offers (metres down, from the top level); empty for a 2-D field or the sea floor */
@@ -128,27 +163,37 @@ export interface CmemsInfo {
  * the months and depths of a layer from its capabilities layers (the multi-year dataset and its interim twin, or one
  * analysis-forecast dataset): the first and last month of them all, and the levels of the first (the twins list the same)
  */
-export function spanOf(layers: readonly Pick<WmtsLayer, 'months' | 'elevations'>[], level: 'surface' | 'floor' | 'field'): Pick<CmemsInfo, 'first' | 'last' | 'depths'> {
+export function spanOf(layers: readonly Pick<WmtsLayer, 'months' | 'elevations' | 'days'>[], level: 'surface' | 'floor' | 'field'): Pick<CmemsInfo, 'first' | 'last' | 'depths'> {
   const months = layers.flatMap((l) => l.months).sort()
+  // a daily layer lists no months: its days are one range a dataset (map 0.6.0 `daysOf`)
+  const days = layers.flatMap((l) => (l.days ? [l.days.first, l.days.last] : [])).sort()
   return {
-    first: months.length ? `${months[0]}-01` : null,
-    last: months.length ? `${months[months.length - 1]}-01` : null,
+    first: months.length ? `${months[0]}-01` : days[0] ?? null,
+    last: months.length ? `${months[months.length - 1]}-01` : days[days.length - 1] ?? null,
     depths: level === 'surface' && layers.length ? layers[0].elevations.map((e) => Math.abs(e)) : [],
   }
 }
 
-/** what the control and the time bar need of a `cmems:` key: its product, title, months and depths; null for a key not offered */
-export async function cmemsInfo(key: string, fetchFn: typeof fetch = pageFetch): Promise<CmemsInfo | null> {
+/**
+ * what the control and the time bar need of a `cmems:` key: its product, title, months (or days) and depths; null for a key
+ * not offered. `product` (the query's `src=`) is read first when the catalog does not hold the key
+ */
+export async function cmemsInfo(key: string, fetchFn: typeof fetch = pageFetch, product: string | null = null): Promise<CmemsInfo | null> {
   const spec = cmemsSpec(key)
+  // a product named by the link is read (once a page) even when the catalog holds the layer, for its page and licence; when the
+  // catalog does not, the layer is the product's and its refusal is the answer
+  const known = !!spec && !!cmemsLayerOf(spec)
+  const read = spec && product ? await (known ? ensureProduct(product, fetchFn).catch(() => null) : ensureProduct(product, fetchFn)) : null
   const found = spec && cmemsLayerOf(spec)
   if (!found) return null
-  const { product, variable } = found
-  const r = await fetchFn(capabilitiesUrl(product.id))
+  const { variable } = found
+  const p = read?.product.id === found.product.id ? read.product : found.product
+  const r = await fetchFn(capabilitiesUrl(p.id))
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   const layers = layersOf(await r.text(), variable.variable, datasetsOf(variable.dataset))
   return {
-    product, dataset: variable.dataset, variable: variable.variable, unit: unitText(variable.units), level: variable.level,
-    title: `${variable.name}, ${product.title}`, ...spanOf(layers, variable.level),
+    product: p, grain: variable.grain ?? 'month', dataset: variable.dataset, variable: variable.variable, unit: unitText(variable.units), level: variable.level,
+    title: `${variable.name}, ${p.title}${variable.grain === 'day' ? ', daily' : ''}`, ...spanOf(layers, variable.level),
   }
 }
 
@@ -190,12 +235,17 @@ export const cmemsHidden = (box: Box | null | undefined, current?: string | null
 
 // ---- the words ----
 
-/** where the data is: the product, by its DOI */
-export const cmemsSources = (p: Pick<CmemsProduct, 'title' | 'doi'>): SourceLink[] =>
-  [{ label: `${p.title}, Copernicus Marine (DOI ${p.doi})`, href: `https://doi.org/${p.doi}` }]
+/**
+ * where the data is: the product, by its DOI (its page on the data store when it has none), and the licence its metadata
+ * links (a product read at run time)
+ */
+export const cmemsSources = (p: Pick<CmemsInfo['product'], 'id' | 'title' | 'doi' | 'licence'>): SourceLink[] => [
+  p.doi ? { label: `${p.title}, Copernicus Marine (DOI ${p.doi})`, href: `https://doi.org/${p.doi}` } : { label: `${p.title}, Copernicus Marine (${p.id})`, href: productPageUrl(p.id) },
+  ...(p.licence ? [{ label: p.licence.title, href: p.licence.href }] : []),
+]
 
-/** the credit line of the product (the package's `cmemsCredit`) */
-export const cmemsCreditLine = (p: Pick<CmemsProduct, 'title' | 'doi'>): string => cmemsCredit(p)
+/** the credit line of the product (the package's `cmemsCredit`; a product without a DOI by its id) */
+export const cmemsCreditLine = (p: Pick<CmemsProduct, 'id' | 'title' | 'doi'>): string => cmemsCredit(p)
 
 /** the plain note under the control: what server-drawn tiles are not */
 export const CMEMS_NOTE = "Copernicus Marine draws these tiles for the whole ocean, in its own colours and range: they are not cut to the place. The place's mean is under the map: the series published for it, or one computed in your browser."

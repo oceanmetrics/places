@@ -2,6 +2,29 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.10.2 (2026-12-22)
+
+- **Add a layer from a URL.** Under the place map's layer control, **Add a layer from a URL** opens a box for the address of any
+  ERDDAP griddap dataset (`https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41.html`) or any Copernicus Marine product
+  (`https://data.marine.copernicus.eu/product/GLOBAL_MULTIYEAR_PHY_001_030/description`, or its id). It says what it is reading
+  and from whom, or why an address cannot be drawn, in a sentence (a tabledap dataset, another host, a dataset id that names no
+  product); then offers the variables and, where the data has more than one level, a Depth, and draws the layer. The time bar
+  keeps time: it steps through the layer's own steps (a product's daily layer by day).
+- An ERDDAP dataset is read in the browser from its own server, as JSONP when the server sends no CORS header (NOAA
+  CoastWatch), and sliced to the place like the gazetteer's own layers, every request of it on the route that answered; the
+  gazetteer's datasets keep their own fetch. A product is read from Copernicus Marine (its layers, monthly and daily, and
+  depths) and drawn as its own tiles.
+- **The link carries it**: `src=` beside `layer=` names where the layer is read (the ERDDAP server, or the product id), with `lvl=`
+  for the depth, so a link reproduces it. It goes from page to page with its layer; a link without it reads as before.
+- **Credits are the provider's.** The layer's "Data:" links are its own (the dataset's ERDDAP page and producer's page, or the
+  product's DOI or page and licence), and a line says it is read in your browser from that server and that Ocean Metrics does not
+  host or check it, with its licence as the provider states it. What a server says is shown as text.
+- A click on a daily tile layer names the day ("on 5 Jun 2021").
+- `@oceanmetrics/map` ^0.6.0 (`parseLayerUrl`, `readCmemsProduct`, daily layers) and `@oceanmetrics/engine` ^0.4.0
+  (`readErddapDataset`, JSONP).
+- Size: a new line, **url** (5.4 kB gzip of 6.5: the readers, a lazy chunk); **rest JS** 37 -> 40 kB (38.9: the box is part of the
+  control's chunk, because a lazy root of its own split the places client out of the first load, +1.5 kB); **cmems** 8.5 -> 11 kB
+  (10.1: map 0.6.0 alone is 9.7). The first load took 0.13 kB (172.81 of 173 kB).
 ## 0.10.1 (2026-12-22)
 
 - The Docs page's layers.json section says that `fao_high_seas` (High Seas by FAO Major Fishing Area) is a `download:

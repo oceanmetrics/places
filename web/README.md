@@ -20,7 +20,7 @@ no second row); on a Place page the bar's `items` are its defaults with the Atla
 | route | page |
 |---|---|
 | `/` | search + browse map with layer toggles and each layer's style; reads and writes `?layers=slug,…&ovs=<styles>&place=<place_id>` (below, "Layer styles") |
-| `/p/<place_id>` | the Place page: map with the layer under it, metrics, species, layers, reports, same place in other layers, metadata, licence, "use in", downloads; reads `?layer=<kind>:<id>[:<variable>]&t=<period>` |
+| `/p/<place_id>` | the Place page: map with the layer under it, metrics, species, layers, reports, same place in other layers, metadata, licence, "use in", downloads; reads `?layer=<kind>:<id>[:<variable>]&t=<period>`, and `&src=<source>` for a layer added from a URL |
 | `/l/<slug>` | layer page: n, version, updated, licence, attribution, citation, README, "Add to map", the layer's places by region (below) |
 | `/credits` | every layer's attribution and citation, grouped by authority |
 | `/docs` | STAC root, the `layers.json` contract, DuckDB / Python / R recipes |
@@ -146,6 +146,30 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    years>&layer=<the layer>&place=<id>`: `coll:noaa_sanctuaries` for `ONMS:<CODE>`, and `coll:places` for an `NMS:<CODE>` page while it is still published; Now is the
    picker's month, else the layer's latest; a place that is not a computed sanctuary opens over itself, `pi=<id>`). The swipe,
    the difference and the year-range Then live there, not here.
+   **A layer from a URL** (0.10.2, `@oceanmetrics/map` 0.6.0 and `@oceanmetrics/engine` 0.4.0): **Add a layer from a URL**
+   under the control opens a box (`UrlLayerForm.svelte`) for the address of any ERDDAP griddap dataset
+   (`https://<server>/erddap/griddap/<dataset>.html`, or its `info/…` page) or any Copernicus Marine product (its page on
+   `data.marine.copernicus.eu/product/<PRODUCT_ID>`, the id alone, or a dataset id of a product the page already holds). What it
+   names, or why it cannot be drawn ("… is a tabledap dataset, a table of points …"), is the map package's `parseLayerUrl`; the
+   box says what it is reading and from whom, then offers the variables and, where the data has more than one level, a Depth. An
+   ERDDAP dataset is read with the engine's `readErddapDataset` (its info table, into the gazetteer's collection shape, so the
+   grid slot slices it as one of its own): with CORS where the server sends it, else as JSONP (NOAA CoastWatch sends none), and
+   every later request of that layer, the slice included, goes the route that answered (`UrlLayer.fetch`); the gazetteer's own
+   datasets keep `patientFetch`. A product is read with `readCmemsProduct` (its STAC and its capabilities: monthly and daily
+   layers, depths) and registered (`addCmemsProduct`) before its slot is made (`cmems.ts` `ensureProduct`, once a page); a daily
+   layer is stepped by day by the period control and the time bar. **The link carries it**: the key as before
+   (`layer=grid:<dataset>:<variable>` or `layer=cmems:<dataset>:<variable>`) and where it is read beside it, `src=` (`grammar.ts`
+   `parseSrc`/`withSrc`): the ERDDAP server (`src=https://coastwatch.pfeg.noaa.gov/erddap`) or the product
+   (`src=GLOBAL_MULTIYEAR_PHY_001_030`), with `lvl=` for the depth (metres down, as the tiles'). `src=` is carried from page to page
+   with its layer, never onto a link that names its own layer; a link without it reads as before. Once drawn, the layer's
+   variables head the menu under its title and server; its "Data:" links are its own (the dataset's ERDDAP page, its producer's
+   page; the product's DOI or page and licence), its credit is its provider's, and a line says it is read in the browser from that
+   server and that Ocean Metrics does not host or check it, with its licence as its provider states it (text, never markup). No
+   series is published for such a layer (the time bar steps through its own steps; a product's layer may still be computed in the
+   browser) and it has no Then vs Now. The readers and their rules are `map/urlLayer.ts`, a lazy chunk (the `url` size line)
+   loaded when the query names a source or the box opens; it imports none of the first load's modules (the page hands in
+   `PageRules`), and the box is part of the control's chunk: either as a lazy root of its own split the places client out of
+   the first load ("Size budget").
    **The time bar** (`src/lib/TimeBar.svelte`, a lazy chunk loaded when a layer is under the map; rules in
    `src/lib/timeBar.ts`, the reads in `src/lib/statsRead.ts`): under the layer line, the place's own record of that layer
    with a cursor at the map's date. The record is the place's file of the published statistics collection
@@ -577,18 +601,19 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 
 | line | what | measured | budget |
 |---|---|--:|--:|
-| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs (since 0.7.0 with the shared search rules, `@oceanmetrics/places/search`), the indicator cards, the range reader and the search (0.2.0) | 172.6 kB (0.10.0, 2026-12-22: 172,631 B; 172.0 kB at 0.9.10, 171.2 kB at 0.8.0, built with an analytics id as the deploy is; 171.9 kB in 0.7.0) | 173 kB (172 until 0.9.10: the bar's suggestions wiring and the derived place's atlas link left 13 B) |
+| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs (since 0.7.0 with the shared search rules, `@oceanmetrics/places/search`), the indicator cards, the range reader and the search (0.2.0) | 172.8 kB (0.10.2, 2026-12-22: 172,808 B; 172,674 B at 0.10.1 with the same packages; 172.6 kB at 0.10.0, 172,631 B; 172.0 kB at 0.9.10, 171.2 kB at 0.8.0, built with an analytics id as the deploy is; 171.9 kB in 0.7.0) | 173 kB (172 until 0.9.10: the bar's suggestions wiring and the derived place's atlas link left 13 B) |
 | map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 305.7 kB (2026-12-20, with the slot factory that had sat in the entry) | 330 kB |
-| engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice); since 0.9.0 also the engine's modules it shares with `arco` (the patient fetch, the lobes, the WKB reader: 2.1 kB) | 65.5 kB (0.9.0) | 70 kB |
-| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, and since 0.3.0 the grid extents read), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.3 kB, and the page's cursor state it shares with the `cursor` chunk) | 36.3 kB (0.9.0) | 37 kB |
+| engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice); since 0.9.0 also the engine's modules it shares with `arco` (the patient fetch, the lobes, the WKB reader: 2.1 kB); since 0.10.2 also those it shares with `url` (the JSONP and patient fetches) | 66.9 kB (0.10.2; 65.5 kB at 0.9.0) | 70 kB |
+| rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, and since 0.3.0 the grid extents read), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.3 kB, and the page's cursor state it shares with the `cursor` chunk); since 0.10.2 the paste box of a layer from a URL, inside the control's chunk | 38.9 kB (0.10.2; 36.3 kB at 0.9.0) | 40 kB (37 until 0.10.2) |
 | CSS | the site's styles: the first load's and those of the lazy chunks under the map (the control with its phone sheet 0.8 kB, the time bar 0.95 kB) | 5.2 kB (0.8.0: the metric rows' styles moved to the `cursor` line) | 5.7 kB |
 | map CSS | MapLibre's stylesheet and the map's | 10.4 kB | 12 kB |
 | regions | the layer page's places by region (`LayerRegions.svelte` with `layerRegions.ts`), its JS and its stylesheet (0.4.0) | 2.0 kB (1.8 JS, 0.2 CSS) | 2.5 kB |
-| cmems | Copernicus Marine's tiles under the place map (`map/cmems.ts` with `@oceanmetrics/map/cmems`: the 30 layers, `GRID_TO_CMEMS`, the WMTS kind), loaded by the control under the map, the map and the time bar (0.5.0) | 7.5 kB | 8.5 kB |
+| cmems | Copernicus Marine's tiles under the place map (`map/cmems.ts` with `@oceanmetrics/map/cmems`: the 30 layers, `GRID_TO_CMEMS`, the WMTS kind; since 0.10.2 map 0.6.0's product reader, daily layers and the products read at run time), loaded by the control under the map, the map and the time bar (0.5.0) | 10.1 kB (0.10.2; 7.5 kB at 0.5.0) | 11 kB (8.5 until 0.10.2) |
 | places-ui | the place search (`searchIndex.ts`: the computed copy first, the hit words) and the layer list's tree (`layerTree.ts`), with the place picker's rules they share (`@oceanmetrics/places-ui`, 0.6.0) | 2.5 kB (0.7.0: rules 1.6, search 0.7, tree 0.2) | 3.2 kB |
 | cursor | the place page's time cursor (`src/lib/cursor/` with `cursor.ts`): the metric rows with their records, the OBIS decades, the bar that says the date; its JS and its stylesheets (0.8.0) | 8.5 kB (7.0 JS, 1.5 CSS) | 9.5 kB |
 | arco | a place's Copernicus Marine series computed in the browser (`map/arco.ts` with `arcoWords.ts` and `@oceanmetrics/engine/cmems-arco`: the STAC lookup, the Zarr and blosc-lz4 reader, the centre rule, the panel), loaded by the time bar's "Compute in your browser" (0.9.0) | 9.3 kB | 13 kB |
 | style | the layers' styles (`src/lib/style/` with `@oceanmetrics/places/style`: the rules every map draws its layers with, the home page's style control and its stylesheet), one lazy root loaded beside the map (0.10.0) | 8.0 kB (6.9 JS, 1.1 CSS) | 9.5 kB |
+| url | a layer added from a URL (`map/urlLayer.ts` with `@oceanmetrics/map`'s `parseLayerUrl` and `@oceanmetrics/engine`'s ERDDAP info reader), loaded by the control under the map, the time bar and the grid kind when the query names a source, or by the paste box (0.10.2) | 5.4 kB | 6.5 kB |
 
 Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 kB: the bar is a lazy chunk of 10.0 kB
 (`TimeBar.svelte` with its rules and the statistics reader) beside the 21.2 kB the line held once the control under the
@@ -674,6 +699,23 @@ Docs page's grammar); the home page's colour input and sliders left it. 0.37 kB 
 alone): a second root of the map's rules alone, beside the control's, made the bundler split the places client and its search
 rules out of the entry into chunks of their own, +1.2 kB (174.0 kB, over), as the arco panel's Svelte component did in 0.9.0.
 `entryImports.test.ts` holds both: the first load imports nothing of `lib/style/`, and only `data.svelte.ts` asks for it.
+
+0.10.2 (2026-12-22) added a line, **url** (6.5 kB, about 1.2 times its 5.4 kB), and raised two lazy lines; the entry took 0.13 kB
+(172.67 -> 172.81 kB as the deploy builds, main at 0.10.1 measured with map 0.6.0 and engine 0.4.0: the `src=` key in `grammar.ts`, the slice's host and grain in the place page), 0.19 kB of
+its line left. The readers of a layer added from a URL are a chunk of their own (`map/urlLayer.ts`); the engine modules it shares
+with the grid slice (the JSONP and patient fetches) became chunks of their own and are counted on the engine line. **rest JS**
+37 -> 40 kB (measured 38.9 kB): the paste box is part of the control under the map's chunk (the box 1.3 kB, the control's wiring
+0.6 kB; the time bar 0.12 kB). Each lazy arrangement of the box split the places client and its search rules out of the entry
+into chunks of their own, +1.5 to 1.7 kB (174.3 kB, over), as the arco panel's component (0.9.0) and a second style root (0.10.0)
+did: the box as a root of its own (`import('./UrlLayerForm.svelte')`, with or without importing the readers) and the box
+re-exported by the readers' chunk. The readers' chunk alone, a root reached by the control, the time bar and the grid kind, did not
+split it; it imports none of the entry's own modules all the same (the page hands it its rules, `PageRules`, as `navSuggest.ts`
+takes its link builder). In the builds that split, 16 lazy roots reached the entry's own chunk; in those that did not, 15 (main's
+count): the bundler's rule is not known, so the next lazy root that reaches the entry's chunk should be measured. **cmems** 8.5 -> 11 kB
+(measured 10.1 kB): `@oceanmetrics/map` 0.6.0 alone brings it to 9.7 kB (the product reader, the daily layers), and the products
+read at run time (`ensureProduct`, the product's page and licence, the daily grain) add 0.36 kB. `entryImports.test.ts` holds it:
+the first load imports neither `map/urlLayer.ts` nor `UrlLayerForm.svelte`, the readers import none of the first load's modules,
+and the box is no root of its own.
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG

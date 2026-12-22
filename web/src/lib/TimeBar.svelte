@@ -12,12 +12,15 @@
   // under the bar, says how far it is, and hands the series back here; one computed is kept for the page. the level read is
   // named on the button, the readout and the chart (the legend's `level`, the slot's own words), and once one was computed for
   // the layer and place, a new depth is computed on its own (timeBar.ts `computesAgain`; Ben 2026-12-22).
+  // a layer added from a URL (web 0.10.2, `src=`): an ERDDAP grid is read from its own server (map/urlLayer.ts, a lazy chunk)
+  // and has no published record here, so the bar steps through its own steps; a Copernicus Marine product's daily layer is
+  // stepped by day.
   // the chart is one of the page's charts on its one time cursor (cursor/page.svelte.ts): the date under the pointer here
   // reads on every chart of the page, and a date shown from another chart (or pinned on the page) is a dashed rule here.
   import { untrack } from 'svelte'
   import { page } from './cursor/page.svelte'
-  import { buildSearch } from './grammar'
-  import { gridKeyParts, gridTitle, stepDate, unitLabel, type ErddapLayer } from './map/gridLayer'
+  import { buildSearch, parseSrc, SRC_PARAM } from './grammar'
+  import { gridKeyParts, gridTitle, stepDate, toErddapLayer, unitLabel, type ErddapLayer } from './map/gridLayer'
   import { loc, navigate } from './router.svelte'
   import { findItem, latestStep, readCmemsSeries, readRecord, type RecordRead } from './statsRead'
   import { RECORD_LAYER } from './thenNow'
@@ -35,7 +38,18 @@
 
   // ---- the layer ----
   const parts = $derived(gridKeyParts(layerKey))
-  const layer = $derived(layers.find((l) => l.id === parts?.id) ?? null)
+  // an ERDDAP grid added from a URL: its server (`src=`), the dataset read from it
+  const server = $derived(((s) => (parts && s && /^https?:/.test(s) ? s : null))(parseSrc(new URLSearchParams(loc.search).get(SRC_PARAM))))
+  let fromUrl = $state.raw<ErddapLayer | null>(null)
+  $effect(() => {
+    const b = server, id = parts?.id
+    fromUrl = null
+    if (!b || !id) return
+    let dead = false
+    import('./map/urlLayer').then((m) => m.loadUrlLayer(b, id, { toErddapLayer })).then((u) => { if (!dead) fromUrl = u.layer }).catch(() => {})
+    return () => { dead = true }
+  })
+  const layer = $derived(server ? fromUrl : layers.find((l) => l.id === parts?.id) ?? null)
   const vname = $derived(parts?.variable ?? layer?.variables[0]?.name ?? null)
   const variable = $derived(layer?.variables.find((v) => v.name === vname) ?? null)
   // Copernicus Marine's tiles: their title, months and unit
@@ -87,6 +101,8 @@
       return
     }
     if (!ds || !v) return
+    // no record of a place is published for a dataset added from a URL
+    if (server) { status = 'none'; return }
     readRecord(ds, v, p).then(async (r) => {
       if (mine !== seq) return
       if (typeof r !== 'string') { rec = r; status = 'ok'; return }
@@ -115,14 +131,15 @@
   $effect(() => {
     const b = base, id = erddapId
     latest = null
-    if (!b || !id) return
+    // a dataset added from a URL: its record's end is the one read with its info (its server may answer only as JSONP)
+    if (!b || !id || server) return
     let dead = false
     void latestStep(b, id).then((d) => { if (!dead) latest = d })
     return () => { dead = true }
   })
 
   const s = $derived(rec?.series.day.length ? rec.series : null)
-  const step = $derived(s ? stepDays(s) : isoStepDays(tiles ? 'P1M' : layer?.step))
+  const step = $derived(s ? stepDays(s) : isoStepDays(tiles ? (cm?.grain === 'day' ? 'P1D' : 'P1M') : layer?.step))
   const years = $derived(s ? fullYears(s, step) : null)
   const usually = $derived(s ? usual(s, step, years) : null)
   const peak = $derived(s ? extremes(s) : null)
@@ -362,14 +379,14 @@
   {:else if status === 'none' || status === 'categorical' || !s}
     <p class="none">
       {#if status === 'categorical'}This layer is classes, not a quantity: its record is the share of each class, which is not charted here.
-      {:else if tiles}No series is published for {name} from this layer{#if level}{' '}{level}{/if}: {title} is drawn as Copernicus Marine's own tiles, one month at a time.
+      {:else if tiles}No series is published for {name} from this layer{#if level}{' '}{level}{/if}: {title} is drawn as Copernicus Marine's own tiles, one {cm?.grain === 'day' ? 'day' : 'month'} at a time.
       {:else}No series is computed for {name} from this layer: {title} is sliced for the map one step at a time.{/if}
       The buttons above still step the map through the dataset's own {stepWord(step)} steps{#if first !== null && last !== null}, {dateLabel(first)} to {dateLabel(last)}{/if}.
       {#if offer}<button class="btn small" type="button" onclick={showRecord}>Show sea surface temperature from Coral Reef Watch, which has a record here</button>{/if}
     </p>
     {#if ready && !ask}
       <p class="none"><button class="btn small" type="button" onclick={compute}>{computeLabel(level)}</button>
-        <span class="cap">In your browser, month by month, as the published series are made: the mean of the cells inside {name}{#if level}{' '}{level}{/if}, read from Copernicus Marine's own data store with no login, only the parts that hold the place. Once one is computed, another depth is computed on its own.</span></p>
+        <span class="cap">In your browser, {cm?.grain === 'day' ? 'day by day' : 'month by month'}, as the published series are made: the mean of the cells inside {name}{#if level}{' '}{level}{/if}, read from Copernicus Marine's own data store with no login, only the parts that hold the place. Once one is computed, another depth is computed on its own.</span></p>
     {/if}
   {:else if win && whole}
     <p class="cap" aria-live="polite">Window: {dateLabel(win[0])} to {dateLabel(win[1])}{#if unit}{' · '}{unit}{/if}</p>

@@ -8,10 +8,19 @@
   // Copernicus Marine's tile layers, grouped by product (map/cmems.ts, a chunk of its own loaded with this control), with a
   // depth for a 3-D one (`lvl=`, metres), its months for the period, the product's DOI, its credit and a note on what tiles are not;
   // a grid a tile layer replaces is not listed (its links open the tiles).
-  import { buildSearch, withPal } from './grammar'
-  import { stepKind, type ErddapLayer, type GridProgress } from './map/gridLayer'
+  // "Add a layer from a URL" (web 0.10.2) opens a form (UrlLayerForm.svelte) for any ERDDAP griddap dataset or Copernicus
+  // Marine product; once drawn, its variables head the menu under its title and server (`src=` beside `layer=`), with its
+  // depths, its Data links and a line that says where it is read and that it is not ours. the readers and their rules are
+  // map/urlLayer.ts, a lazy chunk (the `url` size line) handed this page's rules; the form is part of this control's chunk,
+  // not a root of its own (one moved the places client out of the entry, +1.5 kB).
+  import { untrack } from 'svelte'
+  import UrlLayerForm from './UrlLayerForm.svelte'
+  import { buildSearch, parseSrc, SRC_PARAM, withPal, withSrc } from './grammar'
+  import { gridKeyParts, hostOf, isAuxVariable, stepKind, toErddapLayer, type ErddapLayer, type GridProgress } from './map/gridLayer'
   import type { TilesLegend } from './map/cmems'
-  import { atLabel, controlValue, FALLBACK_LABEL, fallbackLayer, hiddenCount, layerChoices, legendLine, loadGridBands, noDataLayers, sourceLinks, type GridBands, type PlaceFit } from './map/layerControl'
+  import type { CmemsProductRead } from '@oceanmetrics/map/cmems'
+  import type { UrlLayer } from './map/urlLayer'
+  import { atLabel, controlValue, FALLBACK_LABEL, fallbackLayer, hiddenCount, layerChoices, legendLine, loadGridBands, noDataLayers, sourceLinks, variableLabel, type GridBands, type PlaceFit } from './map/layerControl'
   import { readCatalog } from './indicators'
   import type { Box } from './layers'
   import { loc, navigate } from './router.svelte'
@@ -36,7 +45,33 @@
   let cm = $state<typeof import('./map/cmems') | null | false>(null)
   $effect(() => { import('./map/cmems').then((m) => { cm = m }).catch(() => { cm = false }) })
   const grids = $derived(cm ? cm.withoutReplaced(layers) : layers)
-  const choices = $derived(cm ? cm.cmemsMenu(layerChoices(grids, layerKey, fit), bbox, layerKey) : layerChoices(grids, layerKey, fit))
+  // a layer added from a URL: its source (`src=`), its rules (a lazy chunk, loaded when the query names one or the form opens)
+  const srcQ = $derived(parseSrc(new URLSearchParams(loc.search).get(SRC_PARAM)))
+  let adding = $state(false)
+  let url = $state<typeof import('./map/urlLayer') | null>(null)
+  $effect(() => { if ((srcQ || adding) && !url) import('./map/urlLayer').then((m) => { url = m }).catch(() => {}) })
+  // the page's own rules, handed to the lazy chunk (it imports none of the first load's modules)
+  const rules = { toErddapLayer, isAuxVariable, variableLabel, hostOf }
+  const ls = $derived(url ? url.layerSrc(layerKey, srcQ) : null)
+  const lsKey = $derived(ls ? (ls.kind === 'erddap' ? `${ls.base}|${gridKeyParts(layerKey)?.id ?? ''}` : ls.product) : '')
+  // the dataset read from its ERDDAP, or the product read from Copernicus Marine (each once a page)
+  let added = $state.raw<UrlLayer | null>(null)
+  let product = $state.raw<CmemsProductRead | null>(null)
+  // keyed on the source's string: a new variable of the same dataset reads nothing again
+  $effect(() => {
+    const k = lsKey, m = url, c = cm
+    const s = untrack(() => ls), id = untrack(() => gridKeyParts(layerKey)?.id ?? '')
+    added = null; product = null
+    if (!k || !s || !m) return
+    let dead = false
+    if (s.kind === 'erddap') m.loadUrlLayer(s.base, id, rules).then((u) => { if (!dead) added = u }).catch(() => {})
+    else if (c) c.ensureProduct(s.product).then((r) => { if (!dead) product = r }).catch(() => {})
+    return () => { dead = true }
+  })
+  const extra = $derived(added && url ? url.urlChoices(added, rules) : product && cm ? cm.productMenu(product) : [])
+  const listed = $derived(cm ? cm.cmemsMenu(layerChoices(grids, layerKey, fit), bbox, layerKey) : layerChoices(grids, layerKey, fit))
+  // the layer added from a URL heads the menu (after none), in place of its "From the link" entry
+  const choices = $derived(extra.length ? [listed[0], ...extra, ...listed.slice(1).filter((c) => !extra.some((e) => e.value === c.value))] : listed)
   const hidden = $derived(cm === null ? 0 : hiddenCount(grids, fit) + (cm ? cm.cmemsHidden(bbox, layerKey) : 0))
   const tiles = $derived(!!layerKey?.startsWith('cmems:'))
   // its months and depths, read by the map (PlacesMap `onlegend`)
@@ -50,21 +85,29 @@
   $effect(() => { if (sheet) sheetEl?.querySelector<HTMLElement>('[aria-pressed="true"], button')?.focus() })
   const pick = (v: string) => { sheet = false; set({ layer: v || null }) }
   const groups = $derived([...new Set(choices.slice(1).map((c) => c.group ?? ''))])
-  const current = $derived(layers.find((l) => layerKey?.startsWith(`grid:${l.id}:`) || layerKey === `grid:${l.id}`) ?? null)
-  const kind = $derived(tiles ? 'month' : stepKind(current?.step))
+  const current = $derived(ls?.kind === 'erddap' ? added?.layer ?? null : layers.find((l) => layerKey?.startsWith(`grid:${l.id}:`) || layerKey === `grid:${l.id}`) ?? null)
+  // a daily Copernicus Marine layer (a product read at run time) is stepped by day
+  const kind = $derived(tiles ? info?.grain ?? 'month' : stepKind(current?.step))
+  // the depths of a grid added from a URL (its fourth axis; `lvl=`, metres down, as the tiles')
+  const urlLevels = $derived(added && url && ls?.kind === 'erddap' ? url.levelChoices(added.z) : [])
   const step = $derived(progress?.step ?? null)
   // the catalog's last day can be months behind the server's: the live one wins once the slice has read it
   const last = $derived(tiles ? info?.last ?? null : progress?.latest ?? current?.time[1] ?? null)
   const first = $derived(tiles ? info?.first ?? null : current?.time[0] ?? null)
   const value = $derived(controlValue(t, step?.day ?? null, last, kind))
   const bound = (d: string | null | undefined) => (d ? d.slice(0, kind === 'month' ? 7 : 10) : undefined)
-  // a new layer drops the depth asked of the one before
+  // a new layer drops the depth asked of the one before, and keeps a source only when it is the layer's own (`src=`)
   const set = (v: { layer?: string | null; t?: string | null }) => {
     const q = buildSearch(v, loc.search)
-    navigate(loc.path + ('layer' in v && cm ? cm.withDepth(q, null) : q), { replace: true })
+    navigate(loc.path + ('layer' in v ? withSrc(cm ? cm.withDepth(q, null) : q, choices.find((c) => c.value === v.layer)?.src ?? null) : q), { replace: true })
+  }
+  // the form's choice: the layer, its source and its depth (`t` stays: the time bar keeps time)
+  const pickUrl = (v: { layer: string; src: string; lvl: number | null }) => {
+    adding = false
+    if (url) navigate(loc.path + url.urlQuery(loc.search, v), { replace: true })
   }
   // the Dashboards' compare needs a layer sliced in the browser: none for Copernicus Marine's tiles
-  const thenNow = $derived(layerKey && !tiles ? compareHref({ place: placeId, layer: layerKey, t: nowMonth(t ?? step?.day, current?.time), coll }) : null)
+  const thenNow = $derived(layerKey && !tiles && !ls ? compareHref({ place: placeId, layer: layerKey, t: nowMonth(t ?? step?.day, current?.time), coll }) : null)
   // the colour scale (@oceanmetrics/map's <om-ramp>, as on the Dashboards Map and the Atlas): the element is defined by a chunk
   // of its own, loaded with the first layer drawn
   const scale = $derived(legend?.ramp && !legend.problem ? legend.ramp : null)
@@ -74,6 +117,8 @@
   const drawnPal = $derived(legend?.palette && legend.palette !== legend.defaultPalette ? legend.palette : '')
   const choosePal = (e: Event) => navigate(loc.path + withPal(loc.search, (e as CustomEvent<{ palette: string }>).detail.palette || null) + location.hash, { replace: true })
   const sources = $derived(tiles ? (cm && info ? cm.cmemsSources(info.product) : []) : layerKey && current ? sourceLinks(current) : [])
+  // where a layer added from a URL is read, and that Ocean Metrics does not host it (its licence as its provider states it)
+  const note = $derived(!ls || !url ? '' : ls.kind === 'erddap' ? url.urlNote(added?.layer.host ?? hostOf(ls.base), added?.licence) : url.urlNote('Copernicus Marine', info?.product.licence?.title))
   // the default layer's server without the dataset: another sea surface temperature layer one press away
   const alt = $derived(fallbackLayer(layerKey, legend?.problem, layers))
 </script>
@@ -109,11 +154,24 @@
         </select>
       </label>
     {/if}
+    {#if urlLevels.length && url && added}
+      <label>
+        <span>Depth</span>
+        <select value={url.levelValue(added.z, depth)} onchange={(e) => setDepth((e.currentTarget as HTMLSelectElement).value)}>
+          {#each urlLevels as l (l.value)}<option value={l.value}>{l.label}</option>{/each}
+        </select>
+      </label>
+    {/if}
     {#if thenNow}
       <a class="btn small thennow" href={thenNow} target="_blank" rel="noopener" title="Open the Dashboards Map at this place: the layer now and eight years before, with a swipe">Then vs Now ↗</a>
     {/if}
   {/if}
 </div>
+{#if adding}
+  {#if url}<UrlLayerForm {url} {rules} onpick={pickUrl} onclose={() => (adding = false)} />{/if}
+{:else}
+  <p class="legend"><button class="btn secondary small" type="button" onclick={() => (adding = true)}>Add a layer from a URL</button></p>
+{/if}
 {#if hidden}<p class="legend muted">{hidden} {hidden === 1 ? 'layer' : 'layers'} whose data cannot reach this place {hidden === 1 ? 'is' : 'are'} not offered.</p>{/if}
 {#if sheet}
   <div class="scrim" role="presentation" onclick={() => (sheet = false)}></div>
@@ -147,6 +205,7 @@
     {#each sources as s, i (s.href)}{#if i}<span aria-hidden="true">·</span>{/if}<a href={s.href} target="_blank" rel="noopener noreferrer">{s.label} ↗</a>{/each}
   </p>
 {/if}
+{#if note}<p class="legend muted">{note}</p>{/if}
 {#if tiles && cm && info}
   <p class="legend muted">Credit: {cm.cmemsCreditLine(info.product)}</p>
   <p class="legend muted">{cm.CMEMS_NOTE}</p>

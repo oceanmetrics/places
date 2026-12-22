@@ -1,12 +1,14 @@
 // the `grid` kind of the layer slot on the place page: `@oceanmetrics/map`'s `gridSlot` (one square per cell of the
 // dataset's own lattice, a ramp fill, holes where the step has no data) over a slice the engine computes in the browser
-// for the place's own lobes. the factory reads the gazetteer's `erddap/<id>/collection.json` (small, erddapLayers.ts); the engine,
-// DuckDB-WASM and the place polygon arrive with the first slice (gridSource.ts, a lazy chunk). the rules (the choices, the
-// budget, the title, the legend line, the credit) are gridLayer.ts.
+// for the place's own lobes. the factory reads the gazetteer's `erddap/<id>/collection.json` (small, erddapLayers.ts), or for
+// a layer added from a URL (`src=`, web 0.10.2) the dataset's info from its own server, read with the route that answered
+// (map/urlLayer.ts, a lazy chunk), at the level of the query's `lvl=`; the engine, DuckDB-WASM and the place polygon arrive
+// with the first slice (gridSource.ts, a lazy chunk). the rules (the choices, the budget, the title, the legend line, the
+// credit) are gridLayer.ts.
 import { defaultRampFor, gridSlot } from '@oceanmetrics/map'
 import type { LayerSlot, LayerSpec, SlotOptions } from '@oceanmetrics/map'
 import { loadErddapLayer } from './erddapLayers'
-import { gridCredit, gridTitle, gridVia, periodOf, problemText, stepKind, unitLabel, withRetries, type GridProgress, type GridStage, type StepPick } from './gridLayer'
+import { gridCredit, gridTitle, gridVia, periodOf, problemText, stepKind, toErddapLayer, unitLabel, withRetries, type GridProgress, type GridStage, type StepPick } from './gridLayer'
 import type { GridSource } from './gridSource'
 
 /** the pause before a dropped request is asked again (grows with each try: gridLayer.ts `withRetries`) */
@@ -17,9 +19,11 @@ export const RETRY_MS = 1500
  * `onprogress` hears each slice: what it is doing, the step it draws and the record's last day; only the newest
  * slice speaks, so one that a new period superseded says nothing more
  */
-export function gridKind(placeId: string, onprogress?: (p: GridProgress) => void) {
+export function gridKind(placeId: string, onprogress?: (p: GridProgress) => void, from?: { src: string; lvl: number | null } | null) {
   return async (spec: LayerSpec, opts: SlotOptions): Promise<LayerSlot> => {
-    const layer = await loadErddapLayer(spec.id, opts.fetch ?? fetch)
+    // a dataset added from a URL: read from its own server, and asked on the route it answered on
+    const url = from ? await import('./urlLayer').then((m) => m.loadUrlLayer(from.src, spec.id, { toErddapLayer }).then((u) => ({ u, raw: m.atLevel(u, from.lvl) }))) : null
+    const layer = url ? url.u.layer : await loadErddapLayer(spec.id, opts.fetch ?? fetch)
     if (layer.protocol !== 'griddap') throw new Error(`erddap/${spec.id} is not a grid (${layer.protocol})`)
     const name = spec.variable ?? layer.variables[0]?.name
     const v = layer.variables.find((x) => x.name === name)
@@ -27,7 +31,7 @@ export function gridKind(placeId: string, onprogress?: (p: GridProgress) => void
     let prepared: Promise<GridSource> | null = null
     let stage: ((s: GridStage) => void) | null = null
     const prepare = () => {
-      prepared ??= import('./gridSource').then((m) => m.prepareGridSource(layer.raw, name, placeId, (s) => stage?.(s)))
+      prepared ??= import('./gridSource').then((m) => m.prepareGridSource(url ? url.raw : layer.raw, name, placeId, (s) => stage?.(s), url?.u.fetch))
       prepared.catch(() => { prepared = null })
       return prepared
     }
@@ -39,7 +43,7 @@ export function gridKind(placeId: string, onprogress?: (p: GridProgress) => void
       async slice(t, signal) {
         const mine = ++run
         let step: StepPick | null = null, latest: string | null = null
-        const say = (s: GridStage | null) => { if (mine === run) onprogress?.({ stage: s, step, latest, kind }) }
+        const say = (s: GridStage | null) => { if (mine === run) onprogress?.({ stage: s, step, latest, kind, host: layer.host }) }
         stage = say
         say('grid')
         try {

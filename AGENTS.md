@@ -109,6 +109,10 @@ Rules for anyone (human or agent) changing this repo. Each rule is guarded by a 
 - **A layer's style on the site is the platform's** (`@oceanmetrics/places/style`, web 0.10.0): the colours, ramps, steps, words
   and the `ovs=` grammar are the Atlas's, in one package. `web/` never copies a style rule or word; it changes in
   oceanmetrics/platform `packages/places` and is taken here by a version range.
+- **A layer added from a URL is read, never hosted** (web 0.10.2): the site reads an ERDDAP dataset or a Copernicus Marine
+  product a person pastes from its own server in the browser, credits its provider and says Ocean Metrics does not host or
+  check it. The address rules and readers are the platform's (`@oceanmetrics/map` `parseLayerUrl`, `readCmemsProduct`;
+  `@oceanmetrics/engine` `readErddapDataset`); `web/` only wires them. Fetched metadata is shown as text, never as markup.
 - **One pytest per source rule**, with a small synthetic fixture asserting the exact expected output. A bug fix adds
   a named regression assertion. `uv run --group dev pytest -q` must be green before committing; a red test is a
   hard stop. Tests needing staged artifacts or the network skip with a reason (`network`, `tippecanoe` markers).

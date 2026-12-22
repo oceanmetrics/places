@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSearch, carryView, EOV_KEYS, OVS_MAX, parseEov, parseOvs, parsePal, parseTaxon, parseLayerParam, parseLayers, parsePeriod, parseView, serializeLayers, withPal } from './grammar'
+import { buildSearch, carryView, EOV_KEYS, OVS_MAX, parseEov, parseOvs, parsePal, parseTaxon, parseLayerParam, parseLayers, parsePeriod, parseView, serializeLayers, withPal, parseSrc, withSrc } from './grammar'
 
 describe('layers= grammar', () => {
   it('parses slug-only entries in order', () => {
@@ -221,5 +221,35 @@ describe('the palette of the layer under the map (pal=, web 0.9.4)', () => {
   })
   it('follows the user from page to page with the layer', () => {
     expect(carryView('/p/ONMS:CINMS/', '?layer=grid:a:b&pal=haline')).toBe('/p/ONMS:CINMS/?layer=grid:a:b&pal=haline')
+  })
+})
+
+describe('the source of a layer added from a URL (src=, web 0.10.2)', () => {
+  it('reads an http(s) address (an ERDDAP server, its trailing slash dropped) or a Copernicus Marine product id, and nothing else', () => {
+    expect([
+      'https://coastwatch.pfeg.noaa.gov/erddap/', ' GLOBAL_MULTIYEAR_PHY_001_030 ', 'http://localhost:8080/erddap',
+      'javascript:alert(1)', 'ftp://x.org/erddap', 'https://x.org/a b', 'global_multiyear', 'SST', '', null, `https://x.org/${'a'.repeat(300)}`,
+    ].map(parseSrc)).toEqual([
+      'https://coastwatch.pfeg.noaa.gov/erddap', 'GLOBAL_MULTIYEAR_PHY_001_030', 'http://localhost:8080/erddap',
+      null, null, null, null, null, null, null, null,
+    ])
+  })
+  it('sets it in the query with its address readable, keeping the rest, and drops it for null', () => {
+    expect(withSrc('?layer=grid:jplMURSST41:analysed_sst&t=2026-12', 'https://coastwatch.pfeg.noaa.gov/erddap'))
+      .toBe('?layer=grid:jplMURSST41:analysed_sst&t=2026-12&src=https://coastwatch.pfeg.noaa.gov/erddap')
+    expect(withSrc('?layer=cmems:a:b&src=X', 'GLOBAL_MULTIYEAR_PHY_001_030')).toBe('?layer=cmems:a:b&src=GLOBAL_MULTIYEAR_PHY_001_030')
+    expect(withSrc('?layer=grid:a:b&src=GLOBAL_MULTIYEAR_PHY_001_030', null)).toBe('?layer=grid:a:b')
+    expect(withSrc('?src=GLOBAL_MULTIYEAR_PHY_001_030', 'not a source')).toBe('')
+  })
+  it('a link with a layer and its source reads back both; an old link without src is as before', () => {
+    const q = withSrc('?layer=grid:jplMURSST41:analysed_sst', 'https://coastwatch.pfeg.noaa.gov/erddap')
+    expect([parseView(q).layer, parseSrc(new URLSearchParams(q).get('src'))]).toEqual(['grid:jplMURSST41:analysed_sst', 'https://coastwatch.pfeg.noaa.gov/erddap'])
+    expect([parseView('?layer=grid:jplMURSST41mday:sst').layer, parseSrc(new URLSearchParams('?layer=grid:jplMURSST41mday:sst').get('src'))]).toEqual(['grid:jplMURSST41mday:sst', null])
+  })
+  it('follows the user from page to page with its layer, never onto a url that names its own layer', () => {
+    expect(carryView('/p/MRGID:5670', '?layer=cmems:a:b&src=GLOBAL_MULTIYEAR_PHY_001_030&lvl=10'))
+      .toBe('/p/MRGID:5670?layer=cmems:a:b&lvl=10&src=GLOBAL_MULTIYEAR_PHY_001_030')
+    expect(carryView('/p/X:1?layer=grid:jplMURSST41mday:sst', '?layer=grid:jplMURSST41:analysed_sst&src=https://coastwatch.pfeg.noaa.gov/erddap'))
+      .toBe('/p/X:1?layer=grid:jplMURSST41mday:sst')
   })
 })

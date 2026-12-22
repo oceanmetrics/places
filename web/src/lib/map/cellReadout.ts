@@ -65,8 +65,9 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  * server's own
  */
 export function tileCellLines(o: { value: TileValue | null; failed?: boolean; units: string | null; month: string | null; level: string }): string[] {
-  const [y, m] = (o.month ?? '').split('-')
-  const when = [o.month ? `in ${MONTHS[Number(m) - 1] ?? m} ${y}` : '', o.level].filter(Boolean).join(' · ')
+  // `month` is the step drawn: a month ("2026-11"), or a day of a daily layer ("2026-11-05", web 0.10.2)
+  const [y, m, d] = (o.month ?? '').split('-')
+  const when = [o.month ? (d ? `on ${Number(d)} ` : 'in ') + `${MONTHS[Number(m) - 1] ?? m} ${y}` : '', o.level].filter(Boolean).join(' · ')
   if (o.failed) return ['Copernicus Marine did not answer', when, 'Click again to ask once more'].filter(Boolean)
   if (!o.value || !Number.isFinite(o.value.value)) return ['No value here', when, 'land, or outside the record'].filter(Boolean)
   const units = o.units ?? o.value.units
