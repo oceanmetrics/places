@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSearch, carryView, EOV_KEYS, parseEov, parseTaxon, parseLayerParam, parseLayers, parsePeriod, parseView, serializeLayers } from './grammar'
+import { buildSearch, carryView, EOV_KEYS, parseEov, parsePal, parseTaxon, parseLayerParam, parseLayers, parsePeriod, parseView, serializeLayers, withPal } from './grammar'
 
 describe('layers= grammar', () => {
   it('parses slug-only entries in order', () => {
@@ -184,5 +184,20 @@ describe('eov= and taxon= (the Species section\'s filters)', () => {
 
   it('does not carry them from place to place (they belong to one place\'s list)', () => {
     expect(carryView('/p/NMS:FGBNMS', '?eov=fish&taxon=Aves&proj=mercator')).toBe('/p/NMS:FGBNMS?proj=mercator')
+  })
+})
+
+
+describe('the palette of the layer under the map (pal=, web 0.9.4)', () => {
+  it('reads a palette id, reversed or not, and nothing else', () => {
+    expect(['haline', 'balance_r', ' Thermal ', '', null, 'a', 'x;y', 'thermal_rr'].map(parsePal)).toEqual(['haline', 'balance_r', 'thermal', null, null, null, null, null])
+  })
+  it('sets it in the query, keeping the rest, and removes it for the layer\'s own', () => {
+    expect(withPal('?layer=grid:jplMURSST41anom1day:sstAnom&t=2026-12-19', 'curl')).toBe('?layer=grid:jplMURSST41anom1day:sstAnom&t=2026-12-19&pal=curl')
+    expect(withPal('?layer=x&pal=curl', '')).toBe('?layer=x')
+    expect(withPal('?pal=curl', null)).toBe('')
+  })
+  it('follows the user from page to page with the layer', () => {
+    expect(carryView('/p/ONMS:CINMS/', '?layer=grid:a:b&pal=haline')).toBe('/p/ONMS:CINMS/?layer=grid:a:b&pal=haline')
   })
 })

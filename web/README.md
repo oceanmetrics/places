@@ -94,6 +94,10 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    chunk `src/lib/map/gridSource.ts`, loaded on the first slice. A place over the cell budget (250,000 cells a request,
    600,000 a step) says so. The ERDDAP mirror at erddap.oceanmetrics.io answered the same url 404 and 200 by turns on
    2026-10-23, so every slice request goes through `patientFetch` (asks again after a 404 or a 5xx, six tries).
+   **The colour scale** (0.9.4) is `@oceanmetrics/map/ramp`'s `<om-ramp>` (map 0.5.0, the Dashboards Map's and the Atlas's
+   too): the column's width up to 40rem, ticks with the low and high values, and a click that opens the palettes (those that
+   suit the layer, then All palettes, with Reversed). The choice is `?pal=<id>` (`grammar.ts` `withPal`; carried like `t`), which
+   `PlacesMap.svelte` gives the slot (`setRamp`); Copernicus Marine's tiles take the 19 palettes its server draws.
    **Copernicus Marine's tiles** (0.5.0, `@oceanmetrics/map` 0.4.0 `@oceanmetrics/map/cmems`; wiring in `src/lib/map/cmems.ts`): after the
    grids the select offers the 30 layers of four global monthly products (the multi-year Physics Reanalysis and
    Biogeochemistry Hindcast, the Physics and Biogeochemistry Analysis and Forecast), grouped by product (`withCmemsChoices`),

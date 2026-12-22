@@ -111,8 +111,28 @@ export function parseView(search: string): ViewState {
 }
 
 /** view settings that follow the user from page to page (not part of a page's own state): the projection, and the
- * layer under the map at its period and depth, so the same place in another layer opens on the same layer */
-export const CARRIED = ['proj', 'layer', 't', 'lvl'] as const
+ * layer under the map at its period, depth and palette, so the same place in another layer opens on the same layer */
+export const CARRIED = ['proj', 'layer', 't', 'lvl', 'pal'] as const
+
+// ---- the palette of the layer under the map (`pal=`, web 0.9.4) ----
+
+/** the query parameter of the palette chosen on the scale under the map (<om-ramp>; `@oceanmetrics/map` ramp ids) */
+export const PAL_PARAM = 'pal'
+
+/** a palette id as the query carries it (`haline`, `balance_r`), else null: the layer's own */
+export function parsePal(v: string | null | undefined): string | null {
+  const s = (v ?? '').trim().toLowerCase()
+  return /^[a-z]{2,20}(_r)?$/.test(s) ? s : null
+}
+
+/** the query with the palette set, or removed for the layer's own ('' or null) */
+export function withPal(search: string, id: string | null): string {
+  const p = new URLSearchParams(search)
+  const v = parsePal(id)
+  if (v) p.set(PAL_PARAM, v); else p.delete(PAL_PARAM)
+  const s = p.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',')
+  return s ? '?' + s : ''
+}
 
 /**
  * add the carried settings of the current query to an in-app url that does not set them itself, so a page change

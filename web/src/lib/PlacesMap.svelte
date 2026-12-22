@@ -11,7 +11,7 @@
   import { Map as MlMap, NavigationControl, Popup, ScaleControl } from 'maplibre-gl'
   import type { GeoJSONSource, IControl, MapGeoJSONFeature, Point, LngLat, StyleSpecification } from 'maplibre-gl'
   import 'maplibre-gl/dist/maplibre-gl.css'
-  import { basemapLayerIds, carryLayers, isSlotLayer, parseLayerKey, registerSlotKind, seaSurfaceId, slotFor } from '@oceanmetrics/map'
+  import { basemapLayerIds, carryLayers, isSlotLayer, parseLayerKey, RAMPS, registerSlotKind, seaSurfaceId, slotFor } from '@oceanmetrics/map'
   import type { GridSlot, LayerSlot } from '@oceanmetrics/map'
   import { addLayer, creditsFor, displaySource, identify, layerLabel, removeLayer, layerId, DRAW_KINDS, type BBox, type DerivedPiece, type Layer, type PlaceFeature } from '@oceanmetrics/places'
   import { onMount, untrack } from 'svelte'
@@ -22,7 +22,7 @@
   import { copyOrSave, mapPicture, pictureCredit, pictureName } from './map/picture'
   import { periodLabel, stepDate, stepLabel, type GridProgress } from './map/gridLayer'
   import type { CmemsInfo, CmemsSlot, TilesLegend } from './map/cmems'
-  import { buildSearch, parseView, type LayerSel, type Projection } from './grammar'
+  import { buildSearch, PAL_PARAM, parsePal, parseView, type LayerSel, type Projection } from './grammar'
   import { drawable, layerPath, pieceProps, sanitizeHtml, withBase, fmtDate, placePath } from './helpers'
   import { BASE } from './data.svelte'
   import { loc, navigate } from './router.svelte'
@@ -431,9 +431,12 @@
   const legendNow = () => {
     credits.setSlot(slot?.credit ?? '')
     const lg = slot?.legend() ?? null, cm = (slot as Partial<CmemsSlot> | null)?.legendLine
+    // the palette drawn, the layer's own and, for Copernicus Marine's tiles, those its server draws: for the scale's menu
+    const r = slot as (LayerSlot & Partial<Pick<GridSlot, 'ramp'>> & Partial<Pick<CmemsSlot, 'palettes'>>) | null
+    const pal = r?.ramp ? { palette: r.ramp(), defaultPalette: slotPalette ?? r.ramp(), palettes: r.palettes ?? null } : {}
     // a Copernicus Marine slot says its own line (the month drawn, the level, the server's colour scale, a month moved into
     // the record) and what its layer holds (months, depths, product), for the control and the time bar
-    onlegend?.(lg && cm ? { ...lg, line: (slot as CmemsSlot).legendLine(t ? periodLabel(t) : null), info: tilesInfo } : lg, slot?.credit ?? null)
+    onlegend?.(lg && cm ? { ...lg, ...pal, line: (slot as CmemsSlot).legendLine(t ? periodLabel(t) : null), info: tilesInfo } : lg ? { ...lg, ...pal } : null, slot?.credit ?? null)
     if (map) pinCell(map)
   }
 
@@ -484,6 +487,10 @@
   /** a grid that only a tile layer can draw now: USF IMaRS's ERDDAP re-served these from Copernicus Marine until it removed them */
   const mayBeReplaced = (key: string | null) => /^grid:(cmems_|CMEMS_)/.test(key ?? '')
   let tilesInfo: CmemsInfo | null = null
+  // the palette asked (`pal=`, chosen on the scale under the map), and the layer's own, read from the slot when it is made
+  const palParam = $derived(parsePal(new URLSearchParams(loc.search).get(PAL_PARAM)))
+  const knownPal = (p: string | null) => (p && Object.hasOwn(RAMPS, p.replace(/_r$/, '')) ? p : null)
+  let slotPalette: string | null = null
   $effect(() => {
     const key = layerKey, place = slicePlace
     const seq = ++slotSeq
@@ -513,7 +520,15 @@
     // the months and depths of a tile layer, from the capabilities the slot reads too (one request a product)
     else cmems().then((m) => m.cmemsInfo(`cmems:${spec.id}:${spec.variable}`)).then((i) => { if (seq === slotSeq) { tilesInfo = i; legendNow() } }).catch(() => {})
     slotFor(spec, { onchange: () => { if (seq === slotSeq) legendNow() } })
-      .then((s) => { if (seq === slotSeq) { slot = s; legendNow() } })
+      .then((s) => {
+        if (seq !== slotSeq) return
+        const r = s as LayerSlot & Partial<Pick<GridSlot, 'ramp' | 'setRamp'>>
+        slotPalette = r.ramp?.() ?? null
+        const p = knownPal(untrack(() => palParam))
+        if (p) r.setRamp?.(p)
+        slot = s
+        legendNow()
+      })
       .catch((e: unknown) => {
         if (seq !== slotSeq) return
         slot = null
@@ -521,6 +536,13 @@
         onlegend?.({ title: spec.id + (spec.variable ? ` (${spec.variable})` : ''), t: stepDate(untrack(() => t)), via: tiles ? 'Copernicus Marine tiles' : 'grid slice', problem: `not drawn: ${(e as Error)?.message ?? e}` }, null)
       })
   }
+  // a palette chosen on the scale: the slot redraws in it (null: the layer's own)
+  let lastPal: string | null | undefined
+  $effect(() => {
+    const p = palParam
+    if (lastPal !== undefined && p !== lastPal) (mounted as (LayerSlot & Partial<Pick<GridSlot, 'setRamp'>>) | null)?.setRamp?.(knownPal(p))
+    lastPal = p
+  })
   // the depth of a Copernicus Marine layer (`lvl=`, metres; cmems.ts `LEVEL_PARAM`, not imported here so the chunk stays
   // lazy): the slot draws the listed level nearest it
   const depthParam = $derived(new URLSearchParams(loc.search).get('lvl'))

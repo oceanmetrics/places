@@ -8,6 +8,7 @@
 //   engine JS  map/gridSource.ts's chunk (on the first slice of a layer under the map): @oceanmetrics/engine, Apache Arrow,
 //              the mask, DuckDB-WASM's JS API
 //   rest JS    the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map, the time bar
+//   scale      the layer's colour scale (<om-ramp>) and the ramps as data, loaded with the first layer drawn
 //   regions    the layer page's places by region (LayerRegions.svelte with layerRegions.ts, 0.4.0): its JS and its stylesheet
 //   cmems      Copernicus Marine's tiles under the place map (map/cmems.ts with @oceanmetrics/map/cmems, 0.5.0): loaded by the
 //              control under the map, the map and the time bar
@@ -45,7 +46,10 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // 36 -> 37 kB: the time bar's share of the cursor (0.8.0) and of the computation (the published series' read, the button) together, 36.3 kB
 // the engine modules it shares with the grid slice (patient fetch, lobes, WKB; 2.1 kB) left gridSource's chunk for one of their own,
 // counted on the engine line (64.5 -> 65.5 kB); the time bar took the published series, the button and the panel's slot (rest 34.6 -> 35.8 kB)
-const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 37_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500, arco: 13_000 }   // bytes, gzip
+// added 2026-12-22 with 0.9.4: scale 10 kB, the layer's colour scale (@oceanmetrics/map 0.5.0's <om-ramp>: rampDefine, 5.5 kB, a lazy
+// chunk loaded with the first layer drawn) and the ramps as data (ramps, 2.8 kB, which the map and the element share, so a chunk of
+// its own); 8.2 kB, about 1.2x. without its line rest JS read 44.8 kB of 37; no other line raised
+const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 37_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500, arco: 13_000, scale: 10_000 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))
@@ -61,6 +65,8 @@ const isCmems = onlyFrom((r) => r.endsWith('src/lib/map/cmems.ts'))
 // the map package's own modules that the tile kind shares with the map (its slot registry, 0.5.0) stay on the map line
 const isMap = (f) => !isCmems(f) && onlyFrom((r) => r.endsWith('src/lib/PlacesMap.svelte') || r.endsWith('src/lib/map/cmems.ts'))(f)
 const isArco = onlyFrom((r) => r.endsWith('src/lib/map/arco.ts'))
+// the colour scale and the ramps as data (@oceanmetrics/map's rampDefine.js and ramps.js, Vite's chunks of the same names)
+const isScale = (f) => f.startsWith('rampDefine-') || f.startsWith('ramps-')
 const isEngine = (f) => !isArco(f) && onlyFrom((r) => r.endsWith('src/lib/map/gridSource.ts') || r.endsWith('src/lib/map/arco.ts'))(f)
 const isRegions = onlyFrom((r) => r.endsWith('src/lib/LayerRegions.svelte'))
 const isPlacesUi = onlyFrom((r) => r.endsWith('src/lib/searchIndex.ts') || r.endsWith('src/lib/layerTree.ts'))
@@ -83,7 +89,7 @@ const rows = [
   ['entry JS', sum(js.filter((x) => upfront.has(x.f))), BUDGET.jsEntry],
   ['map JS', sum(js.filter((x) => isMap(x.f) && !upfront.has(x.f))), BUDGET.jsMap],
   ['engine JS', sum(js.filter((x) => isEngine(x.f))), BUDGET.jsEngine],
-  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f) && !isPlacesUi(x.f) && !isCursor(x.f) && !isArco(x.f))), BUDGET.jsRest],
+  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f) && !isPlacesUi(x.f) && !isCursor(x.f) && !isArco(x.f) && !isScale(x.f))), BUDGET.jsRest],
   ['CSS', sum(css.filter((x) => !isMapCss(x.f) && !isRegionsCss(x.f) && !isCursorCss(x.f))), BUDGET.css],
   ['map CSS', sum(css.filter((x) => isMapCss(x.f))), BUDGET.cssMap],
   ['regions', sum(js.filter((x) => isRegions(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isRegionsCss(x.f))), BUDGET.regions],
@@ -91,6 +97,7 @@ const rows = [
   ['places-ui', sum(js.filter((x) => isPlacesUi(x.f) && !upfront.has(x.f))), BUDGET.placesUi],
   ['cursor', sum(js.filter((x) => isCursor(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isCursorCss(x.f))), BUDGET.cursor],
   ['arco', sum(js.filter((x) => isArco(x.f) && !upfront.has(x.f))), BUDGET.arco],
+  ['scale', sum(js.filter((x) => isScale(x.f) && !upfront.has(x.f))), BUDGET.scale],
 ]
 let over = false
 for (const [name, got, max] of rows) {

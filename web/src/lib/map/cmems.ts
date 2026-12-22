@@ -153,7 +153,11 @@ export async function cmemsInfo(key: string, fetchFn: typeof fetch = pageFetch):
 }
 
 /** the legend the map hands the page (PlacesMap `onlegend`): a Copernicus Marine slot adds its own line and what its layer holds */
-export type TilesLegend = LegendSpec & { line?: string; info?: CmemsInfo | null }
+export type TilesLegend = LegendSpec & {
+  line?: string; info?: CmemsInfo | null
+  /** the palette drawn, the layer's own, and those a server draws (Copernicus Marine's tiles; null: every one): the scale's menu (web 0.9.4) */
+  palette?: string; defaultPalette?: string; palettes?: readonly string[] | null
+}
 
 // ---- the choices ----
 
