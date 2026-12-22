@@ -33,7 +33,8 @@ Rules for anyone (human or agent) changing this repo. Each rule is guarded by a 
   A collection computed from a reference one (`kind: derive`, `fao_high_seas` = `mr_high_seas` x `fao_major_areas`)
   inherits the restriction: it has a `display: {via, id_from}` block instead of `reference:`, so it is marked
   `gazetteer:reference` too, builds no PMTiles, and its layers.json row is `kind: "derived"` with `display`, drawn by
-  the `via` collection's PMTiles (the piece's `source_id` is the `via` place_id). Public: metadata, index rows, and
+  the `via` collection's PMTiles (the piece's `source_id` is the `via` place_id; a place page highlights that one `via`
+  feature, and offers no CalCOFI explore or Atlas link, which could not draw it: web 0.9.8). Public: metadata, index rows, and
   derived values tables (no geometry). `fao_high_seas` is unchanged by the 2026-12-20 move: its parquet stays in the
   unlisted R2 bucket `oceanmetrics-io-unlisted-enam` (`gazetteer/index/unlisted.json`, served by the Worker at
   `/unlisted/gazetteer/...` with a valid key only). To make it an ordinary derived collection: drop its `display:` block,

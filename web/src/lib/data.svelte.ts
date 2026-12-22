@@ -23,7 +23,7 @@ configure({ base: BASE, indexColumns: CLIENT_COLUMNS, fetch: indexFetch(INDEX_UR
 export const manifest = $state<{ status: 'loading' | 'ok' | 'error'; layers: Layer[]; error: string }>({ status: 'loading', layers: [], error: '' })
 export const index = $state<{ status: 'idle' | 'ok' | 'error'; error: string }>({ status: 'idle', error: '' })
 /** the place a page shows (the Place page sets it): the bar's Atlas door opens the atlas on it (App.svelte) */
-export const shown = $state<{ place: { id: string; name: string; bbox: number[] | null } | null }>({ place: null })
+export const shown = $state<{ place: { id: string; name: string; bbox: number[] | null; drawn?: boolean } | null }>({ place: null })
 
 let started: Promise<void> | null = null
 

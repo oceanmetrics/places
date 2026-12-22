@@ -9,7 +9,7 @@
   import Species from '../lib/Species.svelte'
   import ValuesDownload from '../lib/ValuesDownload.svelte'
   import { obisColls, obisTargets } from '../lib/species'
-  import type { Box } from '../lib/layers'
+  import { ATLAS_APP, atlasHref, type Box } from '../lib/layers'
   import type { TilesLegend } from '../lib/map/cmems'
   import { loadErddapLayers } from '../lib/map/erddapLayers'
   import { gridKeyParts, stageLine, stepKind, type ErddapLayer, type GridProgress } from '../lib/map/gridLayer'
@@ -22,7 +22,7 @@
   import { BASE, findCopies, findPlace, manifest, loadManifest, shown } from '../lib/data.svelte'
   import { searchText, type Found } from '../lib/placeRead'
   import {
-    calcofiLink, derivedLine, erddapLink, fmtValue, geojsonSql, keepsGeometry, layerForPlace, layerPath, noFileLine, offersFiles, fileLinks, placePath, sanitizeHtml, viaTitle, withBase,
+    calcofiLink, derivedHighlight, derivedLine, drawnElsewhere, erddapLink, NOT_ELSEWHERE, fmtValue, geojsonSql, keepsGeometry, layerForPlace, layerPath, noFileLine, offersFiles, fileLinks, placePath, sanitizeHtml, viaTitle, withBase,
   } from '../lib/helpers'
 
   let { id }: { id: string } = $props()
@@ -34,6 +34,10 @@
   let copiesRead = $state(false)
   let row = $state<IndexPlace | null>(null) // the index row: link back to the source, and all a reference place without per-place geometry has
   let missingRow = $state(false)             // the index lists the id, but its collection's file does not hold it
+  // a derived place (FAO high seas) is drawn as the one `via` feature it stands for (its row's `source_id`), highlighted;
+  // the rest of its layer only when that feature cannot be read (helpers.ts `derivedHighlight`)
+  let viaFeat = $state<PlaceFeature | null>(null)
+  let viaRead = $state<'none' | 'loading' | 'ok' | 'failed'>('none')
 
   // the layer under the map and its period, from the query (grammar.ts); the ERDDAP collections of the gazetteer for the picker
   const view = $derived(parseView(loc.search))
@@ -59,6 +63,12 @@
       const refOnly = !got.feature && !!got.row && manifest.layers.some((l) => l.slug === got.row!.collection && keepsGeometry(l))
       if (got.feature || refOnly) {
         feature = got.feature; status = 'ok'
+        const r = got.row
+        if (!got.feature && r?.source_id && manifest.layers.some((l) => l.collection === r.collection && l.kind === 'derived')) {
+          viaRead = 'loading'
+          findPlace(r.source_id).then((v) => { if (v.feature) { viaFeat = derivedHighlight(v.feature, r); viaRead = 'ok' } else viaRead = 'failed' })
+            .catch(() => { viaRead = 'failed' })
+        }
         findCopies(got.row!).then((c) => { copies = c }).catch(() => { copies = [] }).finally(() => { copiesRead = true })
       } else {
         status = 'missing'
@@ -78,7 +88,7 @@
   const url = $derived(files.parquet ?? '')
   const sourceUrl = $derived(String(row?.url ?? attrs.url ?? '') || '')
   const servedBy = $derived(feature?.served_by ? new URL(feature.served_by).host : '')
-  const sel = $derived(isRef && layer ? [{ slug: layer.slug, colour: null, opacity: null, width: null }] : [])
+  const sel = $derived(isRef && layer && viaRead !== 'ok' && viaRead !== 'loading' ? [{ slug: layer.slug, colour: null, opacity: null, width: null }] : [])
   const name = $derived(String(attrs.name ?? id))
   // the same title the prerendered shell carries (scripts/prerender-shells.mjs), the id until the place is read
   $effect(() => { document.title = placeTitle(status === 'ok' ? name : id) })
@@ -106,7 +116,7 @@
   const setSpeciesFilter = (v: { eov?: string | null; taxon?: string | null }) => navigate(loc.path + buildSearch(v, loc.search) + location.hash, { replace: true })
   const bbox = $derived(((feature?.bbox ?? row?.bbox) as Box | undefined) ?? null)
   // the bar's Atlas door opens the atlas on the place shown (App.svelte, navItems.ts)
-  $effect(() => { shown.place = status === 'ok' ? { id, name, bbox } : null })
+  $effect(() => { shown.place = status === 'ok' ? { id, name, bbox, drawn: !isRef } : null })
   onDestroy(() => { shown.place = null })
 </script>
 
@@ -147,7 +157,7 @@
       {#await import('../lib/PlacesMap.svelte')}
         <p class="muted">Loading the map…</p>
       {:then m}
-        <m.default highlight={feature} popups={false} selected={sel} layers={manifest.layers} fit={!feature && row ? row.bbox : null}
+        <m.default highlight={feature ?? viaFeat} popups={false} selected={sel} layers={manifest.layers} fit={!feature && row ? row.bbox : null}
           layerKey={feature ? view.layer : null} t={view.t} slicePlace={feature ? id : null} onlegend={(l) => { legend = l }} onprogress={(p) => { progress = p }} />
       {/await}
       {#if polygon && view.layer && progress?.stage}
@@ -229,10 +239,14 @@
 
     <h2>Use in</h2>
     <div class="row">
-      {#if layer}<a class="btn secondary" href={calcofiLink(layer.slug)} target="_blank" rel="noopener noreferrer">CalCOFI explore</a>{/if}
+      {#if layer && drawnElsewhere(layer)}
+        <a class="btn secondary" href={atlasHref(null, id, name, ATLAS_APP, bbox)} target="_blank" rel="noopener noreferrer">Atlas</a>
+        <a class="btn secondary" href={calcofiLink(layer.slug)} target="_blank" rel="noopener noreferrer">CalCOFI explore</a>
+      {/if}
       <a class="btn secondary" href={erddapLink(id)} target="_blank" rel="noopener noreferrer">erddap-places</a>
       <a class="btn secondary" href={withBase(`/?${layer ? `layers=${layer.slug}&` : ''}place=${id}`, BASE)}>This map</a>
     </div>
+    {#if layer && !drawnElsewhere(layer)}<p class="muted">{NOT_ELSEWHERE}</p>{/if}
 
     <h2>Downloads</h2>
     <ValuesDownload placeId={id} />

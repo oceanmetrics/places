@@ -4,7 +4,7 @@
   import { BASE, loadManifest, manifest } from '../lib/data.svelte'
   import { layerLabel } from '@oceanmetrics/places'
   import { layerPageTitle } from '../../scripts/shell-lib.mjs'
-  import { calcofiLink, collectionDir, collectionUrl, derivedLine, drawable, fmtDate, fmtN, fileLinks, layerPath, noFileLine, offersFiles, viaTitle, withBase } from '../lib/helpers'
+  import { calcofiLink, collectionDir, collectionUrl, derivedLine, drawable, drawnElsewhere, NOT_ELSEWHERE, fmtDate, fmtN, fileLinks, layerPath, noFileLine, offersFiles, viaTitle, withBase } from '../lib/helpers'
   import { currentSlug, movedUrl } from '../lib/oldLinks'
   import { navigate } from '../lib/router.svelte'
 
@@ -33,8 +33,9 @@
     <p class="muted"><code>{layer.slug}</code>{#if layer.authority} · {layer.authority}{/if}{#if layer.place_type} · {layer.place_type}{/if}</p>
     <div class="row">
       <a class="btn" href={withBase(`/?layers=${encodeURIComponent(layer.slug)}`, BASE)}>Add to map</a>
-      <a class="btn secondary" href={calcofiLink(layer.slug)} target="_blank" rel="noopener noreferrer">Use in CalCOFI explore</a>
+      {#if drawnElsewhere(layer)}<a class="btn secondary" href={calcofiLink(layer.slug)} target="_blank" rel="noopener noreferrer">Use in CalCOFI explore</a>{/if}
     </div>
+    {#if !drawnElsewhere(layer)}<p class="muted">{NOT_ELSEWHERE}</p>{/if}
 
     {#if layer.kind === 'derived'}
       <p class={drawable(layer, manifest.layers) ? 'muted' : 'notice'}>{derivedLine(layer, manifest.layers)}</p>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Layer } from '@oceanmetrics/places'
 import {
   authorityOf, calcofiLink, countLine, defaultColour, erddapLink, fmtDate, fmtN, fmtValue, geojsonSql,
-  DEFAULT_BASE, derivedLine, drawable, fileLinks, keepsGeometry, noFileLine, offersFiles, layerForPlace, matchRoute, navSearchTarget, queryOf, pieceProps, viaTitle, parquetUrl, placePath, sanitizeHtml, stacRoot, withBase,
+  DEFAULT_BASE, derivedHighlight, derivedLine, drawable, drawnElsewhere, fileLinks, keepsGeometry, noFileLine, offersFiles, layerForPlace, matchRoute, navSearchTarget, queryOf, pieceProps, viaTitle, parquetUrl, placePath, sanitizeHtml, stacRoot, withBase,
 } from './helpers'
 
 const L = (o: Partial<Layer>): Layer => ({
@@ -155,6 +155,24 @@ describe('derived layers', () => {
   it('says what draws the layer and that its geometry stays internal', () => {
     expect(derivedLine(hs, [via, hs])).toBe('Drawn by FAO major fishing areas; the geometry of these places stays internal.')
     expect(viaTitle(hs, [via, hs])).toBe('FAO major fishing areas')
+  })
+  it('a derived place is drawn as its one via feature, under its own id and name (FAOHS:47 as FAO:47)', () => {
+    const fao47 = { type: 'Feature' as const, id: 'FAO:47', collection: 'fao_major_areas', bbox: [-20, -50, 30, -6] as [number, number, number, number],
+      geometry: { type: 'Polygon' as const, coordinates: [[[-20, -50], [30, -50], [30, -6], [-20, -50]]] }, properties: { place_id: 'FAO:47', name: 'Atlantic, Southeast', f_code: '47' } }
+    const hl = derivedHighlight(fao47, { place_id: 'FAOHS:47', name: 'High seas, Atlantic, Southeast (FAO 47)', collection: 'fao_high_seas' })
+    expect(hl.id).toBe('FAOHS:47')
+    expect(hl.collection).toBe('fao_high_seas')
+    expect(hl.properties).toEqual({ place_id: 'FAOHS:47', name: 'High seas, Atlantic, Southeast (FAO 47)', f_code: '47' })
+    expect(hl.geometry).toBe(fao47.geometry)
+    expect(hl.bbox).toEqual([-20, -50, 30, -6])
+    // a row without a name keeps the via feature's
+    expect(derivedHighlight(fao47, { place_id: 'FAOHS:47', collection: 'fao_high_seas' }).properties.name).toBe('Atlantic, Southeast')
+  })
+  it('CalCOFI explore and the Atlas are offered only for a layer whose boundary they can read', () => {
+    expect(drawnElsewhere(hs)).toBe(false)
+    expect(drawnElsewhere(L({ slug: 'mr_eez', kind: 'raster' }))).toBe(false)
+    expect(drawnElsewhere(via)).toBe(true)
+    expect(drawnElsewhere(undefined)).toBe(false)
   })
   it('a missing via: listed, not drawable, one line says so, nothing throws', () => {
     expect(drawable(hs, [hs])).toBe(false)

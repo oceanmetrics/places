@@ -15,4 +15,11 @@ describe('the shared bar of this site (PLC-09, PLC-10)', () => {
     expect(items.filter((i: { id: string }) => i.id !== 'atlas')).toEqual(DEFAULT_ITEMS.filter((i) => i.id !== 'atlas'))
     expect(navItems(null)).toBeUndefined()
   })
+
+  it('a place the atlas cannot draw (a FAO high seas area) opens the atlas on its box, with no place it would not find', () => {
+    const items = JSON.parse(navItems({ id: 'FAOHS:47', name: 'High seas, Atlantic, Southeast (FAO 47)', bbox: [-20, -50, 30, -6], drawn: false })!)
+    const atlas = items.find((i: { id: string }) => i.id === 'atlas')
+    expect(atlas.href).toMatch(/\?map=5,-28,\d/)
+    expect(atlas.href).not.toContain('#pl=')
+  })
 })

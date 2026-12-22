@@ -10,8 +10,13 @@ export const CHANGES_HREF = 'https://oceanmetrics.io/alerts/'
 /** the site's Feedback link in the bar's second row, as the Dashboards app has one (a GitHub issue) */
 export const FEEDBACK_HREF = `${REPO_URL}/issues/new`
 
-/** the bar's `items` attribute: none (the defaults) with no place shown, else the defaults with the Atlas door on the place */
-export function navItems(place: { id: string; name: string; bbox: readonly number[] | null } | null): string | undefined {
+/**
+ * the bar's `items` attribute: none (the defaults) with no place shown, else the defaults with the Atlas door on the place;
+ * a place the atlas cannot draw (`drawn` false: a derived layer, its boundary internal) opens the atlas on its box alone,
+ * not on a place it would not find
+ */
+export function navItems(place: { id: string; name: string; bbox: readonly number[] | null; drawn?: boolean } | null): string | undefined {
   if (!place) return undefined
-  return JSON.stringify(DEFAULT_ITEMS.map((i) => (i.id === 'atlas' ? { ...i, href: atlasHref(null, place.id, place.name, i.href, place.bbox) } : i)))
+  const href = (app: string) => (place.drawn === false ? atlasHref(null, '', '', app, place.bbox) : atlasHref(null, place.id, place.name, app, place.bbox))
+  return JSON.stringify(DEFAULT_ITEMS.map((i) => (i.id === 'atlas' ? { ...i, href: href(i.href) } : i)))
 }
