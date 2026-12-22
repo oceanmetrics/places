@@ -2,6 +2,13 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.10.4 (2026-12-22)
+
+- A page left open over a deploy reloads itself once into the new build when it next loads a part whose file the deploy
+  removed, instead of failing with a 404 (`@oceanmetrics/nav` ^0.6.0, `@oceanmetrics/nav/fresh` `reloadOnStaleChunks()`,
+  called first in `main.ts`; it never reloads twice within a minute). GitHub Pages lets browsers keep the page for 10
+  minutes, so this was seen after deploys: the Dashboards' Map stuck on "Loading the map..." (2026-12-22).
+
 ## 0.10.3 (2026-12-22)
 
 - The data layer's rules come from `@oceanmetrics/map` ^0.7.0 and this site's copies are gone, with no change to what the page
