@@ -2,6 +2,22 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.9.4 (2026-12-22)
+
+- **The colour scale runs the width of the column, with its values at ticks, and a click changes the palette.** The
+  scale under the layer control was a 7rem bar with no values. It is now `@oceanmetrics/map` 0.5.0's `<om-ramp>`, the
+  element of the Dashboards Map and the Atlas: up to 40rem wide, ticks under its ends with the low and high values and the
+  units. A click opens the palettes: first those that suit the layer (its own, then viridis, cividis, plasma, magma,
+  inferno and gray for a magnitude), then **All palettes**, with a **Reversed** switch. The new colours fade in. The element
+  loads as a chunk of its own with the first layer drawn.
+- **`pal=`** in the query keeps the palette chosen (`grammar.ts` `PAL_PARAM`, `parsePal`, `withPal`; '' or none is the
+  layer's own) and is carried from page to page with the layer, its period and its depth (`CARRIED`). The map gives it to
+  the slot when it is made and on every change (`GridSlot.setRamp`). Copernicus Marine's tiles take it too, of the 19
+  palettes its server draws, reversed by its `inverse` option. The legend hands the scale the palette drawn, the layer's
+  own and those a server draws (`TilesLegend` `palette`, `defaultPalette`, `palettes`).
+- Size: a `scale` line of its own (8.2 kB of 10: the element, 5.5, and the ramps as data, 2.8, which the map shares);
+  without it the rest JS read 44.8 kB of 37. It reads 36.5. No other line was raised.
+
 ## 0.9.3 (2026-12-22)
 
 - The sea-ice rule of 0.9.2 is `@oceanmetrics/map`'s since map 0.4.3 (moved there so the Dashboards Map reads the same

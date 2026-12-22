@@ -17,5 +17,11 @@ declare namespace svelteHTML {
     'om-nav': import('svelte/elements').HTMLAttributes<HTMLElement> & {
       current?: string; theme?: 'light' | 'dark'; 'changes-href'?: string; 'search-href'?: string; 'collapse-at'?: string | number; items?: string; 'data-ga'?: string; 'data-ga-keep'?: string
     }
+    // the colour scale (@oceanmetrics/map/ramp, map 0.5.0)
+    'om-ramp': import('svelte/elements').HTMLAttributes<HTMLElement> & {
+      colors?: string; min?: number; max?: number; units?: string; ticks?: string | number; palette?: string; 'default-palette'?: string
+      palettes?: string; 'no-reverse'?: string; choose?: string; quiet?: boolean | string; marker?: number; 'marker-label'?: string; label?: string
+      onpalettechange?: (e: CustomEvent<{ palette: string }>) => void
+    }
   }
 }

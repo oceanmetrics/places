@@ -8,7 +8,7 @@
   // Copernicus Marine's tile layers, grouped by product (map/cmems.ts, a chunk of its own loaded with this control), with a
   // depth for a 3-D one (`lvl=`, metres), its months for the period, the product's DOI, its credit and a note on what tiles are not;
   // a grid a tile layer replaces is not listed (its links open the tiles).
-  import { buildSearch } from './grammar'
+  import { buildSearch, withPal } from './grammar'
   import { stepKind, type ErddapLayer, type GridProgress } from './map/gridLayer'
   import type { TilesLegend } from './map/cmems'
   import { atLabel, controlValue, FALLBACK_LABEL, fallbackLayer, hiddenCount, layerChoices, legendLine, loadGridBands, noDataLayers, sourceLinks, type GridBands, type PlaceFit } from './map/layerControl'
@@ -65,7 +65,14 @@
   }
   // the Dashboards' compare needs a layer sliced in the browser: none for Copernicus Marine's tiles
   const thenNow = $derived(layerKey && !tiles ? compareHref({ place: placeId, layer: layerKey, t: nowMonth(t ?? step?.day, current?.time), coll }) : null)
-  const gradient = $derived(legend?.ramp ? `linear-gradient(to right, ${legend.ramp.colors.join(', ')})` : '')
+  // the colour scale (@oceanmetrics/map's <om-ramp>, as on the Dashboards Map and the Atlas): the element is defined by a chunk
+  // of its own, loaded with the first layer drawn
+  const scale = $derived(legend?.ramp && !legend.problem ? legend.ramp : null)
+  $effect(() => { if (scale) import('@oceanmetrics/map/ramp/define').catch(() => {}) })
+  // the palette drawn when it is not the layer's own ('' is the layer's own); a choice goes into the query (`pal=`), which
+  // the map reads (PlacesMap) and carries from page to page
+  const drawnPal = $derived(legend?.palette && legend.palette !== legend.defaultPalette ? legend.palette : '')
+  const choosePal = (e: Event) => navigate(loc.path + withPal(loc.search, (e as CustomEvent<{ palette: string }>).detail.palette || null) + location.hash, { replace: true })
   const sources = $derived(tiles ? (cm && info ? cm.cmemsSources(info.product) : []) : layerKey && current ? sourceLinks(current) : [])
   // the default layer's server without the dataset: another sea surface temperature layer one press away
   const alt = $derived(fallbackLayer(layerKey, legend?.problem, layers))
@@ -122,8 +129,14 @@
   </div>
 {/if}
 {#if legend}
+  <!-- the scale across the column, its low and high values at ticks under its ends; a click changes the palette. `quiet`:
+       the legend line below says the range in words -->
+  {#if scale}
+    <om-ramp class="scale" quiet choose={legend.defaultPalette ? '' : undefined} colors={scale.colors.join(',')} min={scale.min} max={scale.max}
+      units={legend.units ?? ''} palette={drawnPal} default-palette={legend.defaultPalette ?? ''} palettes={legend.palettes?.join(',') ?? ''}
+      onpalettechange={choosePal}></om-ramp>
+  {/if}
   <p class="legend muted" aria-live="polite">
-    {#if gradient}<span class="ramp" style:background={gradient} aria-hidden="true"></span>{/if}
     <span>{legend.line ?? legendLine(legend, atLabel(t, step, kind), !!progress?.stage)}</span>
     {#if alt}<button class="btn small" type="button" onclick={() => set({ layer: alt, t: null })}>{FALLBACK_LABEL}</button>{/if}
   </p>
@@ -144,7 +157,7 @@
   .under label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--text-muted); min-width: 0; max-width: 100%; }
   .under select, .under input { max-width: min(100%, 28rem); padding: 6px 8px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); }
   .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 12.5px; margin: 6px 0 0; overflow-wrap: anywhere; }
-  .ramp { display: inline-block; width: 7rem; height: 10px; border-radius: 2px; box-shadow: 0 0 0 1px var(--border); flex: none; }
+  .scale { display: block; width: 100%; max-width: 40rem; margin: 8px 0 0; font-size: 12.5px; }
   .narrow { display: none; flex-direction: column; gap: 2px; font-size: 13px; color: var(--text-muted); max-width: 100%; }
   .pickbtn, .opt { font: inherit; font-size: 15px; text-align: left; padding: 8px; color: var(--text); background: none; border: 0; border-radius: 6px; }
   .pickbtn { border: 1px solid var(--border); background: var(--bg-card); }
