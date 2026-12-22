@@ -1,6 +1,6 @@
 // the step of a dataset's record that a period draws, in plain functions. loaded with the engine (gridSource.ts reads the
 // server's time axis and asks here), never in the page's first load.
-import type { StepPick } from './gridLayer'
+import type { StepPick } from '@oceanmetrics/map/layers'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10)

@@ -13,7 +13,7 @@ import { Engine, connectBrowser, fetchTimeExtent, lobeAxes, lobeMasks, patientFe
 import type { SliceSource } from '@oceanmetrics/engine'
 import { getPlace } from '@oceanmetrics/places'
 import { collectionOf } from '../indexRead'
-import { axisSteps, overBudget, type GridStage, type StepPick } from './gridLayer'
+import { axisSteps, overBudget, type GridStage, type StepPick } from '@oceanmetrics/map/layers'
 import { pickStep, stepWindow } from './gridStep'
 
 // every ERDDAP request of the slice asks again when the mirror drops it (@oceanmetrics/engine `patientFetch`:

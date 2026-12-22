@@ -6,15 +6,14 @@
 // an extent is a box, and most of these layers are global, so "meets the box" says little: the line says how many are
 // global. a check of where each layer has data (each collection's H3 cells against the place's H3 membership) waits on the
 // atlas collections' H3 twins.
-import type { ErddapLayer } from './map/gridLayer'
-import { isAuxVariable } from './map/gridLayer'
+import { boxesMeet, isAuxVariable, type Box, type ErddapLayer } from '@oceanmetrics/map/layers'
 import { store } from './storage'
 
 export const ATLAS_APP = 'https://oceanmetrics.io/atlas/'
 /** the atlas catalog on the storage host */
 export const ATLAS_CATALOG = store('atlas/catalog.json')
 
-export type Box = [number, number, number, number]
+export type { Box }
 
 export interface CoverLayer {
   /** the collection's id (the atlas's `c=`, or the ERDDAP dataset id) */
@@ -35,16 +34,7 @@ export interface Covering extends CoverLayer {
 
 // ---- boxes ----
 
-/** a box's longitudes as one interval on an unwrapped axis: a box crossing ±180 (west > east) runs past 180 */
-const lonSpan = (b: Box): [number, number] => (b[0] <= b[2] ? [b[0], b[2]] : [b[0], b[2] + 360])
-
-/** do two [w, s, e, n] boxes meet? either may cross ±180 (west > east) or be unwrapped (east beyond 180) */
-export function boxesMeet(a: Box, b: Box): boolean {
-  if (a[1] > b[3] || b[1] > a[3]) return false
-  const [a0, a1] = lonSpan(a), [b0, b1] = lonSpan(b)
-  if (a1 - a0 >= 360 || b1 - b0 >= 360) return true
-  return [-360, 0, 360].some((k) => a0 <= b1 + k && b0 + k <= a1)
-}
+// whether two boxes meet is `@oceanmetrics/map/layers`' `boxesMeet` since map 0.7.0 (moved from here with its tests)
 
 /** the extent runs round the globe and from pole to pole, give or take a cell */
 export const isGlobal = (b: Box | null): boolean => !!b && b[0] <= b[2] && b[2] - b[0] >= 359 && b[3] - b[1] >= 170

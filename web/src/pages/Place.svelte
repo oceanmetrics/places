@@ -12,7 +12,7 @@
   import { ATLAS_APP, atlasHref, type Box } from '../lib/layers'
   import type { TilesLegend } from '../lib/map/cmems'
   import { loadErddapLayers } from '../lib/map/erddapLayers'
-  import { gridKeyParts, stageLine, stepKind, type ErddapLayer, type GridProgress } from '../lib/map/gridLayer'
+  import { gridKeyParts, stageLine, stepKind, type ErddapLayer, type GridProgress } from '@oceanmetrics/map/layers'
   import { buildSearch, parseView } from '../lib/grammar'
   import { compareHref, DEFAULT_LAYER, EMPTY_LAYER_LINE, nowMonth, PAGE_ANCHORS, recordLayer } from '../lib/thenNow'
   import { handOver, movedPlace, movedUrl, takeOver } from '../lib/oldLinks'

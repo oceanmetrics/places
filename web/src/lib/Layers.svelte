@@ -3,7 +3,7 @@
   // box (layers.ts `layersCovering`, tested), each with its way in: the atlas opened on the collection with the place, or
   // this page's map with the layer under it. no rules here.
   import { atlasCoverHref, coverLine, erddapLayer, layersCovering, loadAtlasCollections, type Box, type CoverLayer, type Covering } from './layers'
-  import type { ErddapLayer } from './map/gridLayer'
+  import type { ErddapLayer } from '@oceanmetrics/map/layers'
   import { buildSearch } from './grammar'
   import { loc } from './router.svelte'
 

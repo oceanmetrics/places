@@ -1,28 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { atlasEncode, atlasHref, boxesMeet, childUrls, coverLine, erddapLayer, isGlobal, layersCovering, placeToken, type Box, type CoverLayer, atlasCoverHref } from './layers'
-import { toErddapLayer } from './map/gridLayer'
+import { atlasEncode, atlasHref, childUrls, coverLine, erddapLayer, isGlobal, layersCovering, placeToken, type Box, type CoverLayer, atlasCoverHref } from './layers'
+import { toErddapLayer } from '@oceanmetrics/map/layers'
 
 const CINMS: Box = [-120.6, 33.4, -118.9, 34.2]
 const PMNM: Box = [177.8, 19.4, 199.0, 31.8] // unwrapped, as the index writes it
-
-describe('boxes meet', () => {
-  it('in plain longitudes', () => {
-    expect(boxesMeet(CINMS, [-125, 30, -115, 40])).toBe(true)
-    expect(boxesMeet(CINMS, [-100, 20, -80, 30])).toBe(false)
-    expect(boxesMeet(CINMS, [-125, 40, -115, 50])).toBe(false)
-  })
-
-  it('across the antimeridian, unwrapped or crossing', () => {
-    expect(boxesMeet(PMNM, [-170, 20, -160, 30])).toBe(true) // the east part, at -165
-    expect(boxesMeet(PMNM, [170, 20, -170, 30])).toBe(true) // a crossing box (west > east)
-    expect(boxesMeet(PMNM, [-150, 20, -140, 30])).toBe(false)
-    expect(boxesMeet([175, 0, -175, 10], [-178, 5, -176, 6])).toBe(true)
-  })
-
-  it('a box round the globe meets every place', () => {
-    expect(boxesMeet(PMNM, [-180, -90, 180, 90])).toBe(true)
-  })
-})
 
 describe('the layers covering a place', () => {
   const layers: CoverLayer[] = [

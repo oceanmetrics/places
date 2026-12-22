@@ -4,7 +4,7 @@
 // TimeBar.svelte draws them and statsRead.ts reads the file; neither holds a rule. statuses are statistical: a value is
 // said relative to the place's own record, never as better or worse.
 import { LEGACY_SANCTUARIES_PREFIX, SANCTUARIES_PREFIX } from '@oceanmetrics/places/alias'
-import { stepDate } from './map/gridLayer'
+import { stepDate } from '@oceanmetrics/map/layers'
 
 // ---- days ----
 

@@ -20,7 +20,7 @@
   import { untrack } from 'svelte'
   import { page } from './cursor/page.svelte'
   import { buildSearch, parseSrc, SRC_PARAM } from './grammar'
-  import { gridKeyParts, gridTitle, stepDate, toErddapLayer, unitLabel, type ErddapLayer } from './map/gridLayer'
+  import { gridKeyParts, gridTitle, stepDate, toErddapLayer, unitLabel, type ErddapLayer } from '@oceanmetrics/map/layers'
   import { loc, navigate } from './router.svelte'
   import { findItem, latestStep, readCmemsSeries, readRecord, type RecordRead } from './statsRead'
   import { RECORD_LAYER } from './thenNow'

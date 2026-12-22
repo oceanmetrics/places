@@ -25,6 +25,7 @@
 //                                                `grid:` layer (https://coastwatch.pfeg.noaa.gov/erddap) or the Copernicus Marine
 //                                                product of a `cmems:` layer (GLOBAL_MULTIYEAR_PHY_001_030); absent = the
 //                                                gazetteer's own catalog, as before. read by the lazy map/urlLayer.ts, not here
+import { PAL_PARAM, parseLayerParam, parsePal, parsePeriod, parseSrc, SRC_PARAM } from '@oceanmetrics/map/layers'
 
 /** a layer of `layers=`; the colour, opacity and width are an old link's (read, never written by the app) */
 export interface LayerSel {
@@ -87,16 +88,10 @@ export function serializeLayers(ls: LayerSel[]): string {
   }).join(',')
 }
 
-const PERIOD = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/
-
-/** a period as `t=` takes it (a year, a month or a day), else null */
-export const parsePeriod = (v: string | null | undefined): string | null => (v && PERIOD.test(v.trim()) ? v.trim() : null)
-
-/** a slot key as `layer=` takes it: `<kind>:<id>[:<variable>]` with a known kind (`erddap:` is read as `grid:`; `cmems:` is Copernicus Marine's tiles), else null */
-export function parseLayerParam(v: string | null | undefined): string | null {
-  const m = /^(grid|cog|h3|cmems|erddap):([\w.-]+)(?::([\w.-]+))?$/.exec((v ?? '').trim())
-  return m ? `${m[1] === 'erddap' ? 'grid' : m[1]}:${m[2]}${m[3] ? `:${m[3]}` : ''}` : null
-}
+// the keys of the layer under the map (`layer=`, `t=`, `pal=`, `src=`, `lvl=`) are read by `@oceanmetrics/map/layers`' rules
+// since map 0.7.0 (moved from here with their tests, so the Atlas reads its links the same way); re-exported for this
+// site's modules
+export { parseLayerParam, parsePeriod }
 
 /** the seven EOV groups of the OBIS release's species lookup (`obis:species.eov.n` of the collection) */
 export const EOV_KEYS = ['fish', 'hardCorals', 'mangroves', 'marineMammals', 'seabirds', 'seagrasses', 'seaTurtles'] as const
@@ -138,14 +133,8 @@ export const CARRIED = ['proj', 'layer', 't', 'lvl', 'pal', 'src'] as const
 
 // ---- the palette of the layer under the map (`pal=`, web 0.9.4) ----
 
-/** the query parameter of the palette chosen on the scale under the map (<om-ramp>; `@oceanmetrics/map` ramp ids) */
-export const PAL_PARAM = 'pal'
-
-/** a palette id as the query carries it (`haline`, `balance_r`), else null: the layer's own */
-export function parsePal(v: string | null | undefined): string | null {
-  const s = (v ?? '').trim().toLowerCase()
-  return /^[a-z]{2,20}(_r)?$/.test(s) ? s : null
-}
+/** the query parameter of the palette chosen on the scale under the map (<om-ramp>; `@oceanmetrics/map` ramp ids) and its reading */
+export { PAL_PARAM, parsePal }
 
 /** the query with the palette set, or removed for the layer's own ('' or null) */
 export function withPal(search: string, id: string | null): string {
@@ -158,13 +147,8 @@ export function withPal(search: string, id: string | null): string {
 
 // ---- the source of a layer added from a URL (`src=`, web 0.10.2) ----
 
-export const SRC_PARAM = 'src'
-
 /** a source as `src=` takes it: an http(s) address (an ERDDAP server) or a product id (Copernicus Marine), else null */
-export function parseSrc(v: string | null | undefined): string | null {
-  const s = (v ?? '').trim()
-  return s.length <= 300 && (/^https?:\/\/[^\s"'<>]+$/.test(s) || /^[A-Z][A-Z0-9_]{5,80}$/.test(s)) ? s.replace(/\/+$/, '') : null
-}
+export { parseSrc, SRC_PARAM }
 
 /** the query with the layer's source set (null drops it), its address left readable */
 export function withSrc(search: string, src: string | null): string {
