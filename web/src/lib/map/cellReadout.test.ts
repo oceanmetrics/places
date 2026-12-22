@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cellNumber, cellWords, latLonText, shareText } from './cellReadout'
+import { cellNumber, cellWords, latLonText, shareText, tileCellLines } from './cellReadout'
 
 describe('the words of a clicked cell', () => {
   it('says the value with its unit, the step, the centre and the share inside the place', () => {
@@ -29,5 +29,27 @@ describe('the words of a clicked cell', () => {
     expect(latLonText(-12.5, 190)).toBe('12.5° S, 170° W')
     expect(latLonText(34.125, 120.375)).toBe('34.125° N, 120.375° E')
     expect(latLonText(24.58, -81.8300001)).toBe('24.58° N, 81.83° W')
+  })
+})
+
+describe('the words of a clicked point of Copernicus Marine\'s tiles', () => {
+  it('says the value with the unit, the month and depth drawn, the cell centre and where it comes from', () => {
+    expect(tileCellLines({ value: { value: 0.43251, units: 'mmol m-3', lat: 41.25, lon: 19.5 }, units: 'mmol/m³', month: '2026-11', level: 'at 6.44 m depth' })).toEqual([
+      '0.433 mmol/m³', 'in Nov 2026 · at 6.44 m depth', '41.25° N, 19.5° E', "the grid cell's value, from Copernicus Marine",
+    ])
+  })
+
+  it("falls back on the server's unit, and leaves out a level a 2-D field does not have", () => {
+    expect(tileCellLines({ value: { value: 25.3149, units: 'degrees_C', lat: -12.5, lon: 190 }, units: null, month: '2025-01', level: '' }).slice(0, 3))
+      .toEqual(['25.31 degrees_C', 'in Jan 2025', '12.5° S, 170° W'])
+  })
+
+  it('says a point with no value as that (land, or outside the record), still naming the month and depth', () => {
+    expect(tileCellLines({ value: null, units: 'mmol/m³', month: '2026-11', level: 'at the surface (0.49 m)' }))
+      .toEqual(['No value here', 'in Nov 2026 · at the surface (0.49 m)', 'land, or outside the record'])
+  })
+
+  it('says a server that did not answer, and how to ask again', () => {
+    expect(tileCellLines({ value: null, failed: true, units: null, month: null, level: '' })).toEqual(['Copernicus Marine did not answer', 'Click again to ask once more'])
   })
 })

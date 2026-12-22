@@ -2,6 +2,20 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.9.7 (2026-12-22)
+
+- **A click on Copernicus Marine's tiles gives the value there.** The tiles are images drawn by Copernicus Marine, so the
+  page asks its server (GetFeatureInfo) for the value at the point, at the month and depth on the map. The popup is the
+  one a grid's cell opens: the value with its unit, "in Nov 2026 · at 6.44 m depth", the grid cell's centre, and where the
+  value comes from; on land, "No value here". It stays on its point and asks again when the month or the depth changes.
+  Before, a click on these tiles did nothing.
+- **The depth is named wherever a Copernicus Marine series is.** The button says what it computes ("Compute the place's
+  mean at 6.44 m depth"), and so do the readout ("Place mean 0.55 mmol/m³ at 55.8 m depth"), the chart's caption and the
+  line when nothing is published at that depth.
+- **A new depth is computed on its own** once a series was computed for the layer and place: before, a change of depth
+  dropped the series and the button had to be pressed again, with no word of which depth it would read. Cancel stops it.
+  A depth computed earlier on the page comes back at once.
+
 ## 0.9.6 (2026-12-22)
 
 - `@oceanmetrics/map` 0.5.2: the colour scale under the map keeps its colours in Windows high contrast (forced colors) and

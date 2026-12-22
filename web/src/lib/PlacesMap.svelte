@@ -18,7 +18,7 @@
   import { placesBeforeId, styleCredit, styleFor } from './map/basemap'
   import { setupMap } from './map/setup'
   import { gridKind } from './map/gridKind'
-  import { cellWords } from './map/cellReadout'
+  import { cellWords, tileCellLines } from './map/cellReadout'
   import { copyOrSave, mapPicture, pictureCredit, pictureName } from './map/picture'
   import { periodLabel, stepDate, stepLabel, type GridProgress } from './map/gridLayer'
   import type { CmemsInfo, CmemsSlot, TilesLegend } from './map/cmems'
@@ -382,13 +382,15 @@
       }
       const interactive = () => m.getStyle().layers.filter((l) => l.id.startsWith('places:') && l.type !== 'raster').map((l) => l.id)
       // the layer under the map: a click on one of its cells pins the cell's popup, a click off them closes it
+      // Copernicus Marine's tiles are images: any point of them is asked of its server (GetFeatureInfo), land included
       m.on('click', (e) => {
         if (!slot) return
-        if (!cellUnder(e.lngLat.lng, e.lngLat.lat).cell) return unpin()
+        if (!tileSlot() && !cellUnder(e.lngLat.lng, e.lngLat.lat).cell) return unpin()
         pinned = { lng: e.lngLat.lng, lat: e.lngLat.lat }
+        tileShown = ''
         pinCell(m)
       })
-      if (!popups) m.on('mousemove', (e) => { m.getCanvas().style.cursor = slot && cellUnder(e.lngLat.lng, e.lngLat.lat).cell ? 'pointer' : '' })
+      if (!popups) m.on('mousemove', (e) => { m.getCanvas().style.cursor = tileSlot() ? 'crosshair' : slot && cellUnder(e.lngLat.lng, e.lngLat.lat).cell ? 'pointer' : '' })
       if (popups) {
         m.on('click', async (e) => {
           const ids = interactive()
@@ -436,7 +438,7 @@
     const pal = r?.ramp ? { palette: r.ramp(), defaultPalette: slotPalette ?? r.ramp(), palettes: r.palettes ?? null } : {}
     // a Copernicus Marine slot says its own line (the month drawn, the level, the server's colour scale, a month moved into
     // the record) and what its layer holds (months, depths, product), for the control and the time bar
-    onlegend?.(lg && cm ? { ...lg, ...pal, line: (slot as CmemsSlot).legendLine(t ? periodLabel(t) : null), info: tilesInfo } : lg ? { ...lg, ...pal } : null, slot?.credit ?? null)
+    onlegend?.(lg && cm ? { ...lg, ...pal, line: (slot as CmemsSlot).legendLine(t ? periodLabel(t) : null), level: (slot as CmemsSlot).level(), info: tilesInfo } : lg ? { ...lg, ...pal } : null, slot?.credit ?? null)
     if (map) pinCell(map)
   }
 
@@ -452,16 +454,46 @@
     const lg = g?.legend()
     return lg && !lg.problem ? { cell: g?.cellAt?.(lng, lat) ?? null, units: lg.units ?? null } : { cell: null, units: null }
   }
-  const unpin = () => { cellPop?.remove(); cellPop = null; pinned = null }
+  const unpin = () => { cellPop?.remove(); cellPop = null; pinned = null; tileShown = '' }
+  /** the slot under the map when it is Copernicus Marine's tiles (drawn by its server, so a value is asked of it) */
+  const tileSlot = (): CmemsSlot | null => {
+    const s = slot as (LayerSlot & Partial<CmemsSlot>) | null
+    return s?.serverDrawn && typeof s.valueAt === 'function' ? (s as CmemsSlot) : null
+  }
   /** the popup of the pinned cell, written again from the slice now drawn (not while the next one is on its way) */
   function pinCell(m: MlMap) {
     if (!pinned || slicing) return
+    const ts = tileSlot()
+    if (ts) return void pinTile(m, ts, pinned)
     const { cell, units } = cellUnder(pinned.lng, pinned.lat)
     if (!cell) return unpin()
     const w = cellWords({ cell, units, when: shownStep })
+    showPop(m, pinned, [['strong', w.value], ['span', w.when ? `on ${w.when}` : ''], ['span', w.where], ['span', w.share]])
+  }
+  // the point of the tiles shown in the popup, its month and depth: the legend speaks often (a palette, the tiles loading), a
+  // new value is asked only when one of those changed
+  let tileShown = ''
+  let tileSeq = 0
+  /** the value of Copernicus Marine's tiles at the pinned point, at the month and depth drawn, asked of its server */
+  async function pinTile(m: MlMap, s: CmemsSlot, at: { lng: number; lat: number }) {
+    const month = s.drawn()?.month ?? null, level = s.level()
+    const key = `${at.lng},${at.lat}|${month}|${level}`
+    if (key === tileShown) return
+    tileShown = key
+    const mine = ++tileSeq
+    const words = (value: Parameters<typeof tileCellLines>[0]['value'], failed = false) =>
+      tileCellLines({ value, failed, units: s.legend()?.units ?? null, month, level })
+    if (!cellPop) showPop(m, at, [['span', 'Asking Copernicus Marine for the value here…']])
+    let lines: string[]
+    try { lines = words(await s.valueAt(at.lng, at.lat)) } catch { lines = words(null, true); tileShown = '' }
+    if (mine !== tileSeq || pinned !== at || tileSlot() !== s) return
+    showPop(m, at, lines.map((text, i) => [i ? 'span' : 'strong', text] as const))
+  }
+  /** the cell popup at a point: its lines, the first one strong */
+  function showPop(m: MlMap, at: { lng: number; lat: number }, lines: readonly (readonly ['strong' | 'span', string])[]) {
     const box = document.createElement('div')
     box.className = 'cell-pop'
-    for (const [tag, text] of [['strong', w.value], ['span', w.when ? `on ${w.when}` : ''], ['span', w.where], ['span', w.share]] as const) {
+    for (const [tag, text] of lines) {
       if (!text) continue
       const el = document.createElement(tag)
       el.textContent = text
@@ -472,7 +504,7 @@
       pop = cellPop = new Popup({ maxWidth: '260px', closeOnClick: false })
       pop.on('close', () => { cellPop = null; pinned = null })   // its own close button
     }
-    pop.setLngLat([pinned.lng, pinned.lat]).setDOMContent(box)
+    pop.setLngLat([at.lng, at.lat]).setDOMContent(box)
     if (!pop.isOpen()) pop.addTo(m)
   }
   const heard = (p: GridProgress) => {
