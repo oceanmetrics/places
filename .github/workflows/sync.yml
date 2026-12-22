@@ -205,7 +205,8 @@ jobs:
         run: |
           # reference collections (a `reference:` or `display:` block: no public parquet) have no membership; their index
           # rows come from the private copies publish_collections.sh keeps in ~/data/oceanmetrics/places-internal
-          # (build_index.py --internal). `download: false` collections (mr_*, fao_high_seas) are ordinary vector rows here
+          # (build_index.py --internal; a published parquet wins over an internal copy since 0.4.4). `download: false`
+          # collections (mr_*, fao_high_seas) are ordinary vector rows here
           isref() { python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("gazetteer:reference") else 1)' "catalog/staging/$1/collection.json"; }
           slugs=$(for b in ${{ steps.build.outputs.built }}; do s=${b%%:*}; isref "$s" || echo "--slug $s"; done)
           lj="$RUNNER_TEMP/layers.json"

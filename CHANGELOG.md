@@ -4,6 +4,16 @@ What the gazetteer build publishes and the checks around it (`build.py`, `gazett
 `@oceanmetrics/places` client has its own changelog in oceanmetrics/platform `packages/places`; `web/` and `worker/` are
 their own npm packages.
 
+## 0.4.4 (2026-12-22)
+
+- **The index prefers a published parquet to an internal copy.** `build_index.py` `merge_sources` read a collection from
+  the build machine's private copy (`PLACES_INTERNAL`) before its published file, so the ten Marine Regions `mr_*` rows
+  came from their internal 1.0.x copies, and the next sync would have put `fao_high_seas` back to its internal 1.0.0
+  rows after its 1.1.0 publish. The order is now: a local staged build, else the published parquet, else the internal
+  copy, which fills only a collection with no published parquet (a `reference:` or `display:` one). On the owner's
+  decision (2026-12-22); the `mr_*` index rows move to their published files at the next index build. Regression test
+  `test_published_parquet_wins_over_an_internal_copy`.
+
 ## 0.4.3 (2026-12-22)
 
 - **`fao_high_seas` 1.1.0: an ordinary derived collection in the `download: false` tier, with PMTiles of its own.** The
