@@ -2,6 +2,11 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.9.6 (2026-12-22)
+
+- `@oceanmetrics/map` 0.5.2: the colour scale under the map keeps its colours in Windows high contrast (forced colors) and
+  in print, where browsers otherwise drop background colours; its edge and marker take the system's colours.
+
 ## 0.9.5 (2026-12-22)
 
 - `@oceanmetrics/map` 0.5.1: the legend line of a Copernicus Marine layer names its palette in words ("viridis, reversed",
