@@ -198,7 +198,7 @@
       <Species placeId={id} {name} eov={view.eov} taxon={view.taxon} onfilter={setSpeciesFilter} geometry={feature && /Polygon$/.test(feature.geometry?.type ?? '') ? feature.geometry as never : null} {bbox} {targets} coll={ownColl} {collTitle} t={view.t} {layerGrain} />
     {/if}
 
-    <Layers placeId={id} {name} {bbox} {erddap} />
+    <Layers placeId={id} {name} {bbox} {erddap} drawn={!isRef} />
 
     {#if copiesRead}<Reports placeId={id} {name} {placeColls} />{/if}
 

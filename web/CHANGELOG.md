@@ -2,6 +2,14 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.9.10 (2026-12-22)
+
+- **"Layers that cover this place" no longer sends a FAO high seas place to the Atlas by name.** On a place of a derived
+  layer (High Seas by FAO Major Fishing Area, its boundary internal) each atlas collection opened the Atlas with that
+  place, which it cannot find; it now opens the collection on the place's box ("Open in the atlas here"), as "Use in"
+  and the bar's Atlas door already did since 0.9.8 (`atlasCoverHref`, `layers.ts`). Found by a sweep of all 51 layers.
+- The first load's budget is 173 kB (was 172): it read 171,987 B with 0.9.9's wiring of the bar's suggestions and this fix.
+
 ## 0.9.9 (2026-12-22)
 
 - **The top bar's "Search places" suggests places as you type** (`@oceanmetrics/nav` 0.5.0), from the same search as the

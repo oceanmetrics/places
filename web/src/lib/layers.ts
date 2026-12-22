@@ -136,6 +136,13 @@ export function atlasHref(collectionId: string | null, placeId: string, name = '
   return `${app}${query ? `?${query}` : ''}${tok ? '#' + new URLSearchParams({ pl: tok }).toString() : ''}`
 }
 
+/**
+ * the atlas on a collection that covers a place ("Layers that cover this place"): with the place when the atlas can draw it, else
+ * on the place's box alone (`drawn` false: a derived layer's place, its boundary internal, which the atlas would not find)
+ */
+export const atlasCoverHref = (collectionId: string, place: { id: string; name: string; bbox: readonly number[] | null; drawn: boolean }, app = ATLAS_APP): string =>
+  place.drawn ? atlasHref(collectionId, place.id, place.name, app, place.bbox) : atlasHref(collectionId, '', '', app, place.bbox)
+
 // ---- the collections ----
 
 interface StacLike {

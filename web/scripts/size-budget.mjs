@@ -52,7 +52,10 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // its own); 8.2 kB, about 1.2x. without its line rest JS read 44.8 kB of 37; no other line raised
 // added 2026-12-22 with 0.9.9: suggest 3 kB, the bar's place suggestions (@oceanmetrics/nav 0.5.0's `./suggest` with lib/navSuggest.ts, a
 // lazy chunk loaded after the first paint; 2.3 kB as the platform measures it). without its line rest JS read 38.5 kB of 37; no other line raised
-const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 37_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500, arco: 13_000, scale: 10_000, suggest: 3_000 }   // bytes, gzip
+// entry 172 -> 173 kB on 2026-12-22 (0.9.10): the bar's suggestions wiring (0.9.9, +0.3 kB, the module itself lazy) and the covering
+// layers' atlas link on the box for a derived place (0.9.10) read 171,987 B of 172,000; 1 kB for the place colouring's and the URL layer's
+// wiring, whose code is lazy
+const BUDGET = { jsEntry: 173_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 37_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500, arco: 13_000, scale: 10_000, suggest: 3_000 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))
