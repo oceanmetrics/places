@@ -2,6 +2,18 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.9.8 (2026-12-22)
+
+- **A FAO high seas place's page shows that place, not the whole layer.** The 18 places of High Seas by FAO Major Fishing
+  Area keep their geometry internal and are drawn by the FAO area each stands for. Their page drew every FAO area, with
+  none highlighted; it now reads the one area (FAOHS:47 is drawn as FAO:47), highlights it and frames it. The whole layer
+  is drawn only when that area cannot be read. The other 50 layers were not affected: their pages highlight the place
+  from its own boundary.
+- **"Use in" has the Atlas**, opened on the place (its box, and the place in the Atlas's list), beside CalCOFI explore.
+- On a layer whose boundaries stay internal (the FAO high seas), "Use in" offers neither CalCOFI explore nor the Atlas,
+  which would open with nothing drawn, and one line says why; the layer page leaves out its CalCOFI explore link the same
+  way, and the bar's Atlas door opens the Atlas on the place's box, with no place it would not find.
+
 ## 0.9.7 (2026-12-22)
 
 - **A click on Copernicus Marine's tiles gives the value there.** The tiles are images drawn by Copernicus Marine, so the

@@ -1,5 +1,5 @@
 // pure helpers shared by the pages (kept free of the DOM and the map so they are unit-tested)
-import { isDerived, layerLabel, viaLayer, type DerivedPiece, type Layer } from '@oceanmetrics/places'
+import { isDerived, layerLabel, viaLayer, type DerivedPiece, type Layer, type PlaceFeature } from '@oceanmetrics/places'
 import { store } from './storage'
 
 export const DEFAULT_BASE = store('gazetteer/')
@@ -252,6 +252,26 @@ export function derivedLine(layer: Layer, layers: Layer[]): string {
     ? `Drawn by ${via}; the geometry of these places stays internal.`
     : `Not drawn: it is drawn by ${via}, which is not published yet.`
 }
+
+/**
+ * a derived place on its own page, drawn as the one `via` feature it stands for (its index row's `source_id`: FAOHS:47 is
+ * drawn as FAO:47): that feature's boundary under the derived place's id, name and collection, so the map highlights the
+ * one area and frames it, and the picture of the map is named for the place. the rest of the derived layer is not drawn
+ * (Ben 2026-12-22: the page showed every high seas area at once, none highlighted)
+ */
+export function derivedHighlight(via: PlaceFeature, place: { place_id: string; name?: string | null; collection: string }): PlaceFeature {
+  return { ...via, id: place.place_id, collection: place.collection, properties: { ...via.properties, place_id: place.place_id, name: place.name ?? via.properties?.name ?? place.place_id } }
+}
+
+/**
+ * can another app draw a place of this layer from its geometry (CalCOFI explore's `layers=`, the Atlas's boundaries)? not
+ * a layer whose geometry stays internal (a derived one) or is the publisher's own tiles (a raster one): those apps would
+ * open with nothing drawn. erddap-places and this site's own map are not asked: they draw it as this site does
+ */
+export const drawnElsewhere = (layer: Pick<Layer, 'kind'> | undefined): boolean => !!layer && !keepsGeometry(layer)
+
+/** the line in place of the links to CalCOFI explore and the Atlas on a layer whose geometry they cannot read */
+export const NOT_ELSEWHERE = 'CalCOFI explore and the Atlas draw a place from its boundary, which stays internal for this layer, so they are not offered here.'
 
 /** the popup / pick properties of a clicked `via` feature shown as the derived place it stands for. */
 export function pieceProps(piece: DerivedPiece, layer: Layer): Record<string, unknown> {
