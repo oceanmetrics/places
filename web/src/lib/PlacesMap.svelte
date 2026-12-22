@@ -9,7 +9,7 @@
   // the month of `t` and the query's `lvl` (metres down), map/cmems.ts, a lazy chunk) mounted under the land mask; a link to a grid a
   // tile layer replaces is rewritten to that layer (`gridToCmems`, with `replaceState`). a layer added from a URL (web 0.10.2)
   // has its source beside its key (`src=`): a grid is read from that ERDDAP at the query's `lvl` (map/urlLayer.ts), a tile
-  // layer's product is read and registered before its slot is made (map/cmems.ts `ensureProduct`). what is the
+  // layer's product is read and registered before its slot is made (map/cmems.ts `ensureCmemsProduct`). what is the
   // basemap's is the layer ids of the style set (`basemapLayerIds`); a theme flip carries every other layer into the next
   // style (`carryLayers`), then the place layers go back under the names.
   import { Map as MlMap, NavigationControl, Popup, ScaleControl } from 'maplibre-gl'
@@ -22,9 +22,9 @@
   import { placesBeforeId, styleCredit, styleFor } from './map/basemap'
   import { setupMap } from './map/setup'
   import { gridKind } from './map/gridKind'
-  import { cellWords, tileCellLines } from './map/cellReadout'
+  import { cellWords, tileCellLines } from '@oceanmetrics/map/layers'
   import { copyOrSave, mapPicture, pictureCredit, pictureName } from './map/picture'
-  import { periodLabel, stepDate, stepLabel, type GridProgress } from './map/gridLayer'
+  import { periodLabel, stepDate, stepLabel, type GridProgress } from '@oceanmetrics/map/layers'
   import type { CmemsInfo, CmemsSlot, TilesLegend } from './map/cmems'
   import { buildSearch, PAL_PARAM, parsePal, parseSrc, parseView, SRC_PARAM, type LayerSel, type Projection } from './grammar'
   import { drawable, layerPath, pieceProps, sanitizeHtml, withBase, fmtDate, placePath } from './helpers'

@@ -1,7 +1,7 @@
-// the `grid` slot's slice as the place page hears it: what it is doing (gridLayer.ts `GridProgress`), the step it draws,
+// the `grid` slot's slice as the place page hears it: what it is doing (`@oceanmetrics/map/layers` `GridProgress`), the step it draws,
 // and the instant it asks the engine for. the map package and the lazy engine chunk are stand-ins: no MapLibre, no DuckDB.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { GridProgress } from './gridLayer'
+import type { GridProgress } from '@oceanmetrics/map/layers'
 
 const asked: (string | null)[] = []      // the periods the time axis was asked for
 const sliced: (string | null)[] = []     // the instants the engine was asked to slice

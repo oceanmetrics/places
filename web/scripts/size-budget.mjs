@@ -66,6 +66,7 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // lazy root; 8.0 kB: JS 6.9, CSS 1.1). no other line raised. the entry 172.05 -> 172.63 kB: the places client 0.8.0 (+0.29 kB, its paint
 // rules) and the wiring (+0.29 kB, with the Docs page's grammar). one root on purpose: a second root of the rules alone moved the client
 // out of the entry (+1.2 kB)
+// 0.10.3 (2026-12-22): the data layer's rules from @oceanmetrics/map/layers (map 0.7.0); no budget changed, the entry 0.29 kB smaller.
 // added 2026-12-22 with 0.10.2: url 6.5 kB, a layer added from a URL (map/urlLayer.ts: the paste rules of @oceanmetrics/map 0.6.0 and
 // the engine 0.4.0's ERDDAP info reader, 5.4 kB, about 1.2x); the engine's JSONP and patient fetches it shares with the grid slice
 // stay on the engine line. rest JS 37 -> 40 kB: the paste form is part of the control under the map's chunk (+1.9 kB with the

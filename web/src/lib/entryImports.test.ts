@@ -60,6 +60,9 @@ describe('staticImports: what the bundler follows into the same chunk', () => {
   })
 })
 
+/** the data layer's rules (map 0.7.0): the one part of the map package the first load may take (the grids' list, the key, the words) */
+const LAYER_RULES_PKG = '@oceanmetrics/map/layers'
+
 describe('the first load', () => {
   const { files, packages } = firstLoad(resolve(SRC, 'main.ts'))
   const names = [...files].map((f) => f.slice(SRC.length + 1))
@@ -70,11 +73,14 @@ describe('the first load', () => {
   })
   it('never imports the slot factory, the engine or the map package (regression: 2026-12-20, the deploy failed on entry JS)', () => {
     expect(names.filter((n) => /^lib\/map\/(gridKind|gridSource|gridStep)\.ts$/.test(n) || n === 'lib/PlacesMap.svelte')).toEqual([])
-    expect([...packages].filter((p) => /^(@oceanmetrics\/(map|engine)|maplibre-gl|@duckdb\/|apache-arrow)/.test(p))).toEqual([])
+    expect([...packages].filter((p) => /^(@oceanmetrics\/(map|engine)|maplibre-gl|@duckdb\/|apache-arrow)/.test(p) && p !== LAYER_RULES_PKG)).toEqual([])
+  })
+  it('takes the layer\'s rules from `@oceanmetrics/map/layers` and nothing else of the map package (map 0.7.0: plain rules moved from this site, no MapLibre, no slot)', () => {
+    expect([...packages].filter((p) => p.startsWith('@oceanmetrics/map'))).toEqual([LAYER_RULES_PKG])
   })
   it('never imports the Copernicus Marine tile kind: a lazy chunk with its own size line (0.5.0)', () => {
     expect(names.filter((n) => n === 'lib/map/cmems.ts')).toEqual([])
-    expect([...packages].filter((p) => p.startsWith('@oceanmetrics/map'))).toEqual([])
+    expect([...packages].filter((p) => p.startsWith('@oceanmetrics/map') && p !== LAYER_RULES_PKG)).toEqual([])
   })
   it('never imports the place picker\'s rules, the search or the layer tree: lazy chunks with their own size line (0.6.0)', () => {
     expect(names.filter((n) => n === 'lib/searchIndex.ts' || n === 'lib/layerTree.ts')).toEqual([])

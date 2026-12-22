@@ -2,6 +2,18 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.10.3 (2026-12-22)
+
+- The data layer's rules come from `@oceanmetrics/map` ^0.7.0 and this site's copies are gone, with no change to what the page
+  shows or does: the grids' catalog entry, the "Layer under the map" choices and what fits a place, the period, legend and
+  "Data:" words, the link keys (`layer=`, `t=`, `pal=`, `src=`, `lvl=`), the readers of a layer added from a URL and the cell
+  readout are `@oceanmetrics/map/layers`; the Copernicus Marine control's rules (a product read once and registered, its menu,
+  its months and depths, the depth select, the sources) are `@oceanmetrics/map/cmems`. The Atlas takes the same rules for its
+  Data layer. Removed: `map/gridLayer.ts`, `map/cellReadout.ts` and the moved parts of `map/layerControl.ts`, `map/urlLayer.ts`,
+  `map/cmems.ts`, `grammar.ts` and `layers.ts`, with their tests (now the package's).
+- The first load may import `@oceanmetrics/map/layers` and nothing else of the map package (`entryImports.test.ts`); it is
+  0.29 kB smaller (172,518 B of 173,000, as the deploy builds). No budget changed.
+
 ## 0.10.2 (2026-12-22)
 
 - **Add a layer from a URL.** Under the place map's layer control, **Add a layer from a URL** opens a box for the address of any

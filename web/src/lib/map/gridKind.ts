@@ -4,14 +4,14 @@
 // a layer added from a URL (`src=`, web 0.10.2) the dataset's info from its own server, read with the route that answered
 // (map/urlLayer.ts, a lazy chunk), at the level of the query's `lvl=`; the engine, DuckDB-WASM and the place polygon arrive
 // with the first slice (gridSource.ts, a lazy chunk). the rules (the choices, the budget, the title, the legend line, the
-// credit) are gridLayer.ts.
+// credit) are `@oceanmetrics/map/layers`' (map 0.7.0, moved from this site's gridLayer.ts).
 import { defaultRampFor, gridSlot } from '@oceanmetrics/map'
 import type { LayerSlot, LayerSpec, SlotOptions } from '@oceanmetrics/map'
 import { loadErddapLayer } from './erddapLayers'
-import { gridCredit, gridTitle, gridVia, periodOf, problemText, stepKind, toErddapLayer, unitLabel, withRetries, type GridProgress, type GridStage, type StepPick } from './gridLayer'
+import { gridCredit, gridTitle, gridVia, periodOf, problemText, stepKind, toErddapLayer, unitLabel, withRetries, type GridProgress, type GridStage, type StepPick } from '@oceanmetrics/map/layers'
 import type { GridSource } from './gridSource'
 
-/** the pause before a dropped request is asked again (grows with each try: gridLayer.ts `withRetries`) */
+/** the pause before a dropped request is asked again (grows with each try: `@oceanmetrics/map/layers` `withRetries`) */
 export const RETRY_MS = 1500
 
 /**

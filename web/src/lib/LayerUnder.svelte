@@ -1,26 +1,31 @@
 <script lang="ts">
   // the "Layer under the map" control of the place page: the select (none, then each variable of the gazetteer's gridded
-  // ERDDAP collections, map/layerControl.ts `layerChoices`), the period (a month on a monthly layer, else a day; with
+  // ERDDAP collections, `@oceanmetrics/map/layers` `layerChoices`), the period (a month on a monthly layer, else a day; with
   // none asked it shows the step drawn, the record's last), the legend line with the ramp, and where the data is. it
   // writes `layer=` and `t=` into the query (grammar.ts); the map reads them back. beside the period, "Then vs Now"
   // opens the indicators Map at the place with compare on (thenNow.ts `compareHref`). no rules here. Place.svelte loads
-  // it once a polygon place is shown, so it and layerControl.ts stay out of the page's first load. after the grids come
+  // it once a polygon place is shown, so it and the control's rules stay out of the page's first load. after the grids come
   // Copernicus Marine's tile layers, grouped by product (map/cmems.ts, a chunk of its own loaded with this control), with a
   // depth for a 3-D one (`lvl=`, metres), its months for the period, the product's DOI, its credit and a note on what tiles are not;
   // a grid a tile layer replaces is not listed (its links open the tiles).
   // "Add a layer from a URL" (web 0.10.2) opens a form (UrlLayerForm.svelte) for any ERDDAP griddap dataset or Copernicus
   // Marine product; once drawn, its variables head the menu under its title and server (`src=` beside `layer=`), with its
   // depths, its Data links and a line that says where it is read and that it is not ours. the readers and their rules are
-  // map/urlLayer.ts, a lazy chunk (the `url` size line) handed this page's rules; the form is part of this control's chunk,
-  // not a root of its own (one moved the places client out of the entry, +1.5 kB).
+  // map/urlLayer.ts, a lazy chunk (the `url` size line) handed the rules (`LAYER_RULES`); the form is part of this control's
+  // chunk, not a root of its own (one moved the places client out of the entry, +1.5 kB). the control's rules and words are
+  // `@oceanmetrics/map/layers`' since map 0.7.0 (moved from this site, shared with the Atlas); map/layerControl.ts keeps this
+  // page's own (the place's metrics, the bands once a page, the default's fallback).
   import { untrack } from 'svelte'
   import UrlLayerForm from './UrlLayerForm.svelte'
   import { buildSearch, parseSrc, SRC_PARAM, withPal, withSrc } from './grammar'
-  import { gridKeyParts, hostOf, isAuxVariable, stepKind, toErddapLayer, type ErddapLayer, type GridProgress } from './map/gridLayer'
+  import {
+    atLabel, controlValue, gridKeyParts, hiddenCount, hostOf, LAYER_RULES, layerChoices, legendLine, sourceLinks, stepKind,
+    type ErddapLayer, type GridBands, type GridProgress, type PlaceFit,
+  } from '@oceanmetrics/map/layers'
   import type { TilesLegend } from './map/cmems'
   import type { CmemsProductRead } from '@oceanmetrics/map/cmems'
   import type { UrlLayer } from './map/urlLayer'
-  import { atLabel, controlValue, FALLBACK_LABEL, fallbackLayer, hiddenCount, layerChoices, legendLine, loadGridBands, noDataLayers, sourceLinks, variableLabel, type GridBands, type PlaceFit } from './map/layerControl'
+  import { FALLBACK_LABEL, fallbackLayer, loadGridBands, noDataLayers } from './map/layerControl'
   import { readCatalog } from './indicators'
   import type { Box } from './layers'
   import { loc, navigate } from './router.svelte'
@@ -28,7 +33,7 @@
 
   let { layers, layerKey, t, legend, placeId, coll = null, progress = null, bbox = null }: {
     layers: ErddapLayer[]; layerKey: string | null; t: string | null; legend: TilesLegend | null; placeId: string; coll?: string | null
-    /** the place's box: only the layers whose extent can reach it are offered (layerControl.ts `fits`) */
+    /** the place's box: only the layers whose extent can reach it are offered (`@oceanmetrics/map/layers` `fits`) */
     bbox?: Box | null
     /** the slice as it loads (PlacesMap `onprogress`): the step it draws and the record's last day as the server has it */
     progress?: GridProgress | null
@@ -50,8 +55,8 @@
   let adding = $state(false)
   let url = $state<typeof import('./map/urlLayer') | null>(null)
   $effect(() => { if ((srcQ || adding) && !url) import('./map/urlLayer').then((m) => { url = m }).catch(() => {}) })
-  // the page's own rules, handed to the lazy chunk (it imports none of the first load's modules)
-  const rules = { toErddapLayer, isAuxVariable, variableLabel, hostOf }
+  // the rules handed to the lazy chunk (it imports none of them: `@oceanmetrics/map/layers` LAYER_RULES)
+  const rules = LAYER_RULES
   const ls = $derived(url ? url.layerSrc(layerKey, srcQ) : null)
   const lsKey = $derived(ls ? (ls.kind === 'erddap' ? `${ls.base}|${gridKeyParts(layerKey)?.id ?? ''}` : ls.product) : '')
   // the dataset read from its ERDDAP, or the product read from Copernicus Marine (each once a page)
@@ -65,10 +70,10 @@
     if (!k || !s || !m) return
     let dead = false
     if (s.kind === 'erddap') m.loadUrlLayer(s.base, id, rules).then((u) => { if (!dead) added = u }).catch(() => {})
-    else if (c) c.ensureProduct(s.product).then((r) => { if (!dead) product = r }).catch(() => {})
+    else if (c) c.ensureCmemsProduct(s.product).then((r) => { if (!dead) product = r }).catch(() => {})
     return () => { dead = true }
   })
-  const extra = $derived(added && url ? url.urlChoices(added, rules) : product && cm ? cm.productMenu(product) : [])
+  const extra = $derived(added && url ? url.urlChoices(added, rules) : product && cm ? cm.cmemsProductMenu(product) : [])
   const listed = $derived(cm ? cm.cmemsMenu(layerChoices(grids, layerKey, fit), bbox, layerKey) : layerChoices(grids, layerKey, fit))
   // the layer added from a URL heads the menu (after none), in place of its "From the link" entry
   const choices = $derived(extra.length ? [listed[0], ...extra, ...listed.slice(1).filter((c) => !extra.some((e) => e.value === c.value))] : listed)
