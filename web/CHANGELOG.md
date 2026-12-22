@@ -2,6 +2,11 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.9.5 (2026-12-22)
+
+- `@oceanmetrics/map` 0.5.1: the legend line of a Copernicus Marine layer names its palette in words ("viridis, reversed",
+  not the server's style `cmap:viridis,inverse`) and says the range is the one Copernicus Marine sets.
+
 ## 0.9.4 (2026-12-22)
 
 - **The colour scale runs the width of the column, with its values at ticks, and a click changes the palette.** The
