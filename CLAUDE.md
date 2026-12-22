@@ -106,7 +106,8 @@ filename, names the collection. `pipeline.build_layer` then runs per slug:
    found by file name on CalCOFI's Station Positions page, `page` / `file` / `core_file`, since calcofi.org serves them
    from a dated `/system/files/<yyyy-mm>/` folder; `url` / `core_url` are the links found last, the fallback), `derive` in `derive.py` (a collection
    computed from other collections' built parquet, read from `PLACES_INTERNAL` then `PLACES_STAGING`; `op: intersect` of two
-   inputs, slivers under `min_area_km2` dropped and listed; `fao_high_seas`, see AGENTS.md `display`), `onms_gis_page`
+   inputs, slivers under `min_area_km2` dropped and listed; `fao_high_seas`, a `download: false` vector collection since
+   2026-12-22, see AGENTS.md "Distribution tiers"), `onms_gis_page`
    in `onms.py` (`noaa_sanctuaries`: NOAA ONMS's GIS data page, one zipped shapefile per sanctuary; the page's zip links
    must equal the config's `sites` table or the build fails naming the file; a feature carries its own `source_url`,
    `data_last_edit` and `wkb`, the row's geometry byte for byte; see README "National marine sanctuaries"). Each returns a
@@ -174,7 +175,7 @@ Staged builds in `catalog/staging/<slug>/` are integrated into `catalog/pub/` (a
 tree, git-ignored) and uploaded by `scripts/publish_collections.sh [--republish --version V] <slug>`, which guards known
 `portolan add` 0.8.0 quirks (it rewrites other collections' JSON, auto-bumps ledgers, leaves stale checksums) and runs
 the `rashid check` gate. Read `catalog/staging/RUNBOOK_PUBLISH.md` first: it has the hold/flag table of collections that
-must not be published yet (e.g. `noaa_esa_critical_habitat`) and the reference collections (metadata only; none since 2026-12-20: the `mr_*` are `download: false`, published with their parquet and PMTiles and never linked as files; AGENTS.md "Distribution tier"). `.github/workflows/sync.yml` is the weekly detect ->
+must not be published yet (e.g. `noaa_esa_critical_habitat`) and the reference collections (metadata only; none since 2026-12-22: the `mr_*` since 2026-12-20 and `fao_high_seas` since 2026-12-22 are `download: false`, published with their parquet and PMTiles and never linked as files; AGENTS.md "Distribution tier"). `.github/workflows/sync.yml` is the weekly detect ->
 rebuild -> publish (through `publish_collections.sh --republish`) -> H3 / index / layers.json job on the self-hosted
 `macmini` runner (Mondays 07:43 UTC; this repo is the only publisher of the place collections since 2026-10-16, when the
 BOEM / NOAA AOA ones moved here from erddap-places); it reads the published catalog straight from the store through the same om-publish.sh (`get` and `ls`, `gazetteer/store.py`: exit 4 is "not published yet", any other failure stops the job), never from a host in front of it and no longer from the S3 bucket, which is retired; `pages.yml` deploys `web/` on pushes touching `web/` (npm ci, check, test, build, the size budget `npm run size`); `validate-contribution.yml` checks PRs adding `contrib/OM-<ulid>/` (see CONTRIBUTING.md); `area-check.yml` (monthly, the

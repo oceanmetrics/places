@@ -2,7 +2,7 @@
 
 [project]
 name = "places"
-version = "0.4.2"
+version = "0.4.3"
 description = "fetch, normalise and publish marine place layers as GeoParquet + PMTiles + STAC (oceanmetrics gazetteer)"
 requires-python = ">=3.11"
 dependencies = [

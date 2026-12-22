@@ -11,7 +11,8 @@ template taking `{bbox}`) names the place under a click, `info_id` is its respon
 place's boundary from the publisher, with the index row's `{source_id}`) or a `gazetteer:display` block (`kind: "derived"`:
 pieces computed from a reference collection, with no tiles of their own; `display` = {via, id_from}: draw the PMTiles of
 the collection `via` and show each place in that layer's feature whose place_id is the place's `source_id`, which holds the
-`id_from` column's value, e.g. `fao_high_seas` place FAOHS:21 has source_id FAO:21 and is drawn by `fao_major_areas`).
+`id_from` column's value, e.g. `fao_high_seas` place FAOHS:21 had source_id FAO:21 and was drawn by `fao_major_areas` until
+2026-12-22, when it became a `download: false` vector layer with PMTiles of its own; no layer is `derived` since).
 either source may be absent. every row has `source_link` ({href, title}: the source gazetteer or publisher page apps link back to).
 
 URLs: every layer's `pmtiles` is CANONICAL, on the storage host (`base`, https://storage.oceanmetrics.io/gazetteer/).

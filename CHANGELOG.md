@@ -4,6 +4,21 @@ What the gazetteer build publishes and the checks around it (`build.py`, `gazett
 `@oceanmetrics/places` client has its own changelog in oceanmetrics/platform `packages/places`; `web/` and `worker/` are
 their own npm packages.
 
+## 0.4.3 (2026-12-22)
+
+- **`fao_high_seas` 1.1.0: an ordinary derived collection in the `download: false` tier, with PMTiles of its own.** The
+  high seas cut by FAO major fishing area (18 places `FAOHS:*`, `mr_high_seas` x `fao_major_areas`) was a `display`
+  collection: no tiles, a layers.json row `kind: "derived"` drawn by `fao_major_areas`' tiles, its parquet only in the
+  unlisted bucket. On the owner's decision it takes the tier of the Marine Regions layers it is cut from (2026-12-20):
+  the YAML's `display:` block is gone and `download: false` is set, so the build writes its PMTiles, `collection.json`
+  lists its parquet and PMTiles marked `gazetteer:download: false`, `publish_collections.sh` uploads them, and its
+  layers.json row is `kind: "vector"` with `pmtiles`, `parquet` and `"download": false`. The `display` and `reference`
+  code paths and their tests stay (no collection uses either now). Tests: the config, the collection.json, the
+  layers.json row, the publish script's upload, the PMTiles build (tippecanoe), the staged collection.
+- AGENTS.md, CLAUDE.md and `RUNBOOK_PUBLISH.md` say how it is built and published: from the published `mr_high_seas` and
+  `fao_major_areas` parquet pulled into `PLACES_STAGING`, with `PLACES_INTERNAL` pointing at a folder without them
+  (`derive` reads `PLACES_INTERNAL` first), then `publish_collections.sh --republish --version 1.1.0`.
+
 ## 0.4.2 (2026-12-22)
 
 - **`noaa_narw_sma` 1.1.0: the right whale Seasonal Management Areas read from NOAA Fisheries' own layer.** The

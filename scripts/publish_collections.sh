@@ -18,7 +18,7 @@
 #
 # two distribution tiers differ here (AGENTS.md "Distribution tiers"):
 #   - `download: false` collections (collection.json `gazetteer:download: false`: the ten Marine Regions mr_* since
-#     2026-12-20) publish like any vector collection, parquet and PMTiles included: the apps read them in code. only the
+#     2026-12-20, fao_high_seas since 2026-12-22) publish like any vector collection, parquet and PMTiles included: the apps read them in code. only the
 #     human-facing listings leave the files out (README, layer page, browse pages); the data assets stay in the
 #     collection.json marked `gazetteer:download: false` (re-marked in step 5, in case `portolan add` drops the mark).
 #   - reference collections (collection.json `gazetteer:reference`, a `reference:` or `display:` block in the YAML: the

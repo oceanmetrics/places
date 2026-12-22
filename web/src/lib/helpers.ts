@@ -259,8 +259,8 @@ export function derivedLine(layer: Layer, layers: Layer[]): string {
 }
 
 /**
- * a derived place on its own page, drawn as the one `via` feature it stands for (its index row's `source_id`: FAOHS:47 is
- * drawn as FAO:47): that feature's boundary under the derived place's id, name and collection, so the map highlights the
+ * a derived place on its own page, drawn as the one `via` feature it stands for (its index row's `source_id`: FAOHS:47 was
+ * drawn as FAO:47 until fao_high_seas got tiles of its own, 2026-12-22): that feature's boundary under the derived place's id, name and collection, so the map highlights the
  * one area and frames it, and the picture of the map is named for the place. the rest of the derived layer is not drawn
  * (Ben 2026-12-22: the page showed every high seas area at once, none highlighted)
  */

@@ -28,7 +28,7 @@ Collection set (30 configs in `sources/`): 6 BOEM/AOA (published), 2 CalCOFI, 10
 |---|---|---|---|
 | `mr_eez`, `mr_territorial_seas`, `mr_contiguous_zones`, `mr_high_seas`, `mr_ecs`, `mr_goas`, `mr_world_heritage_marine` | PUBLISHED REFERENCE 1.0.0 / 1.0.1 (metadata only, 2026-10-19), MOVED to `download: false` 2026-12-20: republish as 1.1.0 with the vector files | owner's decision 2026-12-20 after speaking with the Marine Regions team at WCMB (AGENTS.md "Distribution tier"); written confirmation from the publisher is not on file yet | see "Publishing the `download: false` collections" below (supersedes the 2026-10-16 / 2026-10-22 arrangement) |
 | `fao_major_areas` | BUILT TO STAGING 2026-10-20, NOT PUBLISHED | Tier 1: CC BY 4.0 + FAO Statistical Database Terms of Use, from the FAO GeoNetwork record (edition 2026.1.0); the CWP codelist page says CC BY-NC-SA 4.0 but holds no geometry (both in the YAML notes). 19 MAJOR areas of `fifao:FAO_AREAS_ERASE`, 14.7 MB parquet / 4.2 MB PMTiles | publish with `publish_collections.sh fao_major_areas` after Ben's OK; the mandatory FAO citation is the attribution line |
-| `fao_high_seas` | BUILT ON THE MINI 2026-10-20, INTERNAL ONLY | derived: `mr_high_seas` (VLIZ reference) x `fao_major_areas`; `display: {via: fao_major_areas, id_from: fao_id}`, so `gazetteer:reference` is true and `publish_collections.sh` keeps its parquet in `places-internal/` and refuses to upload it | publish AFTER `fao_major_areas` (its `via`), from the mini (the parquet it needs is in the internal store); the index (`build_index.py --internal`) lists its pieces; web / client do not draw `kind: "derived"` rows yet |
+| `fao_high_seas` | PUBLISHED DISPLAY 1.0.0 (metadata only, 2026-10-20), MOVED to `download: false` 2026-12-22: republish as 1.1.0 with its own parquet and PMTiles | derived: `mr_high_seas` x `fao_major_areas`; until 2026-12-22 a `display: {via: fao_major_areas, id_from: fao_id}` collection (no PMTiles, layers.json `kind: "derived"`, parquet in `places-internal/` and the unlisted bucket). Its pieces keep Marine Regions geometry, so the owner put it in the `mr_*` tier (AGENTS.md "Distribution tiers") | see "Publishing `fao_high_seas` as a vector collection" below; the unlisted 1.0.0 parquet is superseded, kept until the owner retires it |
 | `protectedseas_navigator` | RETIRED 2026-10-20, files DELETED 2026-10-22 (was PUBLISHED 1.0.0 2026-10-19; unlinked from catalog.json and versions.json, then its 9 objects, 2.1 GB, removed from the bucket on Ben's OK) | CC BY 4.0 (export readme); ProtectedSeas (Alex Driedger, 2026-10-16) welcomed it and sent the Direct Data Export for API users; the Terms of Use carry an indemnity for our distribution (Ben accepts by publishing). Built from the export in `cache/protectedseas_navigator/export/` (raw archive in Ben's Drive, see the YAML) | first published by hand from the laptop 2026-10-19 (30,111 sites; 982 MB parquet, 1.1 GB PMTiles; the export is not on the runner; the weekly detect reports it unchanged there); quarterly refresh by a new export or, later, the Navigator API sync |
 | `protectedseas_mpa`, `protectedseas_fisheries`, `protectedseas_jurisdiction`, `protectedseas_vessel`, `protectedseas_human_use`, `protectedseas_other` | PUBLISHED 1.0.0 (2026-10-20, from the laptop) | as `protectedseas_navigator` (one config per group of Navigator `category_name` values, shared keys in `sources/protectedseas/_navigator_base.yml`) | the split of `protectedseas_navigator`: one 30,111-site layer crashed the place page (spatial order, ~1 GB per lookup) and over-filled low-zoom tiles (300k vertices per tile). Id-sorted, `--low-detail=10` on the large-area groups. Published together 2026-10-20 (Ben's OK), then `protectedseas_navigator` was retired (runbook section 6); 13,061 / 6,163 / 545 / 1,313 / 3,130 / 5,899 sites |
 | `mr_internal_waters`, `mr_archipelagic_waters`, `mr_eez_iho` | PUBLISHED REFERENCE 1.0.0 (metadata only, 2026-10-20), MOVED to `download: false` 2026-12-20: republish as 1.1.0 | VLIZ CC BY 4.0, as the other `mr_*`; IHO Sea Areas v3 is CC BY-NC-SA and is NOT a collection | as the row above |
@@ -189,14 +189,42 @@ scripts/publish_collections.sh --republish --version 1.1.0 --note "vector tiles 
 Then rebuild the H3 membership, the index and layers.json (sync.yml's last step, or `workflow_dispatch` with `refresh`). Browse
 pages (`scripts/build_browse_pages.py`) list a `download: false` collection's data files without a link.
 
-## Unlisted copies (historical for `mr_*`; `fao_high_seas` still lives here)
+## Publishing `fao_high_seas` as a vector collection (2026-12-22)
+
+The owner's decision of 2026-12-22: the High Seas by FAO Major Fishing Area pieces become an ordinary derived collection
+in the `download: false` tier (their geometry is Marine Regions'), built with PMTiles of their own and a `kind: "vector"`
+layers.json row; the YAML's `display:` block is gone and its version is 1.1.0 (1.0.0 is the published metadata-only
+display collection, so this is a republish). `derive` reads its inputs from `PLACES_INTERNAL` first, then
+`PLACES_STAGING`: build from the PUBLISHED `mr_high_seas` 1.1.0 and `fao_major_areas` parquet, pulled into a folder of
+their own, with `PLACES_INTERNAL` pointing at an empty folder so no superseded private copy is read. On the mini (the
+store upload needs its om-publish wrapper), in a detached worktree of main:
+
+```sh
+IN=<scratch>/inputs; NONE=<scratch>/no_internal; mkdir -p "$NONE"
+for s in mr_high_seas fao_major_areas; do
+  uv run python -m gazetteer.store get gazetteer/$s/places.parquet "$IN/$s/places.parquet"   # sha256 = the layers.json row's parquet_sha256
+done
+PLACES_INTERNAL="$NONE" PLACES_STAGING="$IN" uv run build.py build --slug fao_high_seas --version 1.1.0
+uv run build.py check --slug fao_high_seas
+uv run python -m gazetteer.store pull gazetteer catalog/pub --exclude '*.parquet' --exclude '*.pmtiles' --exclude '*.tif' --exclude '*.nc' --exclude '*/h3/*' --exclude 'stats/*' --exclude 'rasters/*' --exclude 'climatology/*' --exclude 'series/*' --exclude '_history/*'
+bash scripts/publish_collections.sh --republish --version 1.1.0 --note "its own parquet and PMTiles; download: false tier (was a display collection)" fao_high_seas
+```
+
+Then its H3 membership, layers.json and the index, as sync.yml's last step does for one slug (`build_h3_membership.py
+--slug fao_high_seas`, no `--missing`), uploaded through om-publish.sh. The index takes the fresh build's rows through
+`--staging` (a folder holding only `fao_high_seas`): `build_index.py` prefers an internal copy to a published one, and the
+internal 1.0.0 copy of `fao_high_seas` would otherwise give its rows (and gives them again at the next sync that
+refreshes the index, until `merge_sources` prefers a published parquet to an internal copy: a follow-up of its own,
+since that moves the ten `mr_*` rows, still read from their internal 1.0.x copies, to their published 1.1.0 files).
+
+## Unlisted copies (historical for `mr_*` and, since 2026-12-22, for `fao_high_seas`)
 
 Until 2026-12-20 the reference collections (`mr_*`, and `fao_high_seas` derived from `mr_high_seas`) were never uploaded by
 `publish_collections.sh`; their full-resolution files went to the second R2 bucket `oceanmetrics-io-unlisted-enam`, listed by
 `gazetteer/index/unlisted.json` and served by the Worker at `/unlisted/gazetteer/<slug>/...` with a key only (`worker/README.md`).
 That was the contract of Ben's email to VLIZ of 2026-10-22 (notes `om/om_2026-10.md`, "VLIZ email sent"). The `mr_*` copies are
-superseded by the public ones and are not updated again; `fao_high_seas` (a `display` collection, no PMTiles by design) keeps
-its parquet here until it is made an ordinary derived collection (AGENTS.md).
+superseded by the public ones and are not updated again; so is `fao_high_seas` 1.0.0 (a `display` collection until
+2026-12-22, published with its own parquet and PMTiles since). Retiring these copies is a delete: the owner's call.
 
 Per release, on the build machine (the files never enter the repo):
 

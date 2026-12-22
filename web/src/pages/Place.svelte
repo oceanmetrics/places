@@ -34,7 +34,7 @@
   let copiesRead = $state(false)
   let row = $state<IndexPlace | null>(null) // the index row: link back to the source, and all a reference place without per-place geometry has
   let missingRow = $state(false)             // the index lists the id, but its collection's file does not hold it
-  // a derived place (FAO high seas) is drawn as the one `via` feature it stands for (its row's `source_id`), highlighted;
+  // a derived place (FAO high seas until 2026-12-22) is drawn as the one `via` feature it stands for (its row's `source_id`), highlighted;
   // the rest of its layer only when that feature cannot be read (helpers.ts `derivedHighlight`)
   let viaFeat = $state<PlaceFeature | null>(null)
   let viaRead = $state<'none' | 'loading' | 'ok' | 'failed'>('none')
