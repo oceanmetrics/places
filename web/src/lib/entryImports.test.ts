@@ -146,3 +146,13 @@ describe('a layer added from a URL (0.10.2)', () => {
     expect(rel(firstLoad(resolve(SRC, 'lib/UrlLayerForm.svelte')).files)).toEqual(['lib/UrlLayerForm.svelte'])
   })
 })
+
+describe('a page left open over a deploy', () => {
+  it('regression (2026-12-22): main.ts calls `@oceanmetrics/nav/fresh` reloadOnStaleChunks() before it mounts the app, so a chunk of the old build that 404s reloads the page once (the Dashboards\' Map stayed on "Loading the map...")', () => {
+    const main = readFileSync(resolve(SRC, 'main.ts'), 'utf8')
+    expect(staticImports(main)).toContain('@oceanmetrics/nav/fresh')
+    const call = main.indexOf('reloadOnStaleChunks()'), mount = main.indexOf('mount(App')
+    expect(call).toBeGreaterThan(-1)
+    expect(call).toBeLessThan(mount)
+  })
+})
