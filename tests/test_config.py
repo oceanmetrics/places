@@ -244,9 +244,10 @@ def test_download_false_excludes_reference_and_display_collections(cfg):
     validate_config({**cfg, **src, "download": False, "display": {"via": "other", "id_from": "fid"}})
 
 
-def test_only_the_ten_marine_regions_collections_are_download_false():
-  assert {slug for slug, c in CFGS.items() if c.get("download") is False} == {s for s in CFGS if s.startswith("mr_")}
+def test_the_download_false_collections_are_the_ten_marine_regions_ones_and_fao_high_seas():
+  # mr_* since 2026-12-20; fao_high_seas (pieces of mr_high_seas) since 2026-12-22, when it left `display`
+  assert {slug for slug, c in CFGS.items() if c.get("download") is False} == {s for s in CFGS if s.startswith("mr_")} | {"fao_high_seas"}
   assert len([s for s in CFGS if s.startswith("mr_")]) == 10
-  # no other collection still carries a `reference:` block (the code path stays for one that needs it); fao_high_seas keeps `display`
+  # no collection carries a `reference:` or `display:` block any more (both code paths stay, for one that needs them)
   assert [s for s, c in CFGS.items() if c.get("reference")] == []
-  assert [s for s, c in CFGS.items() if c.get("display")] == ["fao_high_seas"]
+  assert [s for s, c in CFGS.items() if c.get("display")] == []

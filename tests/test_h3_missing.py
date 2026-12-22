@@ -29,7 +29,7 @@ LJ = {"layers": [
   row("lines", geom="MultiLineString"),      # no polygons, no membership
   row("points", geom="Point"),
   row("mr_eez", kind="raster"),              # a reference layer has no parquet of ours
-  row("fao_high_seas", kind="derived"),
+  row("pieces", kind="derived"),            # a derived layer (display): drawn by another layer's tiles, no parquet of its own
 ]}
 MANIFESTS = {"current": {"places_sha256": A}, "stale": {"places_sha256": B}, "never_built": None}
 

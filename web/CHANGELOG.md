@@ -2,6 +2,12 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.10.1 (2026-12-22)
+
+- The Docs page's layers.json section says that `fao_high_seas` (High Seas by FAO Major Fishing Area) is a `download:
+  false` vector layer with tiles of its own, like the Marine Regions layers, and that no layer is `kind: "derived"` any
+  more. The code that draws a derived layer stays, for a later one.
+
 ## 0.10.0 (2026-12-22)
 
 - **Each layer on the map has the Atlas's style control.** On the home page a layer's swatch is a button that opens it, with

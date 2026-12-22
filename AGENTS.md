@@ -22,7 +22,9 @@ Rules for anyone (human or agent) changing this repo. Each rule is guarded by a 
   (Ben Best) decision after a conversation with the Marine Regions team at WCMB: Ocean Metrics may use their vector
   data in its apps, hosted as PMTiles and GeoParquet and read in code, but not offered to people as files. This
   supersedes the earlier arrangement for `mr_*` (the publisher's request of 2026-10-16 and the owner's email of
-  2026-10-22: publisher's raster tiles, unlisted copies only). CC BY 4.0 and the "no legal value" disclaimer stay in each
+  2026-10-22: publisher's raster tiles, unlisted copies only). `fao_high_seas` (the high seas cut by FAO major fishing
+  area, derived from `mr_high_seas`) joined this tier on **2026-12-22**, on the owner's decision: its pieces keep Marine
+  Regions geometry. CC BY 4.0 and the "no legal value" disclaimer stay in each
   config. **Written confirmation from the publisher: not on file yet (ask Ben).** A new collection takes this tier only on
   the same kind of decision; keep the confirmation in its YAML notes once it exists.
 - **Reference collections: the publisher asks us not to republish (even under CC-BY).** A `reference:` block in the
@@ -30,18 +32,21 @@ Rules for anyone (human or agent) changing this repo. Each rule is guarded by a 
   at a time from its `feature_url`; the parquet/PMTiles stay on the build machine (`~/data/oceanmetrics/places-internal`)
   for derived products. `publish_collections.sh` refuses to upload their data files. No collection uses a `reference:`
   block since 2026-12-20 (the code path and its tests stay, for a publisher who asks again).
-  A collection computed from a reference one (`kind: derive`, `fao_high_seas` = `mr_high_seas` x `fao_major_areas`)
-  inherits the restriction: it has a `display: {via, id_from}` block instead of `reference:`, so it is marked
-  `gazetteer:reference` too, builds no PMTiles, and its layers.json row is `kind: "derived"` with `display`, drawn by
-  the `via` collection's PMTiles (the piece's `source_id` is the `via` place_id; a place page highlights that one `via`
-  feature, and offers no CalCOFI explore or Atlas link, which could not draw it: web 0.9.8). Public: metadata, index rows, and
-  derived values tables (no geometry). `fao_high_seas` is unchanged by the 2026-12-20 move: its parquet stays in the
-  unlisted R2 bucket `oceanmetrics-io-unlisted-enam` (`gazetteer/index/unlisted.json`, served by the Worker at
-  `/unlisted/gazetteer/...` with a valid key only). To make it an ordinary derived collection: drop its `display:` block,
-  set `download: false` (its pieces keep Marine Regions geometry, so the same tier), build it (`derive` reads
-  `mr_high_seas` from `PLACES_STAGING` / `PLACES_INTERNAL`) so it gets its own PMTiles, publish it, and rebuild layers.json
-  (`kind: "vector"`); then retire the unlisted copy. The old unlisted `mr_*` copies in that bucket are superseded by the
-  public ones and are not updated again.
+  A collection computed from a reference one (`kind: derive`) inherits the restriction: it has a `display: {via,
+  id_from}` block instead of `reference:`, so it is marked `gazetteer:reference` too, builds no PMTiles, and its
+  layers.json row is `kind: "derived"` with `display`, drawn by the `via` collection's PMTiles (the piece's `source_id`
+  is the `via` place_id; a place page highlights that one `via` feature, and offers no CalCOFI explore or Atlas link,
+  which could not draw it: web 0.9.8). Public: metadata, index rows, and derived values tables (no geometry). No
+  collection uses a `display:` block since 2026-12-22 (the code path and its tests stay).
+  **Done 2026-12-22: `fao_high_seas` (`mr_high_seas` x `fao_major_areas`) is an ordinary derived collection**, the one
+  `display` collection until then: its `display:` block dropped, `download: false` (its pieces keep Marine Regions
+  geometry, so the `mr_*` tier), version 1.1.0, built with its own PMTiles, published, and a `kind: "vector"`
+  layers.json row. `derive` reads its inputs from `PLACES_INTERNAL` first, then `PLACES_STAGING`: build it with the
+  published `mr_high_seas` and `fao_major_areas` parquet pulled into `PLACES_STAGING` and `PLACES_INTERNAL` set to a
+  folder without them, so no superseded private copy is read. Its 1.0.0 parquet in the unlisted R2 bucket
+  `oceanmetrics-io-unlisted-enam` (`gazetteer/index/unlisted.json`, served by the Worker at `/unlisted/gazetteer/...`
+  with a valid key only) is superseded and not updated again; retiring it (a delete) is the owner's call. The old
+  unlisted `mr_*` copies in that bucket are superseded by the public ones and are not updated again.
 - **Link back to the source.** `source_page`/`source_home` and `source_title` give every layer a `source_link`; a
   `place_url` template gives every index row its own page at the source (`url`). Apps show both next to the credit.
 

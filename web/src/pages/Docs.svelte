@@ -24,14 +24,15 @@
   <pre>{layersJsonUrl(BASE)}</pre>
   <p>Fields: <code>{manifestFields}</code>. It is the contract between this site, CalCOFI explore, erddap-places and the atlas.
     The places index (search across all layers, no geometry) is <code>{BASE}index/places_index.parquet</code>.</p>
-  <p>A row with <code>download: false</code> (only ever written as false: the Marine Regions layers) is an ordinary vector row
+  <p>A row with <code>download: false</code> (only ever written as false: the Marine Regions layers, and
+    <code>fao_high_seas</code>, the high seas cut by FAO major fishing area, whose pieces keep Marine Regions geometry) is an ordinary vector row
     whose <code>pmtiles</code> and <code>parquet</code> are for apps to read in code. Do not link them for people: show the
     <code>source_link</code> and say the files are available from the publisher.</p>
   <p>A row with <code>kind: "raster"</code> is a reference layer: it is drawn from its publisher's own tile service
     (<code>raster.tiles</code>, an XYZ template) and links to the data at <code>raster.link</code>. There is no
     <code>places.pmtiles</code> or <code>places.parquet</code> for it here.</p>
-  <p>A row with <code>kind: "derived"</code> holds pieces computed from a reference collection (the first is
-    <code>fao_high_seas</code>, the high seas cut by FAO major fishing area). It has no <code>places.pmtiles</code> or
+  <p>A row with <code>kind: "derived"</code> holds pieces computed from a reference collection (no layer is one since
+    2026-12-22, when <code>fao_high_seas</code> got vector tiles of its own). It has no <code>places.pmtiles</code> or
     <code>places.parquet</code> either: the geometry of its places stays internal. <code>display</code> =
     <code>{'{'}via, id_from{'}'}</code> says how a map draws it: take the PMTiles of the layer <code>via</code> and keep the
     features whose <code>place_id</code> equals the <code>source_id</code> of one of the derived layer's index rows

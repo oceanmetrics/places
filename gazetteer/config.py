@@ -227,7 +227,7 @@ def onms_problems(src: dict) -> list[str]:
 def display_problems(cfg: dict) -> list[str]:
   """checks of `display: {via, id_from}`: a collection with no geometry of its own to publish (a derived piece of a
   reference collection) is drawn by another collection's PMTiles (`via`), each piece in the one whose place_id equals
-  the piece's `id_from` column. e.g. fao_high_seas: {via: fao_major_areas, id_from: fao_id}."""
+  the piece's `id_from` column. e.g. fao_high_seas until 2026-12-22: {via: fao_major_areas, id_from: fao_id}."""
   d = cfg.get("display")
   if d is None:
     return []
