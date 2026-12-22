@@ -7,8 +7,9 @@
 // for, the time bar on a cmems layer; never the first load. a product's capabilities are read once a page, shared by the
 // slot and the control and the time bar (`capsFetch`).
 import {
-  capabilitiesUrl, cmemsCredit, cmemsLayerOf, cmemsSlot, CMEMS_VARIABLES, datasetsOf, gridToCmems, layersOf, unitText, withCmemsChoices,
-  type CmemsProduct, type CmemsSlot, type CmemsVariable, type WmtsLayer,
+  capabilitiesUrl, cmemsCredit, cmemsLayerOf, cmemsLeftOut, cmemsSlot, datasetsOf, gridToCmems, isSeaIce, layersOf,
+  SEA_ICE_NORTH, SEA_ICE_SOUTH, seaIceCanReach, unitText, withCmemsChoices,
+  type CmemsProduct, type CmemsSlot, type WmtsLayer,
 } from '@oceanmetrics/map/cmems'
 import type { Box } from '../layers'
 import type { LayerSpec, LegendSpec, SlotOptions } from '@oceanmetrics/map'
@@ -164,41 +165,22 @@ export function withoutReplaced(layers: readonly ErddapLayer[]): ErddapLayer[] {
 // ---- sea ice: only where it can occur ----
 
 /**
- * the latitudes past which a place's box can hold sea ice. Copernicus Marine publishes no extent per variable, so its
- * sea-ice fields would be offered at the Florida Keys; these bounds are ours, and loose on purpose (never hide ice where it
- * can occur). The lowest-latitude seasonal sea ice of the world ocean is near 37 N: the Bohai Sea's Laizhou Bay (about
- * 37.2 N; the Bohai and the north Yellow Sea freeze every winter) and, in hard winters, the Chesapeake Bay (36.9 N at its
- * mouth); the Sea of Japan's and Okhotsk's ice stays north of about 42 N. In the south, the Antarctic winter ice edge
- * reaches about 55 S at its farthest (NSIDC, "Sea Ice" quick facts; South Georgia, 54 S, sees it in some winters).
- * A margin of 2 and 5 degrees: 35 N, 50 S.
+ * the rule is `@oceanmetrics/map/cmems`'s since map 0.4.3 (moved there from here, web 0.9.2, so the Dashboards Map reads it
+ * too): the nine sea-ice fields (`isSeaIce`, by CF standard name) only for a box that reaches 35 N or 50 S
+ * (`seaIceCanReach`), the link's layer always kept. Re-exported under the names this site's code and tests use.
  */
-export const SEA_ICE_NORTH = 35
-export const SEA_ICE_SOUTH = -50
-
-/** a sea-ice field, by its CF standard name (sea_ice_*, age_of_sea_ice, *_sea_ice_velocity) or, for snow on the ice, surface_snow_thickness */
-export const isSeaIce = (v: Pick<CmemsVariable, 'standardName'>): boolean =>
-  /(^|_)sea_ice(_|$)/.test(v.standardName ?? '') || v.standardName === 'surface_snow_thickness'
-
-/** whether a place's box ([west, south, east, north]) reaches a latitude where sea ice can occur; no box: yes */
-export const seaIceCanReach = (box: Box | null | undefined): boolean => !box || box[3] >= SEA_ICE_NORTH || box[1] <= SEA_ICE_SOUTH
-
-const SEA_ICE_KEYS = new Set(CMEMS_VARIABLES.filter(isSeaIce).map((v) => `cmems:${v.dataset}:${v.variable}`))
-
-/** whether a choice is a Copernicus Marine sea-ice layer the place's box cannot reach (the layer the link names is always kept) */
-const iceOut = (value: string, box: Box | null | undefined, current: string | null | undefined): boolean =>
-  value !== current && SEA_ICE_KEYS.has(value) && !seaIceCanReach(box)
+export { isSeaIce, SEA_ICE_NORTH, SEA_ICE_SOUTH, seaIceCanReach }
 
 /**
  * the control's choices, then the Copernicus Marine layers grouped by product (`withCmemsChoices`), each with its code for a
- * tooltip; with the place's `box`, the sea-ice layers only where sea ice can occur (`seaIceCanReach`)
+ * tooltip; with the place's `box`, the sea-ice layers only where sea ice can occur
  */
 export const cmemsMenu = (choices: readonly LayerChoice[], box?: Box | null, current?: string | null): LayerChoice[] =>
-  withCmemsChoices(choices).filter((c) => !iceOut(c.value, box, current))
+  withCmemsChoices(choices, { box, current })
     .map((c) => ('code' in c || !c.value.startsWith('cmems:') ? c : { ...c, code: c.value.slice(6) }))
 
 /** how many Copernicus Marine layers the place's box leaves out (added to the control's "not offered" count) */
-export const cmemsHidden = (box: Box | null | undefined, current?: string | null): number =>
-  [...SEA_ICE_KEYS].filter((k) => iceOut(k, box, current)).length
+export const cmemsHidden = (box: Box | null | undefined, current?: string | null): number => cmemsLeftOut({ box, current }).length
 
 // ---- the words ----
 

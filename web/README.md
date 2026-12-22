@@ -329,6 +329,10 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    2026-12-21 (file of 09:03 UTC) this leaves MUR's `sea_ice_fraction` out at the Florida Keys (43 entries, not 44); the
    sea ice of `cmems_altimetry` (`siconc`, `sithick`, ...) is still offered there, because the builder could not read that
    grid (its ERDDAP answered "Currently unknown datasetID") and so the file has no bands for it yet.
+   **Copernicus Marine's sea ice** (0.9.2; the rule is `@oceanmetrics/map/cmems`'s since map 0.4.3, web 0.9.3, so the
+   Dashboards Map reads it too): its nine sea-ice fields (`isSeaIce`, by CF standard name) are offered only for a place
+   whose box reaches 35 N or 50 S (`seaIceCanReach`), the layer a link names kept; `map/cmems.ts` `cmemsMenu` and
+   `cmemsHidden` call the package's `withCmemsChoices(choices, { box, current })` and `cmemsLeftOut()`.
 6. **Reports** (`src/lib/reports.ts`): the Dashboards app's Report view (`#view=report&pi=<id>`) for the place alone, the
    default selection (the sanctuaries) when the place's values are in the sanctuaries' collection (`noaa_sanctuaries`, or
    its legacy slug `places`), each manifest `place_sets` entry whose groups hold one of the place's collections (`set:political`

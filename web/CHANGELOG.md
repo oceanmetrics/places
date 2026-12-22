@@ -2,6 +2,13 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.9.3 (2026-12-22)
+
+- The sea-ice rule of 0.9.2 is `@oceanmetrics/map`'s since map 0.4.3 (moved there so the Dashboards Map reads the same
+  rule): `map/cmems.ts` re-exports `isSeaIce`, `seaIceCanReach`, `SEA_ICE_NORTH` and `SEA_ICE_SOUTH`, and `cmemsMenu` and
+  `cmemsHidden` call `withCmemsChoices(choices, { box, current })` and `cmemsLeftOut()`. Nothing a visitor sees changes; the
+  tests of 0.9.2 pass unchanged.
+
 ## 0.9.2 (2026-12-22)
 
 - **Sea ice only where it can occur.** "Layer under the map" no longer offers Copernicus Marine's nine sea-ice fields
