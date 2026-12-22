@@ -9,7 +9,9 @@
   // capabilities and hands on with the legend (PlacesMap `onlegend`, map/cmems.ts `cmemsInfo`). its record is the series
   // published for the place (statsRead.ts `readCmemsSeries`), else one computed in this browser on request: the button
   // loads map/arco.ts (a lazy chunk with @oceanmetrics/engine/cmems-arco, the `arco` size line), whose panel computes it
-  // under the bar, says how far it is, and hands the series back here; one computed is kept for the page.
+  // under the bar, says how far it is, and hands the series back here; one computed is kept for the page. the level read is
+  // named on the button, the readout and the chart (the legend's `level`, the slot's own words), and once one was computed for
+  // the layer and place, a new depth is computed on its own (timeBar.ts `computesAgain`; Ben 2026-12-22).
   // the chart is one of the page's charts on its one time cursor (cursor/page.svelte.ts): the date under the pointer here
   // reads on every chart of the page, and a date shown from another chart (or pinned on the page) is a dashed rule here.
   import { untrack } from 'svelte'
@@ -23,12 +25,12 @@
   import type { ArcoAsk, Computed } from './map/arco'
   import {
     areaPath, chartAlt, chartKey, columns, cursorOf, cursorSpan, dateLabel, dayAt, dayOf, defaultPreset, dragWin, extentIndex, extentReach, extentStep, extremes, followWin, fullYears,
-    isMonthly, isoOf, isoStepDays, jumpChoices, linePath, mapDay, move, moveLabel, presetChoices, presetWin, PRESETS, readouts, sliceDrawn, snap, stepDays, stepWord, timeTicks, toSeries,
+    isMonthly, isoOf, isoStepDays, jumpChoices, computeLabel, computesAgain, linePath, mapDay, move, moveLabel, presetChoices, presetWin, PRESETS, readouts, sliceDrawn, snap, stepDays, stepWord, timeTicks, toSeries,
     usual, valueAxis, valueLabel, winRange, xOf, yearsLabel, type Jump, type SliceLegend, type PresetId, type Win,
   } from './timeBar'
 
   let { placeId, name, layerKey, t, layers, legend }: {
-    placeId: string; name: string; layerKey: string; t: string | null; layers: ErddapLayer[]; legend: (SliceLegend & Pick<TilesLegend, 'info'>) | null
+    placeId: string; name: string; layerKey: string; t: string | null; layers: ErddapLayer[]; legend: (SliceLegend & Pick<TilesLegend, 'info' | 'level'>) | null
   } = $props()
 
   // ---- the layer ----
@@ -42,6 +44,8 @@
   // the legend's layer is the bar's (the map hands a new legend on a little after a new layer)
   const ready = $derived(!!cm && `cmems:${cm.dataset}:${cm.variable}` === layerKey)
   const unit = $derived(tiles ? cm?.unit || null : unitLabel(variable?.unit))
+  // the level drawn and read, in the slot's words ("at the surface (0.49 m)", "at 6.44 m depth"; '' for a 2-D field)
+  const level = $derived(tiles ? legend?.level ?? '' : '')
   const title = $derived(tiles ? cm?.title ?? '' : layer && variable ? gridTitle(layer.title, variable) : (parts?.id ?? ''))
 
   // ---- the record, and the dataset's latest step ----
@@ -64,10 +68,14 @@
   let Arco = $state.raw<typeof import('./map/arco') | null>(null)
   let ask = $state.raw<ArcoAsk | null>(null)
   let published = $state(false), here = $state(false)
+  // a series was computed on this page for this layer and place: a new depth is computed on its own (a cancel clears it)
+  let kept = $state(false)
+  let keptFor = ''
   $effect(() => {
     const ds = dsId, v = vname, p = place, key = lkey, dep = depth
     void again
     const mine = ++seq
+    if (`${key}|${p}` !== keptFor) { keptFor = `${key}|${p}`; kept = false }
     rec = null; status = 'loading'; offer = false; win = null; playing = false; pending = null; ask = null; published = here = false
     if (key.startsWith('cmems:')) {
       const c = /^cmems:([\w.-]+):([\w.-]+)$/.exec(key)
@@ -90,10 +98,12 @@
   let box = $state<HTMLElement>()
   $effect(() => {
     const el = box, a = ask, m = Arco
-    if (el && a && m) return m.panel(el, { ask: a, ondone: computed, oncancel: () => { ask = null } })
+    if (el && a && m) return m.panel(el, { ask: a, ondone: computed, oncancel: () => { ask = null; kept = false } })
   })
+  $effect(() => { if (computesAgain({ kept, ready, asking: !!ask, status })) untrack(() => compute()) })
   async function compute() {
     if (!cm || !ready) return
+    kept = true
     ask = { placeId, product: cm.product.id, dataset: cm.dataset, variable: cm.variable, depth, unit: cm.unit }
     Arco ??= await import('./map/arco')
   }
@@ -323,7 +333,7 @@
     <p class="date"><span class="cap">Map date</span> <strong>{Number.isNaN(head.day) ? 'the latest step' : dateLabel(head.day)}</strong>{#if !t && pending === null && drag === null}<span class="cap">{' · the latest step'}</span>{/if}</p>
     <p class="read" aria-live={playing ? 'off' : 'polite'}>
       {#if read}
-        Place mean <b>{read.mean}</b>{#if read.spread}{' · '}spread inside the place <b>{read.spread}</b>{/if}{#if s && !head.inRecord}{' '}<span class="cap">(the record's nearest step, {dateLabel(s.day[ci])})</span>{/if}
+        Place mean <b>{read.mean}</b>{#if level}{' '}<span class="cap">{level}</span>{/if}{#if read.spread}{' · '}spread inside the place <b>{read.spread}</b>{/if}{#if s && !head.inRecord}{' '}<span class="cap">(the record's nearest step, {dateLabel(s.day[ci])})</span>{/if}
         {#if read.against}<br />{read.against}{/if}
       {:else if s}The record has no value at this step.
       {/if}
@@ -352,14 +362,14 @@
   {:else if status === 'none' || status === 'categorical' || !s}
     <p class="none">
       {#if status === 'categorical'}This layer is classes, not a quantity: its record is the share of each class, which is not charted here.
-      {:else if tiles}No series is published for {name} from this layer{#if depth !== null}{' '}at this depth{/if}: {title} is drawn as Copernicus Marine's own tiles, one month at a time.
+      {:else if tiles}No series is published for {name} from this layer{#if level}{' '}{level}{/if}: {title} is drawn as Copernicus Marine's own tiles, one month at a time.
       {:else}No series is computed for {name} from this layer: {title} is sliced for the map one step at a time.{/if}
       The buttons above still step the map through the dataset's own {stepWord(step)} steps{#if first !== null && last !== null}, {dateLabel(first)} to {dateLabel(last)}{/if}.
       {#if offer}<button class="btn small" type="button" onclick={showRecord}>Show sea surface temperature from Coral Reef Watch, which has a record here</button>{/if}
     </p>
     {#if ready && !ask}
-      <p class="none"><button class="btn small" type="button" onclick={compute}>Compute in your browser</button>
-        <span class="cap">The mean of the cells inside {name}, month by month, as the published series are made: read from Copernicus Marine's own data store with no login, only the parts that hold the place.</span></p>
+      <p class="none"><button class="btn small" type="button" onclick={compute}>{computeLabel(level)}</button>
+        <span class="cap">In your browser, month by month, as the published series are made: the mean of the cells inside {name}{#if level}{' '}{level}{/if}, read from Copernicus Marine's own data store with no login, only the parts that hold the place. Once one is computed, another depth is computed on its own.</span></p>
     {/if}
   {:else if win && whole}
     <p class="cap" aria-live="polite">Window: {dateLabel(win[0])} to {dateLabel(win[1])}{#if unit}{' · '}{unit}{/if}</p>
@@ -394,7 +404,7 @@
       </svg>
       </div>
       <p class="sr" id="tb-alt">{alt}</p>
-      <p class="cap">{chartKey(step, cols?.bHi.some((v, i) => v !== cols.hi[i]) ?? false, !!years)}{#if years}{' '}({yearsLabel(years)}){/if}{#if rec?.carried}{' · '}computed under the place's earlier id {rec.placeId} and read as it was{/if}{#if published && rec}{' · '}<a href={rec.url}>the series published</a> by Ocean Metrics from Copernicus Marine{:else if here}{' · '}<b>computed in this browser</b>, below{/if}</p>
+      <p class="cap">{chartKey(step, cols?.bHi.some((v, i) => v !== cols.hi[i]) ?? false, !!years)}{#if years}{' '}({yearsLabel(years)}){/if}{#if rec?.carried}{' · '}computed under the place's earlier id {rec.placeId} and read as it was{/if}{#if published && rec}{' · '}<a href={rec.url}>the series published</a> by Ocean Metrics from Copernicus Marine{#if level}, {level}{/if}{:else if here}{' · '}<b>computed in this browser</b>{#if level}{' '}{level}{/if}, below{/if}</p>
 
       <p class="cap">Whole record, {dateLabel(whole[0])} to {dateLabel(whole[1])} · drag the band, or an edge to resize it</p>
       <div class="over" role="slider" tabindex="0" aria-label="Window of the chart, along the whole record"

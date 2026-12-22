@@ -49,3 +49,26 @@ export function cellWords(o: { cell: ClickedCell; units: string | null; when: st
     share: shareText(o.cell.weight),
   }
 }
+
+// ---- a clicked point of Copernicus Marine's tiles ----
+
+/** what Copernicus Marine's GetFeatureInfo gave for a point (`CmemsSlot.valueAt`): the value and its grid cell's centre */
+export interface TileValue { value: number; units: string | null; lat: number; lon: number }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/**
+ * a clicked point of a Copernicus Marine tile layer in short lines (the tiles are images, so the value is asked of
+ * Copernicus Marine's server, GetFeatureInfo, at the month and depth drawn): the value with the unit, the month and the
+ * level ("in Nov 2026 · at 6.44 m depth"), the cell centre, and where the value comes from. `value` null: the server had
+ * none there (land, or outside the record); `failed`: it did not answer. `units` is the legend's, in words, else the
+ * server's own
+ */
+export function tileCellLines(o: { value: TileValue | null; failed?: boolean; units: string | null; month: string | null; level: string }): string[] {
+  const [y, m] = (o.month ?? '').split('-')
+  const when = [o.month ? `in ${MONTHS[Number(m) - 1] ?? m} ${y}` : '', o.level].filter(Boolean).join(' · ')
+  if (o.failed) return ['Copernicus Marine did not answer', when, 'Click again to ask once more'].filter(Boolean)
+  if (!o.value || !Number.isFinite(o.value.value)) return ['No value here', when, 'land, or outside the record'].filter(Boolean)
+  const units = o.units ?? o.value.units
+  return [`${cellNumber(o.value.value)}${units ? ` ${units}` : ''}`, when, latLonText(o.value.lat, o.value.lon), "the grid cell's value, from Copernicus Marine"].filter(Boolean)
+}

@@ -498,3 +498,16 @@ export function chartAlt(o: { title: string; place: string; win: Win; lo: number
   const at = o.read ? ` At ${dateLabel(o.cursor)} the place mean is ${o.read.mean}${o.read.against ? `, ${o.read.against}` : ''}.` : ` No value at ${dateLabel(o.cursor)}.`
   return `${o.title} in ${o.place}, ${dateLabel(o.win[0])} to ${dateLabel(o.win[1])}: the place mean runs from ${valueLabel(o.lo, o.unit)} to ${valueLabel(o.hi, o.unit)}.${at}`
 }
+
+// ---- a Copernicus Marine layer's level, and computing again on a new depth ----
+
+/** the button that computes a Copernicus Marine layer's place mean in the browser, naming the level it reads */
+export const computeLabel = (level: string): string => `Compute the place's mean${level ? ` ${level}` : ''}`
+
+/**
+ * whether the time bar computes the place's mean on its own: once one was computed on this page for this layer and place
+ * (`kept`), a new depth with no series of its own (`status` 'none': none published, none computed before) is computed
+ * again when the layer's months and depths are in (`ready`) and nothing is being computed (`asking`). a cancel clears `kept`
+ */
+export const computesAgain = (o: { kept: boolean; ready: boolean; asking: boolean; status: string }): boolean =>
+  o.kept && o.ready && !o.asking && o.status === 'none'

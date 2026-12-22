@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  addMonths, areaPath, chartAlt, chartKey, clampWin, columns, cursorOf, cursorSpan, dateLabel, dayAt, dayOf, defaultPreset, dragWin, earlierPlaceIds, extentIndex, extentReach, extentStep,
+  addMonths, areaPath, chartAlt, chartKey, clampWin, computeLabel, computesAgain, columns, cursorOf, cursorSpan, dateLabel, dayAt, dayOf, defaultPreset, dragWin, earlierPlaceIds, extentIndex, extentReach, extentStep,
   extremes, followWin, fullYears, isoOf, isoStepDays, itemId, itemUrls, jumpChoices, linePath, mapDay, move, moveLabel, niceTicks, presetChoices, presetWin, PRESETS, readouts,
   recordUrl, sliceDrawn, snap, stepDays, stepWord, timeTicks, tOf, toSeries, usual, usualKey, usualOf, valueAxis, valueLabel, winRange, xOf, yearsLabel, type Series,
 } from './timeBar'
@@ -425,5 +425,26 @@ describe('another chart\'s date on the time bar (the page\'s one cursor)', () =>
     expect(cursorSpan({ t: '2015-01-01', grain: 'year' }, win)).toBeNull()
     expect(cursorSpan({ t: '1900-01-01', grain: 'all' }, win)).toBeNull()
     expect(cursorSpan(null, win)).toBeNull()
+  })
+})
+
+describe("a Copernicus Marine layer's level, and computing again on a new depth", () => {
+  it('names the level the button computes at; a 2-D field has none', () => {
+    expect(computeLabel('at 6.44 m depth')).toBe("Compute the place's mean at 6.44 m depth")
+    expect(computeLabel('at the surface (0.49 m)')).toBe("Compute the place's mean at the surface (0.49 m)")
+    expect(computeLabel('')).toBe("Compute the place's mean")
+  })
+
+  it('computes a new depth on its own once a series was computed for this layer and place', () => {
+    const at = { kept: true, ready: true, asking: false, status: 'none' }
+    expect(computesAgain(at)).toBe(true)
+    // not before the reader asked once, nor after a cancel (both: kept false)
+    expect(computesAgain({ ...at, kept: false })).toBe(false)
+    // not while the layer's months and depths are still on their way, nor while one is being computed
+    expect(computesAgain({ ...at, ready: false })).toBe(false)
+    expect(computesAgain({ ...at, asking: true })).toBe(false)
+    // not when the depth has a series already: published (the top level), or read back while loading
+    expect(computesAgain({ ...at, status: 'ok' })).toBe(false)
+    expect(computesAgain({ ...at, status: 'loading' })).toBe(false)
   })
 })
