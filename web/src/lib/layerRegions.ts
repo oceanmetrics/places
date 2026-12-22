@@ -6,6 +6,9 @@
 // comes whole in the footer's one range, a big one (protectedseas_mpa, 13,061 rows) as those three columns' chunks.
 // a file that is missing, unreadable or older than 1.1.0 (no `region`) gives null, and the page draws nothing.
 import { openIndexFile, readColumns } from './indexRead'
+import { collectionIndexUrl } from './helpers'
+
+export { collectionIndexUrl }
 
 /** the label of the group of places without a region; it comes last */
 export const NO_REGION = 'No region'
@@ -18,9 +21,6 @@ export const OPEN_ALL_MAX = 40
 
 export interface RegionPlace { id: string; name: string }
 export interface RegionGroup { region: string | null; label: string; places: RegionPlace[] }
-
-/** the per-collection index file of a layer */
-export const collectionIndexUrl = (base: string, slug: string) => `${base}index/collections/${encodeURIComponent(slug)}.parquet`
 
 const order = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
 const text = (v: unknown): string | null => {

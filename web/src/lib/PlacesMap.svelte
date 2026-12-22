@@ -2,7 +2,9 @@
   // the site's map (home, layer and place pages): MapLibre 6 through `@oceanmetrics/map` (`setupMapLibre`, once a page, in
   // map/setup.ts), the basemap `composeStyle` builds (CARTO's style with the GEBCO sea floor, isobaths, land mask and
   // undersea names, both themes: map/basemap.ts), the gazetteer layers through the places client, a highlighted place,
-  // popups and identify, and on the place page the layer under the map: a `grid` slot (`@oceanmetrics/map` `gridSlot` over
+  // popups and identify, every layer through the shared style (`ovs=`, `@oceanmetrics/places/style` by the lazy style chunk:
+  // a faint fill, the first layer in its published colours, the next in the palette's, a ramp's colours once the layer's
+  // places are read), and on the place page the layer under the map: a `grid` slot (`@oceanmetrics/map` `gridSlot` over
   // the engine's slice of the place's own lobes at `t`, map/gridKind.ts) or a `cmems` slot (Copernicus Marine's own tiles at
   // the month of `t` and the query's `lvl` (metres down), map/cmems.ts, a lazy chunk) mounted under the land mask; a link to a grid a
   // tile layer replaces is rewritten to that layer (`gridToCmems`, with `replaceState`). what is the
@@ -24,13 +26,16 @@
   import type { CmemsInfo, CmemsSlot, TilesLegend } from './map/cmems'
   import { buildSearch, PAL_PARAM, parsePal, parseView, type LayerSel, type Projection } from './grammar'
   import { drawable, layerPath, pieceProps, sanitizeHtml, withBase, fmtDate, placePath } from './helpers'
-  import { BASE } from './data.svelte'
+  import { BASE, styleRules } from './data.svelte'
+  import type { RampColors } from './style/draw'
   import { loc, navigate } from './router.svelte'
   import { theme } from './theme.svelte'
 
   interface Props {
     /** layers on the map, first on top */
     selected?: LayerSel[]
+    /** the layers' styles, the page's `ovs=` (an old link's `layers=` fields in `selected` are read too); null = each in its default style */
+    styleValue?: string | null
     /** the manifest (to find a layer by slug) */
     layers?: Layer[]
     /** a place drawn on top, with a fit to its bounds when it changes */
@@ -52,7 +57,7 @@
     /** the layer's slice as it loads: what it is doing, the step it draws, the record's last day (null with no layer) */
     onprogress?: (progress: GridProgress | null) => void
   }
-  let { selected = [], layers = [], highlight = null, fit = null, popups = true, onpick, onlayererror, layerKey = null, t = null, slicePlace = null, onlegend, onprogress }: Props = $props()
+  let { selected = [], styleValue = null, layers = [], highlight = null, fit = null, popups = true, onpick, onlayererror, layerKey = null, t = null, slicePlace = null, onlegend, onprogress }: Props = $props()
 
   let el: HTMLDivElement
   let map: MlMap | undefined
@@ -172,17 +177,28 @@
     try { credits.set(slugs.length ? await creditsFor(slugs, { html: true }) : '') } catch { credits.set('') }
   }
 
+  // the style rules (the lazy style chunk, style/index.ts, asked for by data.svelte.ts): asked for once, beside the map;
+  // without them (a failed load) a layer is drawn in its published look ----
+  const rules = styleRules
+  // each ramp's colours, made once a layer's places are read (`madeN` redraws), and the ramps asked for
+  let ramps: RampColors = {}
+  let madeN = $state(0)
+  const asked = new Set<string>()
+
   // sync the selected layers with the map (serialised: addLayer is async) ----
-  async function doSync(sel: LayerSel[]) {
+  async function doSync(sel: LayerSel[], value: string | null) {
     const m = map
     if (!m) return
+    const st = await rules()
+    if (map !== m) return
     // a derived layer whose `via` layer is missing is listed (the layer list says why) but not drawn
     const want = sel.filter((s) => layers.some((l) => l.slug === s.slug && drawable(l, layers)))
     const slugs = new Set(want.map((w) => w.slug))
+    const plan = st?.planOf(value, sel, layers)
     for (const s of [...on]) if (!slugs.has(s)) { removeLayer(m, s); on.delete(s); pieceOf.delete(s) }
     for (const w of want) {
       try {
-        await addLayer(m, w.slug, { colour: w.colour ?? undefined, opacity: w.opacity ?? undefined, width: w.width ?? undefined, beforeId: below() })
+        await addLayer(m, w.slug, { ...(st && plan ? st.optionsOf(plan, w.slug, ramps) : null), beforeId: below() })
         on.add(w.slug)
         if (layers.find((l) => l.slug === w.slug)?.kind === 'derived' && !pieceOf.has(w.slug)) {
           const d = await displaySource(w.slug)
@@ -194,6 +210,15 @@
       }
     }
     restack(m, want)
+    // the ramps still to make: each layer's places read once, then drawn again in their colours
+    if (st && plan) for (const r of st.rampsToMake(plan, ramps)) {
+      const k = `${r.slug}|${r.ramp}`
+      if (asked.has(k)) continue
+      asked.add(k)
+      st.rampColours(r.slug, r.ramp, BASE).then((colors) => {
+        if (colors) { ramps = { ...ramps, [r.slug]: { ramp: r.ramp, colors } }; madeN++ }
+      }, () => { asked.delete(k) })
+    }
   }
 
   /** draw order: first entry on top; move bottom-up under the names, then the highlight above every place layer */
@@ -207,9 +232,9 @@
 
   $effect(() => {
     if (!ready) return
-    const sel = selected.map((s) => ({ ...s })), _l = layers.length
-    void _l
-    queue = queue.then(() => doSync(sel)).then(refreshCredits).then(fitOnce)
+    const sel = selected.map((s) => ({ ...s })), _l = layers.length, value = styleValue, _n = madeN
+    void _l; void _n
+    queue = queue.then(() => doSync(sel, value)).then(refreshCredits).then(fitOnce)
   })
 
   // the `fit` bounds, once, after the first credits refresh: the padding needs the credits box at its final height
@@ -331,6 +356,7 @@
     let dead = false
     let ro: ResizeObserver | null = null
     let made: MlMap | null = null
+    void rules()   // the style rules load beside the map: no layer is drawn before its style is known
     void (async () => {
       await setupMap()
       const d = untrack(() => theme.dark)

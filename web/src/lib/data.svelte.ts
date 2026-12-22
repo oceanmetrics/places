@@ -59,6 +59,11 @@ export const tree = $state<{ groups: ((layers: readonly Layer[], q?: string) => 
 let treeP: Promise<void> | null = null
 export const loadTree = (): void => { treeP ??= import('./layerTree').then((m) => { tree.groups = m.layerGroups }, () => { treeP = null }) }
 
+// the style chunk (style/index.ts): the rules the map draws every layer with, and the home page's control. asked for here
+// by the map, beside its own chunk, and by the home page with its first layer on the map
+let styleP: Promise<typeof import('./style/index') | null> | null = null
+export const styleRules = () => (styleP ??= import('./style/index').catch(() => { styleP = null; return null }))
+
 // the search's rules are a lazy chunk (searchIndex.ts, with the place picker's hit words): fetched on the box's focus
 // beside the index's columns, never in the first load
 let searchMod: Promise<typeof import('./searchIndex')> | null = null

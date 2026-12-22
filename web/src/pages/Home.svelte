@@ -1,6 +1,6 @@
 <script lang="ts">
   import { layerLabel, type IndexPlace, type PlaceFeature } from '@oceanmetrics/places'
-  import { BASE, centresOf, findPlace, index, loadTree, manifest, searchPlaces, tree, warmSearch } from '../lib/data.svelte'
+  import { BASE, centresOf, findPlace, index, loadTree, manifest, searchPlaces, styleRules, tree, warmSearch } from '../lib/data.svelte'
   import type { SearchHit } from '../lib/searchIndex'
   import { buildSearch, parseView, type LayerSel } from '../lib/grammar'
   import { collectionDir, countLine, defaultColour, derivedLine, drawable, fmtDate, fmtLonLat, fmtN, layerPath, MORE, placePath, queryOf, sanitizeHtml, withBase } from '../lib/helpers'
@@ -21,7 +21,6 @@
   const isOn = (slug: string) => selected.some((s) => s.slug === slug)
   const toggle = (slug: string) =>
     setLayers(isOn(slug) ? selected.filter((s) => s.slug !== slug) : [{ slug, colour: null, opacity: null, width: null }, ...selected])
-  const patch = (slug: string, p: Partial<LayerSel>) => setLayers(selected.map((s) => (s.slug === slug ? { ...s, ...p } : s)))
   const move = (i: number, d: number) => {
     const j = i + d
     if (j < 0 || j >= selected.length) return
@@ -29,6 +28,13 @@
     ;[ls[i], ls[j]] = [ls[j], ls[i]]
     setLayers(ls)
   }
+
+  // each layer's style (`ovs=`, the Atlas's): the swatch button, its control and their rules are the lazy chunk lib/style/,
+  // loaded with the first layer on the map; there an old link's colour and width move into `ovs=` (no history entry)
+  let ui = $state.raw<typeof import('../lib/style/index') | null>(null)
+  let styleOpen = $state<string | null>(null)
+  $effect(() => { if ((selected.length || view.ovs) && !ui) styleRules().then((m) => (ui = m)) })
+  $effect(() => { if (ui && manifest.status === 'ok' && ui.hasLegacy(selected)) write(ui.migrate(view.ovs, selected, manifest.layers)) })
 
   // search: the places index (best match first, one typo allowed: searchIndex.ts), apart from the layer list's own filter
   // (audit PLC-08); when the index is not published the layer list is filtered by the same text ----
@@ -244,10 +250,11 @@
           {@const l = manifest.layers.find((x) => x.slug === s.slug)}
           <li class="card">
             <div class="row">
-              {#if l?.kind === 'raster'}
-                <span class="sw raster" title="Map tiles from the publisher (colours are theirs)"></span>
+              {#if ui}
+                <ui.StyleButton slug={s.slug} label={l ? layerLabel(l) : s.slug} value={view.ovs} {selected} layers={manifest.layers}
+                  open={styleOpen === s.slug} controls="style-{s.slug}" ontoggle={() => (styleOpen = styleOpen === s.slug ? null : s.slug)} />
               {:else}
-                <input type="color" aria-label="Colour of {l ? layerLabel(l) : s.slug}" value={s.colour ?? defaultColour(l)} oninput={(e) => patch(s.slug, { colour: e.currentTarget.value })} />
+                <span class={l?.kind === 'raster' ? 'sw raster' : 'sw'} style:background={l?.kind === 'raster' ? null : defaultColour(l)}></span>
               {/if}
               <a href={withBase(layerPath(s.slug), BASE)} class="grow">{l ? layerLabel(l) : s.slug}</a>
               <button class="btn secondary small" type="button" aria-label="Zoom to {l ? layerLabel(l) : s.slug}" title="Zoom to layer" disabled={!l?.bbox} onclick={() => zoomTo(s.slug)}>⌖</button>
@@ -255,16 +262,8 @@
               <button class="btn secondary small" type="button" aria-label="Move down" disabled={i === selected.length - 1} onclick={() => move(i, 1)}>▼</button>
               <button class="btn secondary small" type="button" aria-label="Remove {l ? layerLabel(l) : s.slug} from the map" onclick={() => toggle(s.slug)}>✕</button>
             </div>
-            {#if l}
-              <div class="sliders">
-                <label>Opacity <input type="range" min="0" max="1" step="0.05" value={s.opacity ?? 1} oninput={(e) => patch(s.slug, { opacity: Math.round(+e.currentTarget.value * 100) / 100 })} /></label>
-                {#if l.kind !== 'raster'}
-                  <label>Width <input type="range" min="0.5" max="4" step="0.5" value={s.width ?? 1} oninput={(e) => patch(s.slug, { width: +e.currentTarget.value })} /></label>
-                {/if}
-                {#if s.colour || s.opacity != null || s.width != null}
-                  <button class="btn secondary small" type="button" onclick={() => patch(s.slug, { colour: null, opacity: null, width: null })}>Reset style</button>
-                {/if}
-              </div>
+            {#if ui && styleOpen === s.slug}
+              <ui.StylePanel slug={s.slug} label={l ? layerLabel(l) : s.slug} value={view.ovs} {selected} layers={manifest.layers} id="style-{s.slug}" onchange={(v) => write({ ovs: v })} />
             {/if}
             {#if l && !drawable(l, manifest.layers)}<div class="notice">{derivedLine(l, manifest.layers)}</div>
             {:else if badLayers.includes(s.slug)}<div class="notice">Tiles for this layer could not be loaded; it may not be published yet.</div>{/if}
@@ -329,7 +328,7 @@
     {#await import('../lib/PlacesMap.svelte')}
       <p class="muted loading">Loading the map…</p>
     {:then m}
-      <m.default bind:this={mapRef} {selected} layers={manifest.layers} highlight={place} {onlayererror} onpick={(id: string | null) => id && write({ place: id })} />
+      <m.default bind:this={mapRef} {selected} styleValue={view.ovs} layers={manifest.layers} highlight={place} {onlayererror} onpick={(id: string | null) => id && write({ place: id })} />
     {:catch}
       <p class="notice">The map could not be loaded.</p>
     {/await}
@@ -375,8 +374,6 @@
   .grow { flex: 1; min-width: 0; }
   .n { font-size: 12px; font-variant-numeric: tabular-nums; }
   .onmap .card { padding: 8px 10px; margin: 6px 0; }
-  .sliders { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: var(--text-muted); align-items: center; }
-  .sliders input[type='range'] { width: 6rem; vertical-align: middle; }
   .placecard { margin-top: 10px; }
   .count { font-size: 13px; font-weight: 400; }
   .more { margin-top: 6px; }
