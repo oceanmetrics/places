@@ -2,6 +2,11 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.9.11 (2026-12-22)
+
+- `@oceanmetrics/nav` 0.5.1: on a phone, the bar's menu stays open and the search field keeps what one is typing when a place
+  page finishes loading (the bar is redrawn then, with the Atlas door on the place). Before, the menu closed and the text was lost.
+
 ## 0.9.10 (2026-12-22)
 
 - **"Layers that cover this place" no longer sends a FAO high seas place to the Atlas by name.** On a place of a derived
