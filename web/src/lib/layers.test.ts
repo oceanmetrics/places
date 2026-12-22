@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { atlasEncode, atlasHref, boxesMeet, childUrls, coverLine, erddapLayer, isGlobal, layersCovering, placeToken, type Box, type CoverLayer } from './layers'
+import { atlasEncode, atlasHref, boxesMeet, childUrls, coverLine, erddapLayer, isGlobal, layersCovering, placeToken, type Box, type CoverLayer, atlasCoverHref } from './layers'
 import { toErddapLayer } from './map/gridLayer'
 
 const CINMS: Box = [-120.6, 33.4, -118.9, 34.2]
@@ -100,5 +100,19 @@ describe('the collections', () => {
       'cube:dimensions': { longitude: { step: 0.01 }, latitude: { step: 0.01 } }, extent: { spatial: { bbox: [[-180, -90, 180, 90]] }, temporal: { interval: [['2002-06-16', null]] } } }))
     expect([mur.layerKey, mur.note]).toEqual(['grid:jplMURSST41mday:sst', 'grid, 0.01° · 2002 to now · ERDDAP at e.org'])
     expect(erddapLayer(toErddapLayer('calcofi_bottle', { 'erddap:protocol': 'tabledap', 'cube:variables': { temperature: {} } })).layerKey).toBeUndefined()
+  })
+})
+
+describe("the atlas on a covering collection (Layers that cover this place)", () => {
+  const box = [19.0, 39.6, 21.1, 42.7] as const
+  it('opens on the collection with the place when the atlas can draw it', () => {
+    const h = atlasCoverHref('mr_eez', { id: 'MRGID:5670', name: 'Albanian EEZ', bbox: box, drawn: true }, 'https://oceanmetrics.io/atlas/')
+    expect(h).toMatch(/^https:\/\/oceanmetrics\.io\/atlas\/\?c=mr_eez&map=/)
+    expect(h).toContain('#pl=')
+  })
+  it("a derived layer's place (FAOHS:47) opens on its box alone: no place the atlas would not find (sweep 2026-12-22)", () => {
+    const h = atlasCoverHref('mr_eez', { id: 'FAOHS:47', name: 'High Seas, FAO 47', bbox: box, drawn: false }, 'https://oceanmetrics.io/atlas/')
+    expect(h).toMatch(/^https:\/\/oceanmetrics\.io\/atlas\/\?c=mr_eez&map=/)
+    expect(h).not.toContain('#pl=')
   })
 })
