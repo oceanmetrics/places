@@ -17,6 +17,7 @@
 //   cursor     the place page's time cursor (lib/cursor/ with lib/cursor.ts, 0.8.0): the metric rows with their records, the
 //              OBIS decades, the bar that says the date; its JS and its stylesheets. the state it shares with the time bar
 //              (cursor/page.svelte.ts) is on the rest line
+//   suggest    the bar's place suggestions (lib/navSuggest.ts with @oceanmetrics/nav/suggest, 0.9.9): loaded after the first paint
 //   arco       a place's Copernicus Marine series computed in the browser (map/arco.ts with its panel and
 //              @oceanmetrics/engine/cmems-arco, 0.9.0): loaded by the time bar's "Compute in your browser", never before. the
 //              engine's modules it shares with the grid slice (the patient fetch, the lobes, the WKB reader) stay on the engine line
@@ -49,7 +50,9 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // added 2026-12-22 with 0.9.4: scale 10 kB, the layer's colour scale (@oceanmetrics/map 0.5.0's <om-ramp>: rampDefine, 5.5 kB, a lazy
 // chunk loaded with the first layer drawn) and the ramps as data (ramps, 2.8 kB, which the map and the element share, so a chunk of
 // its own); 8.2 kB, about 1.2x. without its line rest JS read 44.8 kB of 37; no other line raised
-const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 37_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500, arco: 13_000, scale: 10_000 }   // bytes, gzip
+// added 2026-12-22 with 0.9.9: suggest 3 kB, the bar's place suggestions (@oceanmetrics/nav 0.5.0's `./suggest` with lib/navSuggest.ts, a
+// lazy chunk loaded after the first paint; 2.3 kB as the platform measures it). without its line rest JS read 38.5 kB of 37; no other line raised
+const BUDGET = { jsEntry: 172_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 37_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500, arco: 13_000, scale: 10_000, suggest: 3_000 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))
@@ -71,6 +74,7 @@ const isEngine = (f) => !isArco(f) && onlyFrom((r) => r.endsWith('src/lib/map/gr
 const isRegions = onlyFrom((r) => r.endsWith('src/lib/LayerRegions.svelte'))
 const isPlacesUi = onlyFrom((r) => r.endsWith('src/lib/searchIndex.ts') || r.endsWith('src/lib/layerTree.ts'))
 const isCursor = onlyFrom((r) => r.includes('src/lib/cursor/'))
+const isSuggest = onlyFrom((r) => r.endsWith('src/lib/navSuggest.ts'))
 const isCog = onlyFrom((r) => /maplibre-cog-protocol|geotiff/.test(r))
 const isDuck = (f) => f.startsWith('duckdb-')
 const gz = (f) => gzipSync(readFileSync(join(DIST, f)), { level: 9 }).length
@@ -89,7 +93,7 @@ const rows = [
   ['entry JS', sum(js.filter((x) => upfront.has(x.f))), BUDGET.jsEntry],
   ['map JS', sum(js.filter((x) => isMap(x.f) && !upfront.has(x.f))), BUDGET.jsMap],
   ['engine JS', sum(js.filter((x) => isEngine(x.f))), BUDGET.jsEngine],
-  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f) && !isPlacesUi(x.f) && !isCursor(x.f) && !isArco(x.f) && !isScale(x.f))), BUDGET.jsRest],
+  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f) && !isPlacesUi(x.f) && !isCursor(x.f) && !isArco(x.f) && !isScale(x.f) && !isSuggest(x.f))), BUDGET.jsRest],
   ['CSS', sum(css.filter((x) => !isMapCss(x.f) && !isRegionsCss(x.f) && !isCursorCss(x.f))), BUDGET.css],
   ['map CSS', sum(css.filter((x) => isMapCss(x.f))), BUDGET.cssMap],
   ['regions', sum(js.filter((x) => isRegions(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isRegionsCss(x.f))), BUDGET.regions],
@@ -98,6 +102,7 @@ const rows = [
   ['cursor', sum(js.filter((x) => isCursor(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isCursorCss(x.f))), BUDGET.cursor],
   ['arco', sum(js.filter((x) => isArco(x.f) && !upfront.has(x.f))), BUDGET.arco],
   ['scale', sum(js.filter((x) => isScale(x.f) && !upfront.has(x.f))), BUDGET.scale],
+  ['suggest', sum(js.filter((x) => isSuggest(x.f) && !upfront.has(x.f))), BUDGET.suggest],
 ]
 let over = false
 for (const [name, got, max] of rows) {

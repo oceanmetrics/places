@@ -23,3 +23,4 @@ describe('the shared bar of this site (PLC-09, PLC-10)', () => {
     expect(atlas.href).not.toContain('#pl=')
   })
 })
+

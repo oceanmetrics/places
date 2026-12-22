@@ -20,3 +20,4 @@ export function navItems(place: { id: string; name: string; bbox: readonly numbe
   const href = (app: string) => (place.drawn === false ? atlasHref(null, '', '', app, place.bbox) : atlasHref(null, place.id, place.name, app, place.bbox))
   return JSON.stringify(DEFAULT_ITEMS.map((i) => (i.id === 'atlas' ? { ...i, href: href(i.href) } : i)))
 }
+

@@ -15,7 +15,7 @@ interface ImportMetaEnv {
 declare namespace svelteHTML {
   interface IntrinsicElements {
     'om-nav': import('svelte/elements').HTMLAttributes<HTMLElement> & {
-      current?: string; theme?: 'light' | 'dark'; 'changes-href'?: string; 'search-href'?: string; 'collapse-at'?: string | number; items?: string; 'data-ga'?: string; 'data-ga-keep'?: string
+      current?: string; theme?: 'light' | 'dark'; 'changes-href'?: string; 'search-href'?: string; 'collapse-at'?: string | number; items?: string; nosearch?: string; 'data-ga'?: string; 'data-ga-keep'?: string
     }
     // the colour scale (@oceanmetrics/map/ramp, map 0.5.0)
     'om-ramp': import('svelte/elements').HTMLAttributes<HTMLElement> & {

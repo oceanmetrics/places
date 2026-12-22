@@ -62,6 +62,8 @@ export function fmtLonLat(c: [number, number] | null | undefined): string {
 }
 
 export const placePath = (id: string) => '/p/' + encodeURIComponent(id).replace(/%3A/gi, ':')
+/** a place's page on this site as a full url (the bar's suggestions): the app's path, `base=` kept for a staging gazetteer */
+export const placeHref = (id: string, base: string, origin: string) => new URL(withBase(placePath(id), base), origin).href
 export const layerPath = (slug: string) => '/l/' + encodeURIComponent(slug)
 
 // URLs ----
