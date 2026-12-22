@@ -11,7 +11,9 @@ The top bar is the shared Ocean Metrics bar, `<om-nav current="places">` from `@
 Atlas, the place search, What changed, Docs; it collapses to the mark and a menu button below 860 px). The site's own links (Map, Credits, Data,
 Feedback) and the theme toggle sit in its slot, styled in `src/app.css` (`.app-nav`, `.theme-toggle`); the bar follows `<html data-theme>` itself. Its search is
 cancelled in `App.svelte` (`navSearchTarget`, `helpers.ts`) and routed in-app to `/?q=<text>`, which the home page's search field starts from
-(`queryOf`). `src/lib/navItems.ts` holds the rest (audit PLC-09, PLC-10): `changes-href` is https://oceanmetrics.io/alerts/, as the Dashboards
+(`queryOf`). Since 0.9.9 the bar's field suggests places as one types (`@oceanmetrics/nav/suggest`, attached lazily in `App.svelte`
+from `src/lib/navSuggest.ts`, which turns this site's `searchPlaces` hits into suggestions; a pick is routed in-app like the search), and
+the home page sets `nosearch` on the bar: it has its own search with the layer filter, so a page shows one search box. `src/lib/navItems.ts` holds the rest (audit PLC-09, PLC-10): `changes-href` is https://oceanmetrics.io/alerts/, as the Dashboards
 app sets it; Feedback is a new GitHub issue on this repo (the Dashboards app has Feedback in its slot too, with its Help menu; the Atlas has
 no second row); on a Place page the bar's `items` are its defaults with the Atlas door opening the atlas on the place (`navItems`, `atlasHref`).
 

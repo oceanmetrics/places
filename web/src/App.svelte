@@ -1,10 +1,11 @@
 <script lang="ts">
   import '@oceanmetrics/nav/define'
   import { onMount } from 'svelte'
-  import { BASE, loadManifest, shown } from './lib/data.svelte'
+  import { BASE, loadManifest, manifest, searchPlaces, shown } from './lib/data.svelte'
+  import { layerLabel } from '@oceanmetrics/places'
   import { CHANGES_HREF, FEEDBACK_HREF, navItems } from './lib/navItems'
   import { gaId } from './lib/ga'
-  import { navSearchTarget, withBase } from './lib/helpers'
+  import { navSearchTarget, placeHref, withBase } from './lib/helpers'
   import { loc, navigate, route, startRouter } from './lib/router.svelte'
   import { theme, toggleTheme } from './lib/theme.svelte'
   import Home from './pages/Home.svelte'
@@ -24,7 +25,22 @@
       if (to) { e.preventDefault(); navigate(to) }
     }
     bar.addEventListener('om-nav-search', onSearch)
-    return () => bar.removeEventListener('om-nav-search', onSearch)
+    // a place chosen from the bar's suggestions (nav 0.5.0): its page, routed in-app like the search
+    const onPick = (e: Event) => {
+      const to = navSearchTarget((e as CustomEvent<{ suggestion: { href: string } }>).detail.suggestion.href, location.origin)
+      if (to) { e.preventDefault(); navigate(to) }
+    }
+    bar.addEventListener('om-nav-pick', onPick)
+    // the suggestions as one types, from this site's own search (a lazy chunk: the entry is at its budget)
+    let off: (() => void) | undefined, gone = false
+    const titleOf = (c: string) => { const l = manifest.layers.find((x) => x.collection === c); return l ? layerLabel(l) : c }
+    import('./lib/navSuggest').then(({ attachSuggest, navSuggestions, NAV_SUGGEST_MAX }) => {
+      if (!gone) off = attachSuggest(bar, async (q) => navSuggestions((await searchPlaces(q, NAV_SUGGEST_MAX * 2)).hits, titleOf, (id) => placeHref(id, BASE, location.origin)))
+    }).catch(() => {})
+    return () => {
+      gone = true; off?.()
+      bar.removeEventListener('om-nav-search', onSearch); bar.removeEventListener('om-nav-pick', onPick)
+    }
   })
 
   const r = $derived((loc.path, route()))
@@ -44,8 +60,9 @@
 </script>
 
 <!-- "What changed" is the alerts page, as in the Dashboards app; on a Place page the Atlas door opens the atlas on the place (navItems.ts) -->
+<!-- the home page has its own place search (with its layer filter), so the bar's field is off there: one search box a page (Ben 2026-12-22) -->
 <om-nav bind:this={bar} current="places" data-ga={GA_ID || undefined} changes-href={CHANGES_HREF} items={r.name === 'place' ? navItems(shown.place) : undefined}
-  search-href={new URL(withBase('/', BASE), location.origin).href}>
+  search-href={new URL(withBase('/', BASE), location.origin).href} nosearch={r.name === 'home' ? '' : undefined}>
   <nav class="app-nav" aria-label="Places">
     {#each nav as n}
       <a href={withBase(n.href, BASE)} aria-current={here === n.name ? 'page' : undefined}>{n.label}</a>

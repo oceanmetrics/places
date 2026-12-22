@@ -2,6 +2,16 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.9.9 (2026-12-22)
+
+- **The top bar's "Search places" suggests places as you type** (`@oceanmetrics/nav` 0.5.0), from the same search as the
+  home page's: the name, its layer and its id, at most 8. The arrows and Enter, or a click, open the place's page;
+  Enter with nothing chosen is the search as before (the home page with `?q=`).
+- **One search box a page.** The home page has its own place search, with its layer filter, so the bar's field is off
+  there (`nosearch`); every other page keeps it.
+- The suggestions are a lazy chunk with their own size line (`suggest`, 1.9 kB gzip of 3); the first load grew 0.3 kB
+  (171.9 of 172).
+
 ## 0.9.8 (2026-12-22)
 
 - **A FAO high seas place's page shows that place, not the whole layer.** The 18 places of High Seas by FAO Major Fishing
