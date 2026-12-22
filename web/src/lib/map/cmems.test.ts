@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { CARRIED } from '../grammar'
 import {
-  capsFetch, CMEMS_NOTE, cmemsCreditLine, cmemsHidden, cmemsInfo, cmemsMenu, cmemsSources, cmemsSpec, depthKey, depthLabel, depthOf, depthValue, gridToCmems, isSeaIce,
-  LEVEL_PARAM, parseDepth, seaIceCanReach, spanOf, withDepth, withoutReplaced,
+  capsFetch, CMEMS_NOTE, cmemsCreditLine, cmemsHidden, cmemsInfo, cmemsMenu, cmemsSources, cmemsSpec, depthKey, depthLabel, depthOf, depthValue, ensureProduct, gridToCmems, isSeaIce,
+  LEVEL_PARAM, parseDepth, productMenu, productOf, seaIceCanReach, spanOf, withDepth, withoutReplaced,
 } from './cmems'
 import { CMEMS_VARIABLES } from '@oceanmetrics/map/cmems'
 import type { Box } from '../layers'
@@ -182,16 +182,83 @@ describe('sea ice only where it can occur', () => {
 })
 
 describe('the words', () => {
-  const phy = { title: 'Global Ocean Physics Reanalysis', doi: '10.48670/moi-00021' }
+  const phy = { id: P, title: 'Global Ocean Physics Reanalysis', doi: '10.48670/moi-00021' }
   it('links the product by its DOI', () => {
     expect(cmemsSources(phy)).toEqual([{ label: 'Global Ocean Physics Reanalysis, Copernicus Marine (DOI 10.48670/moi-00021)', href: 'https://doi.org/10.48670/moi-00021' }])
   })
   it('credits Copernicus Marine Service, the product and its DOI', () => {
     expect(cmemsCreditLine(phy)).toBe("E.U. Copernicus Marine Service Information; Global Ocean Physics Reanalysis; https://doi.org/10.48670/moi-00021; tiles from Copernicus Marine's WMTS")
   })
+  it('a product with no DOI is linked by its page on the data store and credited by its id; a licence its metadata links is listed (web 0.10.2)', () => {
+    const p = { id: 'SYNTH_MULTIYEAR_PHY_999_001', title: 'Synthetic Physics', doi: '', licence: { title: 'Copernicus Marine licence', href: 'https://example.org/licence' } }
+    expect(cmemsSources(p)).toEqual([
+      { label: 'Synthetic Physics, Copernicus Marine (SYNTH_MULTIYEAR_PHY_999_001)', href: 'https://data.marine.copernicus.eu/product/SYNTH_MULTIYEAR_PHY_999_001' },
+      { label: 'Copernicus Marine licence', href: 'https://example.org/licence' },
+    ])
+    expect(cmemsCreditLine(p)).toContain('product SYNTH_MULTIYEAR_PHY_999_001')
+  })
   it('says plainly that the tiles are not cut to the place and are in Copernicus Marine\'s own colours', () => {
     expect(CMEMS_NOTE).toMatch(/not cut to the place/)
     expect(CMEMS_NOTE).toMatch(/its own colours/)
     expect(CMEMS_NOTE).toMatch(/computed in your browser/)
+  })
+})
+
+// a product a person adds from a URL (web 0.10.2): read at run time, its daily layer stepped by day
+describe('a product named at run time (src=)', () => {
+  const Q = 'SYNTH_MULTIYEAR_PHY_998_001'
+  const DAILY = 'cmems_mod_synth_my_0.25deg_P1D-m'
+  const qXml = '<Capabilities><Contents>'
+    + layer(`${Q}/${DAILY}_202311/thetao`, ['1993-01-01T00:00:00Z/2021-06-30T00:00:00Z/P1D'], ['-0.5', '-10.5'])
+    + layer(`${Q}/cmems_mod_synth_my_0.25deg_P1M-m_202311/thetao`, ['1993-01-01T00:00:00Z', '2021-06-01T00:00:00Z'], ['-0.5', '-10.5'])
+    + '</Contents></Capabilities>'
+  const stac = { title: 'Synthetic Physics', links: [{ rel: 'license', href: 'https://example.org/licence', title: 'Copernicus Marine licence' }], providers: [{ name: 'Synthetic Ocean Centre', roles: ['producer'] }] }
+  const asked: string[] = []
+  const f = (async (u: RequestInfo | URL) => {
+    const url = String(u)
+    asked.push(url)
+    // an unknown product: HTTP 500 with an ExceptionReport, as the live server answered on 2026-12-22
+    if (/GetCapabilities/.test(url)) return url.includes(`/${Q}?`) ? new Response(qXml) : new Response('<ExceptionReport><Exception exceptionCode="NoApplicableCode">GetCapabilities error: Product NOPE_MULTIYEAR_PHY_000_000 not found</Exception></ExceptionReport>', { status: 500 })
+    if (url.endsWith(`/${Q}/product.stac.json`)) return new Response(JSON.stringify(stac))
+    return new Response('', { status: 404 })
+  }) as typeof fetch
+  const page = capsFetch(f)
+  const KEY = `cmems:${DAILY}:thetao`
+
+  it('spans a daily layer by its days (no months listed)', () => {
+    expect(spanOf([{ months: [], elevations: [-0.5], days: { first: '1993-01-01', last: '2021-06-30', at: 'T00:00:00Z' } }], 'surface'))
+      .toEqual({ first: '1993-01-01', last: '2021-06-30', depths: [0.5] })
+  })
+  it('a key the catalog does not hold: unknown until its product is read, then a daily layer with its days, depths, product words and licence', async () => {
+    expect(await cmemsInfo(KEY, page)).toBeNull()
+    expect(productOf(DAILY)).toBeNull()
+    const i = await cmemsInfo(KEY, page, Q)
+    expect(i).toMatchObject({ grain: 'day', title: 'Salinity, Synthetic Physics, daily', first: '1993-01-01', last: '2021-06-30', depths: [0.5, 10.5], dataset: DAILY, variable: 'thetao' })
+    expect(i?.product).toMatchObject({ id: Q, title: 'Synthetic Physics', doi: '', licence: { title: 'Copernicus Marine licence', href: 'https://example.org/licence' }, producer: 'Synthetic Ocean Centre' })
+    expect(productOf(DAILY)).toBe(Q)
+  })
+  it('reads a product once a page, however many ask; its layers are the control\'s choices, each with the product as its source', async () => {
+    const [a, b] = await Promise.all([ensureProduct(Q, page), ensureProduct(Q, page)])
+    expect(a).toBe(b)
+    expect(asked.filter((u) => u.endsWith('product.stac.json'))).toHaveLength(1)
+    const m = productMenu(a)
+    expect(m.map((c) => [c.value, c.group, c.src])).toEqual([
+      ['cmems:cmems_mod_synth_my_0.25deg_P1M-m:thetao', 'Synthetic Physics: cmems_mod_synth_my_0.25deg_P1M-m, monthly', Q],
+      [KEY, `Synthetic Physics: ${DAILY}, daily`, Q],
+    ])
+  })
+  it('a product Copernicus Marine does not know is said so, and not kept', async () => {
+    await expect(ensureProduct('NOPE_MULTIYEAR_PHY_000_000', page)).rejects.toThrow('Copernicus Marine has no product NOPE_MULTIYEAR_PHY_000_000')
+  })
+  it('regression (0.10.2): a link naming a product the catalog already holds reads it too, so a reopened link keeps its licence', async () => {
+    const pStac = { title: 'Global Ocean Physics Reanalysis', links: [{ rel: 'license', href: 'https://example.org/cmems-licence', title: 'Copernicus Marine licence' }] }
+    const g = capsFetch((async (u: RequestInfo | URL) => {
+      const url = String(u)
+      if (/GetCapabilities/.test(url)) return new Response(XML)
+      if (url.endsWith(`/${P}/product.stac.json`)) return new Response(JSON.stringify(pStac))
+      return new Response('', { status: 404 })
+    }) as typeof fetch)
+    expect((await cmemsInfo(SO, g))?.product.licence).toBeUndefined()
+    expect((await cmemsInfo(SO, g, P))?.product.licence).toEqual({ title: 'Copernicus Marine licence', href: 'https://example.org/cmems-licence' })
   })
 })

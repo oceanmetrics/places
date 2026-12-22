@@ -45,13 +45,13 @@ const paint = () => new Promise<void>((done) => {
 
 const axes = new Map<string, Promise<string[]>>()
 /** the instants of the dataset's time axis between two days, kept inside the record (ERDDAP refuses a range beyond it) */
-function timeSteps(baseUrl: string, datasetId: string, from: string, to: string, extent: { start: string; end: string }): Promise<string[]> {
+function timeSteps(baseUrl: string, datasetId: string, from: string, to: string, extent: { start: string; end: string }, fetchFn: typeof fetch = erddapFetch): Promise<string[]> {
   const lo = from <= extent.start.slice(0, 10) ? extent.start : from > extent.end.slice(0, 10) ? extent.end : `${from}T00:00:00Z`
   const hi = to >= extent.end.slice(0, 10) ? extent.end : to < extent.start.slice(0, 10) ? extent.start : `${to}T23:59:59Z`
   const url = `${baseUrl.replace(/\/+$/, '')}/griddap/${datasetId}.json?time${encodeURIComponent(`[(${lo}):1:(${hi})]`)}`
   let got = axes.get(url)
   if (!got) {
-    got = erddapFetch(url).then(async (r) => {
+    got = fetchFn(url).then(async (r) => {
       if (!r.ok) throw new Error(`${url}: ${r.status}`)
       return ((await r.json()) as { table: { rows: unknown[][] } }).table.rows.map((row) => String(row[0]))
     })
@@ -64,9 +64,10 @@ function timeSteps(baseUrl: string, datasetId: string, from: string, to: string,
 /**
  * the slice over the place: its lobes (one each side of ±180 where it spans it), each lobe's axes, its mask, and the
  * live time extent. `onstage` hears what it is doing. DuckDB starts with the first request, not after the mask, so
- * its worker and wasm arrive while the axes are read
+ * its worker and wasm arrive while the axes are read. `fetchFn` asks the dataset's server: the patient fetch, or for a
+ * dataset added from a URL the route its server answered on (map/urlLayer.ts: JSONP for a server without CORS)
  */
-export async function prepareGridSource(collection: unknown, variableName: string, placeId: string, onstage?: (s: GridStage) => void): Promise<GridSource> {
+export async function prepareGridSource(collection: unknown, variableName: string, placeId: string, onstage?: (s: GridStage) => void, fetchFn: typeof fetch = erddapFetch): Promise<GridSource> {
   const engine = theEngine()
   onstage?.('grid')
   const ds = toDataset(collection)
@@ -79,18 +80,18 @@ export async function prepareGridSource(collection: unknown, variableName: strin
   const lobes = placeLobes({ place_id: placeId, geometry: f.geometry })
   const over = overBudget(lobes, axisSteps(collection as Parameters<typeof axisSteps>[0]))
   if (over) throw new Error(over)
-  const [lobeAx, extent] = await Promise.all([lobeAxes(ds, lobes, { fetch: erddapFetch }), fetchTimeExtent(ds.baseUrl, ds.datasetId, undefined, { fetchFn: erddapFetch }).catch(() => null)])
+  const [lobeAx, extent] = await Promise.all([lobeAxes(ds, lobes, { fetch: fetchFn }), fetchTimeExtent(ds.baseUrl, ds.datasetId, undefined, { fetchFn }).catch(() => null)])
   onstage?.('cells')
   await paint()
   const { cells } = lobeMasks(ds, lobes, lobeAx)
   return {
-    source: sliceSource({ dataset: ds, variable, axes: lobeAx, mask: cells, engine, extent, fetch: erddapFetch }), cells: cells.length, lobes: lobes.length,
+    source: sliceSource({ dataset: ds, variable, axes: lobeAx, mask: cells, engine, extent, fetch: fetchFn }), cells: cells.length, lobes: lobes.length,
     latest: extent ? extent.end.slice(0, 10) : null,
     async stepFor(t) {
       if (!extent) return null
       if (!t) return { day: extent.end.slice(0, 10), at: extent.end, inPeriod: true }
       const w = stepWindow(t)
-      return w ? pickStep(await timeSteps(ds.baseUrl, ds.datasetId, w[0], w[1], extent), t) : null
+      return w ? pickStep(await timeSteps(ds.baseUrl, ds.datasetId, w[0], w[1], extent, fetchFn), t) : null
     },
   }
 }

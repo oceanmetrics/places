@@ -7,13 +7,15 @@ const asked: (string | null)[] = []      // the periods the time axis was asked 
 const sliced: (string | null)[] = []     // the instants the engine was asked to slice
 let stepFails = false
 let hold: Promise<void> | null = null    // when set, the engine's slice waits on it
+const prepared: { collection: unknown; fetch: unknown }[] = []   // what the engine chunk was handed
 
 vi.mock('@oceanmetrics/map', () => ({
   defaultRampFor: () => null,
   gridSlot: (_spec: unknown, source: { slice: (t: string | null, signal?: AbortSignal) => Promise<unknown[]> }) => source,
 }))
 vi.mock('./gridSource', () => ({
-  prepareGridSource: async (_c: unknown, _name: string, _place: string, onstage?: (s: string) => void) => {
+  prepareGridSource: async (c: unknown, _name: string, _place: string, onstage?: (s: string) => void, fetchFn?: unknown) => {
+    prepared.push({ collection: c, fetch: fetchFn })
     onstage?.('grid'); onstage?.('cells')
     return {
       cells: 3, lobes: 1, latest: '2026-11-16',
@@ -25,6 +27,17 @@ vi.mock('./gridSource', () => ({
       source: { slice: async (at: string | null) => { sliced.push(at); if (hold) await hold; return [{ lon: 0, lat: 0, weight: 1, value: 1 }] } },
     }
   },
+}))
+
+// a dataset added from a URL (web 0.10.2): read from its own server, its fetch the route that answered
+const viaJsonp = (async () => new Response('{}')) as unknown as typeof fetch
+const urlRead: { base: string; id: string; lvl: number | null }[] = []
+vi.mock('./urlLayer', () => ({
+  loadUrlLayer: async (base: string, id: string) => {
+    urlRead.push({ base, id, lvl: null })
+    return { layer: { id, title: 'MUR SST', protocol: 'griddap', variables: [{ name: 'analysed_sst', description: 'analysed sea surface temperature', unit: 'kelvin' }], step: 'P1D', host: 'coastwatch.example.org', producers: ['JPL'], raw: { the: 'collection' } }, fetch: viaJsonp }
+  },
+  atLevel: (u: { layer: { raw: object } }, lvl: number | null) => ({ ...u.layer.raw, level: lvl }),
 }))
 
 const { gridKind } = await import('./gridKind')
@@ -40,7 +53,7 @@ async function slot(id: string, step: string, heard: GridProgress[]): Promise<So
   return (await make({ kind: 'grid', id, variable: 'sst' } as never, { fetch: fetchOf(step) } as never)) as unknown as Source
 }
 
-beforeEach(() => { asked.length = 0; sliced.length = 0; stepFails = false; hold = null })
+beforeEach(() => { asked.length = 0; sliced.length = 0; stepFails = false; hold = null; prepared.length = 0; urlRead.length = 0 })
 
 describe('the grid slice, as the page hears it', () => {
   it('says each stage in turn, then the step drawn and the record\'s last day; the latest is left to the engine', async () => {
@@ -48,7 +61,7 @@ describe('the grid slice, as the page hears it', () => {
     const s = await slot('monthly_a', 'P1M', heard)
     await s.slice(null)
     expect(heard.map((p) => p.stage)).toEqual(['grid', 'grid', 'cells', 'slice', null])
-    expect(heard.at(-1)).toEqual({ stage: null, step: { day: '2026-11-16', at: '2026-11-16T00:00:00Z', inPeriod: true }, latest: '2026-11-16', kind: 'month' })
+    expect(heard.at(-1)).toEqual({ stage: null, step: { day: '2026-11-16', at: '2026-11-16T00:00:00Z', inPeriod: true }, latest: '2026-11-16', kind: 'month', host: 'erddap.example.org' })
     expect(heard[3].step?.day).toBe('2026-11-16')            // known before the slice is read, so the line can name it
     expect([asked, sliced]).toEqual([[null], [null]])
   })
@@ -71,7 +84,7 @@ describe('the grid slice, as the page hears it', () => {
     const s = await slot('monthly_c', 'P1M', heard)
     await s.slice('2026-03-01')
     expect(sliced).toEqual(['2026-03-01'])
-    expect(heard.at(-1)).toEqual({ stage: null, step: null, latest: '2026-11-16', kind: 'month' })
+    expect(heard.at(-1)).toEqual({ stage: null, step: null, latest: '2026-11-16', kind: 'month', host: 'erddap.example.org' })
   })
 
   it('only the newest slice speaks: one that a new period superseded says nothing more', async () => {
@@ -99,4 +112,23 @@ describe('the grid slice, as the page hears it', () => {
     await expect(s.slice(null)).rejects.toThrow('erddap.example.org did not answer (HTTP 503)')
     expect(heard.at(-1)?.stage).toBeNull()
   }, 20_000)
+})
+
+describe('a grid added from a URL (src=, web 0.10.2)', () => {
+  it('is read from its own server, never the gazetteer; the slice gets its collection at the level asked and the fetch its server answered on', async () => {
+    const heard: GridProgress[] = []
+    const gazetteer = vi.fn(async () => new Response('{}', { status: 404 })) as unknown as typeof fetch
+    const make = gridKind('ONMS:TEST', (p) => heard.push(p), { src: 'https://coastwatch.example.org/erddap', lvl: 10 })
+    const s = (await make({ kind: 'grid', id: 'jplMURSST41', variable: 'analysed_sst' } as never, { fetch: gazetteer } as never)) as unknown as Source
+    await s.slice(null)
+    expect(gazetteer).not.toHaveBeenCalled()
+    expect(urlRead).toEqual([{ base: 'https://coastwatch.example.org/erddap', id: 'jplMURSST41', lvl: null }])
+    expect(prepared).toEqual([{ collection: { the: 'collection', level: 10 }, fetch: viaJsonp }])
+    expect(heard.at(-1)).toMatchObject({ stage: null, kind: 'day', host: 'coastwatch.example.org' })
+  })
+  it('a layer of the gazetteer is sliced with the page\'s own fetch, as before', async () => {
+    await (await slot('monthly_f', 'P1M', [])).slice(null)
+    expect(prepared[0].fetch).toBeUndefined()
+    expect(urlRead).toEqual([])
+  })
 })

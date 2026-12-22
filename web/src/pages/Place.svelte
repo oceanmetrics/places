@@ -47,7 +47,8 @@
   let progress = $state<GridProgress | null>(null)
   const under = $derived(erddap.find((l) => l.id === gridKeyParts(view.layer)?.id) ?? null)
   // the grain of the layer's steps: a chart of that grain moves the map's date (the page's time cursor, lib/cursor.ts)
-  const layerGrain = $derived(!view.layer ? null : view.layer.startsWith('cmems:') ? 'month' : under ? stepKind(under.step) : null)
+  // (the slice's own word first: a layer added from a URL is not in the list; a daily tile layer says so with its legend)
+  const layerGrain = $derived(!view.layer ? null : view.layer.startsWith('cmems:') ? legend?.info?.grain ?? 'month' : progress?.kind ?? (under ? stepKind(under.step) : null))
 
   onMount(async () => {
     loadErddapLayers().then((ls) => { erddap = ls }).catch(() => { erddap = [] })
@@ -162,7 +163,7 @@
       {/await}
       {#if polygon && view.layer && progress?.stage}
         <div class="note loading" role="status">
-          <span>{stageLine(progress, under?.host ?? null, stepKind(under?.step))}</span>
+          <span>{stageLine(progress, progress.host ?? under?.host ?? null, progress.kind ?? stepKind(under?.step))}</span>
           <span class="bar" aria-hidden="true"></span>
         </div>
       {/if}

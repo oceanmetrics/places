@@ -7,7 +7,9 @@
   // places are read), and on the place page the layer under the map: a `grid` slot (`@oceanmetrics/map` `gridSlot` over
   // the engine's slice of the place's own lobes at `t`, map/gridKind.ts) or a `cmems` slot (Copernicus Marine's own tiles at
   // the month of `t` and the query's `lvl` (metres down), map/cmems.ts, a lazy chunk) mounted under the land mask; a link to a grid a
-  // tile layer replaces is rewritten to that layer (`gridToCmems`, with `replaceState`). what is the
+  // tile layer replaces is rewritten to that layer (`gridToCmems`, with `replaceState`). a layer added from a URL (web 0.10.2)
+  // has its source beside its key (`src=`): a grid is read from that ERDDAP at the query's `lvl` (map/urlLayer.ts), a tile
+  // layer's product is read and registered before its slot is made (map/cmems.ts `ensureProduct`). what is the
   // basemap's is the layer ids of the style set (`basemapLayerIds`); a theme flip carries every other layer into the next
   // style (`carryLayers`), then the place layers go back under the names.
   import { Map as MlMap, NavigationControl, Popup, ScaleControl } from 'maplibre-gl'
@@ -24,7 +26,7 @@
   import { copyOrSave, mapPicture, pictureCredit, pictureName } from './map/picture'
   import { periodLabel, stepDate, stepLabel, type GridProgress } from './map/gridLayer'
   import type { CmemsInfo, CmemsSlot, TilesLegend } from './map/cmems'
-  import { buildSearch, PAL_PARAM, parsePal, parseView, type LayerSel, type Projection } from './grammar'
+  import { buildSearch, PAL_PARAM, parsePal, parseSrc, parseView, SRC_PARAM, type LayerSel, type Projection } from './grammar'
   import { drawable, layerPath, pieceProps, sanitizeHtml, withBase, fmtDate, placePath } from './helpers'
   import { BASE, styleRules } from './data.svelte'
   import type { RampColors } from './style/draw'
@@ -502,7 +504,8 @@
   let tileSeq = 0
   /** the value of Copernicus Marine's tiles at the pinned point, at the month and depth drawn, asked of its server */
   async function pinTile(m: MlMap, s: CmemsSlot, at: { lng: number; lat: number }) {
-    const month = s.drawn()?.month ?? null, level = s.level()
+    // a daily layer's step is its day (map 0.6.0), a monthly one's its month
+    const month = s.drawn()?.day ?? s.drawn()?.month ?? null, level = s.level()
     const key = `${at.lng},${at.lat}|${month}|${level}`
     if (key === tileShown) return
     tileShown = key
@@ -541,16 +544,26 @@
   }
   // Copernicus Marine's tiles: the kind and its rules load with the first such key (map/cmems.ts, a chunk of its own)
   const cmems = () => import('./map/cmems')
-  registerSlotKind('cmems', (spec, opts) => cmems().then((m) => m.cmemsPlaceSlot(spec, opts, m.depthOf(untrack(() => loc.search)))))
+  // the source of a layer added from a URL (`src=`): an ERDDAP server for a grid, a product for tiles; null for the catalog's
+  const srcParam = $derived(parseSrc(new URLSearchParams(loc.search).get(SRC_PARAM)))
+  const productOf = (key: string | null, src: string | null) => (key?.startsWith('cmems:') && src && !/^https?:/.test(src) ? src : null)
+  const serverOf = (key: string | null, src: string | null) => (key?.startsWith('grid:') && src && /^https?:/.test(src) ? src : null)
+  registerSlotKind('cmems', (spec, opts) => cmems().then((m) => {
+    const q = untrack(() => loc.search)
+    return m.cmemsPlaceSlot(spec, opts, m.depthOf(q), productOf(`cmems:${spec.id}`, parseSrc(new URLSearchParams(q).get(SRC_PARAM))))
+  }))
   /** a grid that only a tile layer can draw now: USF IMaRS's ERDDAP re-served these from Copernicus Marine until it removed them */
-  const mayBeReplaced = (key: string | null) => /^grid:(cmems_|CMEMS_)/.test(key ?? '')
+  const mayBeReplaced = (key: string | null, src: string | null) => !src && /^grid:(cmems_|CMEMS_)/.test(key ?? '')
   let tilesInfo: CmemsInfo | null = null
   // the palette asked (`pal=`, chosen on the scale under the map), and the layer's own, read from the slot when it is made
   const palParam = $derived(parsePal(new URLSearchParams(loc.search).get(PAL_PARAM)))
   const knownPal = (p: string | null) => (p && Object.hasOwn(RAMPS, p.replace(/_r$/, '')) ? p : null)
   let slotPalette: string | null = null
+  // a grid read from a URL draws one level: a new depth is a new slot (a tile layer's depth is an update, below)
+  const urlLevel = $derived(serverOf(layerKey, srcParam) ? new URLSearchParams(loc.search).get('lvl') : null)
   $effect(() => {
-    const key = layerKey, place = slicePlace
+    const key = layerKey, place = slicePlace, src = srcParam
+    void urlLevel
     const seq = ++slotSeq
     const spec = parseLayerKey(key)
     comingStep = shownStep = null
@@ -558,25 +571,26 @@
     unpin()
     if (!spec || (spec.kind !== 'grid' && spec.kind !== 'cmems') || !place) { slot = null; untrack(() => { onlegend?.(null, null); onprogress?.(null) }); return }
     // an old link to a removed grid opens its tile equivalent, with no history entry (its `t` is kept)
-    if (mayBeReplaced(key)) {
+    if (mayBeReplaced(key, src)) {
       untrack(() => onprogress?.(null))
       cmems().then((m) => {
         const to = m.gridToCmems(key)
         if (seq !== slotSeq) return
         if (to) navigate(loc.path + buildSearch({ layer: to }, loc.search) + location.hash, { replace: true })
-        else draw(spec, place, seq)
-      }).catch(() => { if (seq === slotSeq) draw(spec, place, seq) })
+        else draw(spec, place, seq, src)
+      }).catch(() => { if (seq === slotSeq) draw(spec, place, seq, src) })
       return
     }
-    draw(spec, place, seq)
+    draw(spec, place, seq, src)
   })
-  function draw(spec: NonNullable<ReturnType<typeof parseLayerKey>>, place: string, seq: number) {
-    const tiles = spec.kind === 'cmems'
+  function draw(spec: NonNullable<ReturnType<typeof parseLayerKey>>, place: string, seq: number, src: string | null) {
+    const tiles = spec.kind === 'cmems', key = `${spec.kind}:${spec.id}`
+    const server = serverOf(key, src), lvl = untrack(() => urlLevel)
     // said at once: the catalog entry, the map and the engine are still to come before the first slice speaks (no slice for tiles)
-    untrack(() => onprogress?.(tiles ? null : { stage: 'grid', step: null, latest: null }))
-    if (!tiles) registerSlotKind('grid', gridKind(place, (p) => { if (seq === slotSeq) heard(p) }))
+    untrack(() => onprogress?.(tiles ? null : { stage: 'grid', step: null, latest: null, ...(server ? { host: new URL(server).host } : {}) }))
+    if (!tiles) registerSlotKind('grid', gridKind(place, (p) => { if (seq === slotSeq) heard(p) }, server ? { src: server, lvl: lvl && /^\d+(\.\d+)?$/.test(lvl) ? Number(lvl) : null } : null))
     // the months and depths of a tile layer, from the capabilities the slot reads too (one request a product)
-    else cmems().then((m) => m.cmemsInfo(`cmems:${spec.id}:${spec.variable}`)).then((i) => { if (seq === slotSeq) { tilesInfo = i; legendNow() } }).catch(() => {})
+    else cmems().then((m) => m.cmemsInfo(`cmems:${spec.id}:${spec.variable}`, undefined, productOf(key, src))).then((i) => { if (seq === slotSeq) { tilesInfo = i; legendNow() } }).catch(() => {})
     slotFor(spec, { onchange: () => { if (seq === slotSeq) legendNow() } })
       .then((s) => {
         if (seq !== slotSeq) return

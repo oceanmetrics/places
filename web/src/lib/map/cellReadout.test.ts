@@ -49,6 +49,11 @@ describe('the words of a clicked point of Copernicus Marine\'s tiles', () => {
       .toEqual(['No value here', 'in Nov 2026 · at the surface (0.49 m)', 'land, or outside the record'])
   })
 
+  it('a daily layer (a product added from a URL, web 0.10.2) says the day drawn', () => {
+    expect(tileCellLines({ value: { value: 15.25, units: 'degrees_C', lat: 36.02, lon: 14.98 }, units: '°C', month: '2021-06-05', level: 'at the surface (0.49 m)' }).slice(0, 2))
+      .toEqual(['15.25 °C', 'on 5 Jun 2021 · at the surface (0.49 m)'])
+  })
+
   it('says a server that did not answer, and how to ask again', () => {
     expect(tileCellLines({ value: null, failed: true, units: null, month: null, level: '' })).toEqual(['Copernicus Marine did not answer', 'Click again to ask once more'])
   })

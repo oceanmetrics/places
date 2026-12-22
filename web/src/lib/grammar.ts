@@ -21,6 +21,10 @@
 //                                                seaTurtles); absent = all
 //   &taxon=<name>                                the Species section's taxon box: a WoRMS name as typed ("Cetacea"); the page
 //                                                resolves it to the subtree; absent = no taxon
+//   &src=<source>                                where a layer added from a URL is read (web 0.10.2): the ERDDAP server of a
+//                                                `grid:` layer (https://coastwatch.pfeg.noaa.gov/erddap) or the Copernicus Marine
+//                                                product of a `cmems:` layer (GLOBAL_MULTIYEAR_PHY_001_030); absent = the
+//                                                gazetteer's own catalog, as before. read by the lazy map/urlLayer.ts, not here
 
 /** a layer of `layers=`; the colour, opacity and width are an old link's (read, never written by the app) */
 export interface LayerSel {
@@ -130,7 +134,7 @@ export function parseView(search: string): ViewState {
 
 /** view settings that follow the user from page to page (not part of a page's own state): the projection, and the
  * layer under the map at its period, depth and palette, so the same place in another layer opens on the same layer */
-export const CARRIED = ['proj', 'layer', 't', 'lvl', 'pal'] as const
+export const CARRIED = ['proj', 'layer', 't', 'lvl', 'pal', 'src'] as const
 
 // ---- the palette of the layer under the map (`pal=`, web 0.9.4) ----
 
@@ -152,6 +156,25 @@ export function withPal(search: string, id: string | null): string {
   return s ? '?' + s : ''
 }
 
+// ---- the source of a layer added from a URL (`src=`, web 0.10.2) ----
+
+export const SRC_PARAM = 'src'
+
+/** a source as `src=` takes it: an http(s) address (an ERDDAP server) or a product id (Copernicus Marine), else null */
+export function parseSrc(v: string | null | undefined): string | null {
+  const s = (v ?? '').trim()
+  return s.length <= 300 && (/^https?:\/\/[^\s"'<>]+$/.test(s) || /^[A-Z][A-Z0-9_]{5,80}$/.test(s)) ? s.replace(/\/+$/, '') : null
+}
+
+/** the query with the layer's source set (null drops it), its address left readable */
+export function withSrc(search: string, src: string | null): string {
+  const p = new URLSearchParams(search)
+  const v = parseSrc(src)
+  if (v) p.set(SRC_PARAM, v); else p.delete(SRC_PARAM)
+  const s = p.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%2F/gi, '/')
+  return s ? '?' + s : ''
+}
+
 /**
  * add the carried settings of the current query to an in-app url that does not set them itself, so a page change
  * keeps e.g. `proj=mercator`. `url` is a path with an optional query (and hash).
@@ -162,7 +185,9 @@ export function carryView(url: string, current: string): string {
   const [path, q = ''] = rest.split('?')
   const p = new URLSearchParams(q)
   let changed = false
-  for (const k of CARRIED) if (!p.has(k) && cur.has(k)) { p.set(k, cur.get(k)!); changed = true }
+  // a layer's source goes with that layer only: a url naming its own layer does not take the current one's
+  const own = p.has('layer')
+  for (const k of CARRIED) if (!p.has(k) && cur.has(k) && !(own && k === SRC_PARAM)) { p.set(k, cur.get(k)!); changed = true }
   if (!changed) return url
   const s = p.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%2F/gi, '/')
   return path + (s ? '?' + s : '') + (hash ? '#' + hash : '')

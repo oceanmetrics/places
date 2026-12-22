@@ -65,17 +65,24 @@ size line `style`, asked for by `data.svelte.ts` `styleRules` alone) only wires 
 width into it (`styleQuery.ts`); a change to a style rule, word or the grammar is made in platform. `@oceanmetrics/catalog` 0.3.0 holds the indicator cards (`@oceanmetrics/catalog/indicators`, shared
 with the indicators viewer; `web/src/lib/indicators.ts` only wires it) and brings the JSON schemas that
 `tests/test_layers_schema.py` validates against; it comes from npm (`^0.3.0`) like the client, with no sibling checkout.
-`@oceanmetrics/map` ^0.4.0 is the map stack (MapLibre 6 setup, `composeStyle` and the GEBCO basemap, the `grid` slot, and the
+`@oceanmetrics/map` ^0.6.0 is the map stack (MapLibre 6 setup, `composeStyle` and the GEBCO basemap, the `grid` slot, and the
 `cmems` kind, Copernicus Marine's tiles, from its `@oceanmetrics/map/cmems` entry in the lazy `web/src/lib/map/cmems.ts`; its tiers
 are read from the storage host: `web/src/lib/map/basemap.ts`) and
-`@oceanmetrics/engine` ^0.3.0 the grid slice in DuckDB-WASM 1.32 (pinned exactly; a lazy chunk) and, from its `@oceanmetrics/engine/cmems-arco`
+`@oceanmetrics/engine` ^0.4.0 the grid slice in DuckDB-WASM 1.32 (pinned exactly; a lazy chunk) and, from its `@oceanmetrics/engine/cmems-arco`
 entry, a place's Copernicus Marine series computed in the browser from Copernicus Marine's ARCO Zarr stores (web 0.9.0: the time bar's
 "Compute in your browser" on a `cmems:` layer with no series published under `indicators/producers/cmems/`; the lazy `web/src/lib/map/arco.ts`,
 its own size line `arco`; its panel is plain DOM, because a Svelte component in that chunk split the places client out of the first load; since
 web 0.9.7 the button, the readout and the chart name the level read, the legend's `level`, and once one is computed for a layer and place a new
 depth is computed on its own, `timeBar.ts` `computesAgain`). A click on Copernicus Marine's tiles (images, with no cells in the browser) asks its
 server for the value at the month and depth drawn (`CmemsSlot.valueAt`, GetFeatureInfo; words in `map/cellReadout.ts` `tileCellLines`), in
-the same pinned popup as a grid's cell, asked again when the month or depth changes. The Place page's rules are
+the same pinned popup as a grid's cell, asked again when the month or depth changes. **A layer from a URL** (web 0.10.2): the
+control's "Add a layer from a URL" box takes any ERDDAP griddap dataset or Copernicus Marine product; what an address names, or why
+not, is the map package's `parseLayerUrl`, an ERDDAP dataset is read by the engine's `readErddapDataset` (JSONP where the server
+sends no CORS header, and that dataset's slice goes the same route; the gazetteer's keep `patientFetch`) and a product by
+`readCmemsProduct` + `addCmemsProduct` (`map/cmems.ts` `ensureProduct`). The link carries it as `src=` beside `layer=` (the server,
+or the product id; `grammar.ts` `parseSrc`, `withSrc`). The readers are the lazy `web/src/lib/map/urlLayer.ts` (size line `url`),
+which imports none of the first load's modules (the page hands it `PageRules`); the box is part of the control's chunk, because a
+lazy root of its own split the places client out of the first load (`entryImports.test.ts`). The Place page's rules are
 plain tested modules in `web/src/lib/` (`map/gridLayer.ts`, `map/layerControl.ts`, `map/gridStep.ts`, `layers.ts`, `species.ts`, `reports.ts`, `downloads.ts`,
 `cursor.ts`); the components only draw them. **One time cursor per page** (web 0.8.0, `web/src/lib/cursor.ts`): the metric rows'
 records, the OBIS decades and the time bar read one date, tied to the map's `t`; the rule is a tested copy of the Dashboards
