@@ -45,9 +45,11 @@
 
   <h2>URL grammar</h2>
   <p>The map and the apps share one grammar:</p>
-  <pre>?layers=slug[:colour][:opacity][:width],…&amp;place=&lt;place_id&gt;</pre>
-  <p>Colour is six hex digits without <code>#</code>, opacity 0 to 1, width 0.5 to 4 px; the first layer is drawn on top and <code>layers=off</code> means none.
-    Example: <a href={withBase('/?layers=boem_wind_leases:1b7f9e:0.5:2', BASE)}><code>?layers=boem_wind_leases:1b7f9e:0.5:2</code></a>.</p>
+  <pre>?layers=slug,…&amp;ovs=slug:token,…;…&amp;place=&lt;place_id&gt;</pre>
+  <p>The first layer is drawn on top and <code>layers=off</code> means none. <code>ovs=</code> colours a layer's places, as in the Atlas
+    (<code>@oceanmetrics/places/style</code>): <code>c</code> and six hex digits one colour, <code>r</code> a ramp (okabe, viridis, cividis,
+    magma, spectral_r), <code>w2</code> or <code>w3</code> the outline, <code>f0</code> or <code>f2</code> the fill, <code>p</code>, a colour
+    and an id one place's own. Example: <a href={withBase('/?layers=fao_major_areas&ovs=fao_major_areas:rviridis,pd55e00FAO:67', BASE)}><code>?layers=fao_major_areas&amp;ovs=fao_major_areas:rviridis,pd55e00FAO:67</code></a>.</p>
 
   <h2>Read the parquet</h2>
   <p>Filtering on the <code>bbox</code> struct lets DuckDB skip row groups, so only the matching rows cross the network.</p>

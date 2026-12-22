@@ -101,6 +101,9 @@ Rules for anyone (human or agent) changing this repo. Each rule is guarded by a 
 - Python with uv; DuckDB SQL and tippecanoe for heavy lifting; R only where it already works (`R/`).
 - 2-space indent, snake_case, lowercase comments, section headings suffixed by `----` in long files.
 - Logic lives in tested functions in `gazetteer/`; `build.py` and the workflow only call them.
+- **A layer's style on the site is the platform's** (`@oceanmetrics/places/style`, web 0.10.0): the colours, ramps, steps, words
+  and the `ovs=` grammar are the Atlas's, in one package. `web/` never copies a style rule or word; it changes in
+  oceanmetrics/platform `packages/places` and is taken here by a version range.
 - **One pytest per source rule**, with a small synthetic fixture asserting the exact expected output. A bug fix adds
   a named regression assertion. `uv run --group dev pytest -q` must be green before committing; a red test is a
   hard stop. Tests needing staged artifacts or the network skip with a reason (`network`, `tippecanoe` markers).

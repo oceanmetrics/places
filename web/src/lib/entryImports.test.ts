@@ -94,6 +94,18 @@ describe('the first load', () => {
     expect(names.filter((n) => /^lib\/map\/arco(Words)?\.ts$/.test(n))).toEqual([])
     expect([...packages].filter((p) => p.startsWith('@oceanmetrics/engine'))).toEqual([])
   })
+  it('never imports the layers\' styles, their control or their grammar: a lazy chunk with its own size line (0.10.0)', () => {
+    expect(names.filter((n) => n.startsWith('lib/style/'))).toEqual([])
+    expect([...packages].filter((p) => p === '@oceanmetrics/places/style')).toEqual([])
+  })
+})
+
+describe('the style chunk', () => {
+  it('is one root, asked for by data.svelte.ts alone: a second root moved the places client out of the entry (regression: 0.10.0, +1.2 kB)', () => {
+    const asks = (rel: string) => [...readFileSync(resolve(SRC, rel), 'utf8').matchAll(/(?<!typeof )import\('([^']*style\/[^']*)'\)/g)].map((m) => m[1])
+    expect(asks('lib/data.svelte.ts')).toEqual(['./style/index'])
+    for (const rel of ['lib/PlacesMap.svelte', 'pages/Home.svelte', 'pages/LayerPage.svelte', 'pages/Place.svelte']) expect(asks(rel)).toEqual([])
+  })
 })
 
 describe('the time bar', () => {

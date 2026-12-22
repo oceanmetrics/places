@@ -18,6 +18,8 @@
 //              OBIS decades, the bar that says the date; its JS and its stylesheets. the state it shares with the time bar
 //              (cursor/page.svelte.ts) is on the rest line
 //   suggest    the bar's place suggestions (lib/navSuggest.ts with @oceanmetrics/nav/suggest, 0.9.9): loaded after the first paint
+//   style      the layers' styles (lib/style/ with @oceanmetrics/places/style, 0.10.0): the rules every map draws its layers with and
+//              the home page's style control, one lazy root (style/index.ts) loaded beside the map; its JS and its stylesheet
 //   arco       a place's Copernicus Marine series computed in the browser (map/arco.ts with its panel and
 //              @oceanmetrics/engine/cmems-arco, 0.9.0): loaded by the time bar's "Compute in your browser", never before. the
 //              engine's modules it shares with the grid slice (the patient fetch, the lobes, the WKB reader) stay on the engine line
@@ -55,7 +57,11 @@ const DIST = new URL('../dist/assets/', import.meta.url).pathname
 // entry 172 -> 173 kB on 2026-12-22 (0.9.10): the bar's suggestions wiring (0.9.9, +0.3 kB, the module itself lazy) and the covering
 // layers' atlas link on the box for a derived place (0.9.10) read 171,987 B of 172,000; 1 kB for the place colouring's and the URL layer's
 // wiring, whose code is lazy
-const BUDGET = { jsEntry: 173_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 37_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500, arco: 13_000, scale: 10_000, suggest: 3_000 }   // bytes, gzip
+// added 2026-12-22 with 0.10.0: style 9.5 kB, the layers' styles (lib/style/: the shared style rules, the control and its stylesheet, one
+// lazy root; 8.0 kB: JS 6.9, CSS 1.1). no other line raised. the entry 172.05 -> 172.63 kB: the places client 0.8.0 (+0.29 kB, its paint
+// rules) and the wiring (+0.29 kB, with the Docs page's grammar). one root on purpose: a second root of the rules alone moved the client
+// out of the entry (+1.2 kB)
+const BUDGET = { jsEntry: 173_000, jsMap: 330_000, jsEngine: 70_000, jsRest: 37_000, css: 5_700, cssMap: 12_000, regions: 2_500, cmems: 8_500, placesUi: 3_200, cursor: 9_500, arco: 13_000, scale: 10_000, suggest: 3_000, style: 9_500 }   // bytes, gzip
 
 const files = readdirSync(DIST)
 const manifest = JSON.parse(readFileSync(join(DIST, '..', '.vite', 'manifest.json'), 'utf8'))
@@ -78,6 +84,7 @@ const isRegions = onlyFrom((r) => r.endsWith('src/lib/LayerRegions.svelte'))
 const isPlacesUi = onlyFrom((r) => r.endsWith('src/lib/searchIndex.ts') || r.endsWith('src/lib/layerTree.ts'))
 const isCursor = onlyFrom((r) => r.includes('src/lib/cursor/'))
 const isSuggest = onlyFrom((r) => r.endsWith('src/lib/navSuggest.ts'))
+const isStyle = onlyFrom((r) => r.includes('src/lib/style/'))
 const isCog = onlyFrom((r) => /maplibre-cog-protocol|geotiff/.test(r))
 const isDuck = (f) => f.startsWith('duckdb-')
 const gz = (f) => gzipSync(readFileSync(join(DIST, f)), { level: 9 }).length
@@ -92,12 +99,13 @@ if (!upfront.size) throw new Error('size budget: found no script in dist/index.h
 const isMapCss = onlyFrom((r) => r.endsWith('src/lib/PlacesMap.svelte'), cssOf)
 const isRegionsCss = onlyFrom((r) => r.endsWith('src/lib/LayerRegions.svelte'), cssOf)
 const isCursorCss = onlyFrom((r) => r.includes('src/lib/cursor/'), cssOf)
+const isStyleCss = onlyFrom((r) => r.includes('src/lib/style/'), cssOf)
 const rows = [
   ['entry JS', sum(js.filter((x) => upfront.has(x.f))), BUDGET.jsEntry],
   ['map JS', sum(js.filter((x) => isMap(x.f) && !upfront.has(x.f))), BUDGET.jsMap],
   ['engine JS', sum(js.filter((x) => isEngine(x.f))), BUDGET.jsEngine],
-  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f) && !isPlacesUi(x.f) && !isCursor(x.f) && !isArco(x.f) && !isScale(x.f) && !isSuggest(x.f))), BUDGET.jsRest],
-  ['CSS', sum(css.filter((x) => !isMapCss(x.f) && !isRegionsCss(x.f) && !isCursorCss(x.f))), BUDGET.css],
+  ['rest JS', sum(js.filter((x) => !upfront.has(x.f) && !isMap(x.f) && !isEngine(x.f) && !isRegions(x.f) && !isCmems(x.f) && !isPlacesUi(x.f) && !isCursor(x.f) && !isArco(x.f) && !isScale(x.f) && !isSuggest(x.f) && !isStyle(x.f))), BUDGET.jsRest],
+  ['CSS', sum(css.filter((x) => !isMapCss(x.f) && !isRegionsCss(x.f) && !isCursorCss(x.f) && !isStyleCss(x.f))), BUDGET.css],
   ['map CSS', sum(css.filter((x) => isMapCss(x.f))), BUDGET.cssMap],
   ['regions', sum(js.filter((x) => isRegions(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isRegionsCss(x.f))), BUDGET.regions],
   ['cmems', sum(js.filter((x) => isCmems(x.f) && !upfront.has(x.f))), BUDGET.cmems],
@@ -106,6 +114,7 @@ const rows = [
   ['arco', sum(js.filter((x) => isArco(x.f) && !upfront.has(x.f))), BUDGET.arco],
   ['scale', sum(js.filter((x) => isScale(x.f) && !upfront.has(x.f))), BUDGET.scale],
   ['suggest', sum(js.filter((x) => isSuggest(x.f) && !upfront.has(x.f))), BUDGET.suggest],
+  ['style', sum(js.filter((x) => isStyle(x.f) && !upfront.has(x.f))) + sum(css.filter((x) => isStyleCss(x.f))), BUDGET.style],
 ]
 let over = false
 for (const [name, got, max] of rows) {

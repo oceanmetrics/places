@@ -1,7 +1,7 @@
 {
   "name": "places-web",
   "private": true,
-  "version": "0.9.11",
+  "version": "0.10.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -16,12 +16,12 @@
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "1.32.0",
-    "@oceanmetrics/catalog": "^0.8.2",
+    "@oceanmetrics/catalog": "^0.8.3",
     "@oceanmetrics/engine": "^0.3.0",
     "@oceanmetrics/map": "^0.5.2",
     "@oceanmetrics/nav": "^0.5.1",
-    "@oceanmetrics/places": "^0.7.0",
-    "@oceanmetrics/places-ui": "^0.3.2",
+    "@oceanmetrics/places": "^0.8.0",
+    "@oceanmetrics/places-ui": "^0.3.3",
     "apache-arrow": "^17.0.0",
     "hyparquet": "^1.31.5",
     "hyparquet-compressors": "^1.1.2",

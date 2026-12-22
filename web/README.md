@@ -19,7 +19,7 @@ no second row); on a Place page the bar's `items` are its defaults with the Atla
 
 | route | page |
 |---|---|
-| `/` | search + browse map with layer toggles; reads and writes `?layers=slug[:colour][:opacity][:width],…&place=<place_id>` |
+| `/` | search + browse map with layer toggles and each layer's style; reads and writes `?layers=slug,…&ovs=<styles>&place=<place_id>` (below, "Layer styles") |
 | `/p/<place_id>` | the Place page: map with the layer under it, metrics, species, layers, reports, same place in other layers, metadata, licence, "use in", downloads; reads `?layer=<kind>:<id>[:<variable>]&t=<period>` |
 | `/l/<slug>` | layer page: n, version, updated, licence, attribution, citation, README, "Add to map", the layer's places by region (below) |
 | `/credits` | every layer's attribution and citation, grouped by authority |
@@ -350,6 +350,30 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    concatenated with a `source` column; Parquet by hyparquet-writer with `time` as an ISO date string; FGBNMS: 13,458 values
    from 80 files), then the boundary as before (the collection's GeoParquet, the place's GeoJSON, the DuckDB SQL).
 
+## Layer styles
+
+Every map of the site draws its layers through one style, the Atlas's (0.10.0): `@oceanmetrics/places/style` from the
+platform holds the rules, the words and the link grammar, and `addLayer` draws what they make. A layer looks the same here and
+in the Atlas: a faint fill (0.12; the published 0.45 is gone), the first layer on the map in its published colours, the next in
+the palette's (Okabe and Ito's, without black) in turn. On the home page the swatch of each layer on the map is a button that
+opens its style control, with the Atlas popover's choices and words: one colour (a swatch of the palette, the default or a colour
+of one's own) or "From a ramp" (distinct colours, Viridis, Cividis, Magma, Spectral; each place its own colour in A to Z order of
+the names; refused for a layer of more than 1,000 places), the outline (thin, medium, thick), the fill (none, faint, medium; not
+for lines and points), single places in their own colour (a search by name, at most 20) and "Back to the default style". A raster
+layer has none (its publisher's tiles). The places of a ramp and of the search are the layer's per-collection index file
+(`index/collections/<slug>.parquet`, `place_id` and `name`, read once: `style/placeRows.ts`); a derived layer's ids
+(`FAOHS:21`) are drawn in the `via` feature that shows each.
+
+The style is the query's `ovs=`, the Atlas's own key and value, so a link reads the same in both apps:
+`ovs=noaa_sanctuaries:rokabe,pd55e00ONMS:CINMS` is the sanctuaries in distinct colours with Channel Islands in vermillion
+(`c<hex>` one colour, `r<ramp>`, `w2`/`w3` the outline, `f0`/`f2` the fill, `p<hex><id>` a place's own). A layer keeps its style
+when it leaves the map and comes back, as in the Atlas. Old links keep drawing: `layers=slug:colour:opacity:width` is read as the
+colour and the nearest outline step (thin is the layer's own width, then 2.5 and 4 px; a tie takes the thinner), the opacity not at
+all (the fill steps take its place), and the address becomes `layers=slug&ovs=...` with no history entry; nothing writes those
+fields now. The rules are in `src/lib/style/` (`styleQuery.ts`: the old fields, `ovs=` of an old slug, the layers a style colours;
+`draw.ts`: what the map hands `addLayer`), tested there; the components only wire the package. It is one lazy chunk with a size line
+of its own (`style`), asked for by `data.svelte.ts` `styleRules` beside the map and by the home page with its first layer on the map.
+
 ## The layer page's places by region
 
 `/l/<slug>` lists the layer's places under **Places by region** (0.4.0, `src/lib/LayerRegions.svelte`, rules and the read
@@ -466,7 +490,8 @@ on 2026-12-19, hence the rule). A layer's old slug stays its own page while the 
 | `/p/NMS:<CODE>` | before `ONMS:<CODE>` exists: the old place's own page | the page reads `ONMS:<CODE>` (`readAliased`) and becomes `/p/ONMS:<CODE>` with its query and hash (`movedPlace`, `movedUrl`); what was read is handed to it, so the place is read once |
 | `/?place=NMS:<CODE>` | before `ONMS:<CODE>` exists: the old place on the map | the same, as `?place=ONMS:<CODE>` |
 | `/l/places` | the old layer's page | the page of `noaa_sanctuaries`, as `/l/noaa_sanctuaries` (`currentSlug`: the client's layer functions take a slug as it is, so a slug from a url is read as the manifest lists it now) |
-| `/?layers=places:<colour>:<opacity>:<width>` | the old layer on the map | `?layers=noaa_sanctuaries:...` with the same colour, opacity and width, in its place in the draw order (`currentLayers`) |
+| `/?layers=places:<colour>:<opacity>:<width>` | the old layer on the map | `?layers=noaa_sanctuaries&ovs=noaa_sanctuaries:c<colour>,w<step>`, in its place in the draw order (`currentLayers`): since 0.10.0 the colour and the nearest outline step move into `ovs=` and the opacity is dropped ("Layer styles") |
+| `/?ovs=places:...` | the old layer's style | the style of `noaa_sanctuaries`, its single places' ids as `ONMS:<CODE>` (`style/styleQuery.ts` `stylesFrom`; a style the link gives the new slug wins) |
 
 The retired folder is never read: the client asks the index (a place) and the app asks the manifest (a layer) before any
 file of the collection. This app reads no `coll=` parameter, and its `layer=` names an ERDDAP dataset under the map, not
@@ -552,7 +577,7 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 
 | line | what | measured | budget |
 |---|---|--:|--:|
-| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs (since 0.7.0 with the shared search rules, `@oceanmetrics/places/search`), the indicator cards, the range reader and the search (0.2.0) | 172.0 kB (0.9.10, 2026-12-22: 171,987 B; 171.2 kB at 0.8.0, built with an analytics id as the deploy is; 171.9 kB in 0.7.0) | 173 kB (172 until 0.9.10: the bar's suggestions wiring and the derived place's atlas link left 13 B) |
+| entry JS | what `index.html` loads up front: router, pages, the places client with hyparquet and its codecs (since 0.7.0 with the shared search rules, `@oceanmetrics/places/search`), the indicator cards, the range reader and the search (0.2.0) | 172.6 kB (0.10.0, 2026-12-22: 172,631 B; 172.0 kB at 0.9.10, 171.2 kB at 0.8.0, built with an analytics id as the deploy is; 171.9 kB in 0.7.0) | 173 kB (172 until 0.9.10: the bar's suggestions wiring and the derived place's atlas link left 13 B) |
 | map JS | `PlacesMap.svelte`'s chunk: MapLibre 6, `@oceanmetrics/map`, the basemap and the slot | 305.7 kB (2026-12-20, with the slot factory that had sat in the entry) | 330 kB |
 | engine JS | `map/gridSource.ts`: `@oceanmetrics/engine`, Apache Arrow, the mask, DuckDB-WASM's JS API (on the first slice); since 0.9.0 also the engine's modules it shares with `arco` (the patient fetch, the lobes, the WKB reader: 2.1 kB) | 65.5 kB (0.9.0) | 70 kB |
 | rest JS | the other lazy chunks: the species reader, the values download (hyparquet-writer), the control under the map (`LayerUnder.svelte` with `map/layerControl.ts`, and since 0.3.0 the grid extents read), the time bar (`TimeBar.svelte` with `timeBar.ts` and `statsRead.ts`, 11.3 kB, and the page's cursor state it shares with the `cursor` chunk) | 36.3 kB (0.9.0) | 37 kB |
@@ -563,6 +588,7 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 | places-ui | the place search (`searchIndex.ts`: the computed copy first, the hit words) and the layer list's tree (`layerTree.ts`), with the place picker's rules they share (`@oceanmetrics/places-ui`, 0.6.0) | 2.5 kB (0.7.0: rules 1.6, search 0.7, tree 0.2) | 3.2 kB |
 | cursor | the place page's time cursor (`src/lib/cursor/` with `cursor.ts`): the metric rows with their records, the OBIS decades, the bar that says the date; its JS and its stylesheets (0.8.0) | 8.5 kB (7.0 JS, 1.5 CSS) | 9.5 kB |
 | arco | a place's Copernicus Marine series computed in the browser (`map/arco.ts` with `arcoWords.ts` and `@oceanmetrics/engine/cmems-arco`: the STAC lookup, the Zarr and blosc-lz4 reader, the centre rule, the panel), loaded by the time bar's "Compute in your browser" (0.9.0) | 9.3 kB | 13 kB |
+| style | the layers' styles (`src/lib/style/` with `@oceanmetrics/places/style`: the rules every map draws its layers with, the home page's style control and its stylesheet), one lazy root loaded beside the map (0.10.0) | 8.0 kB (6.9 JS, 1.1 CSS) | 9.5 kB |
 
 Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 kB: the bar is a lazy chunk of 10.0 kB
 (`TimeBar.svelte` with its rules and the statistics reader) beside the 21.2 kB the line held once the control under the
@@ -639,6 +665,15 @@ stay on the engine line (64.5 -> 65.5 kB). The time bar took the published serie
 (rest JS 34.6 -> 35.8 kB alone; with the cursor of 0.8.0 beside it 36.3 kB, over 36, hence the raise). The entry is unchanged (171.86 kB) and the CSS too (the panel has no stylesheet). A first
 version drew the panel as a Svelte component in the lazy chunk: the bundler then split the places client and its search
 rules out of the entry into two chunks of their own (+1.5 kB, 173.4 kB, over), so the panel is plain DOM in `arco.ts`.
+
+0.10.0 (2026-12-22) added a line, **style** (9.5 kB), and raised none. The layers' styles are a chunk of their own (8.0 kB: the
+package's rules and words with the site's 6.9, the control's stylesheet 1.1), loaded beside every map. The entry took 0.58 kB
+(172.05 -> 172.63 kB as the deploy builds): the places client 0.8.0 (0.29 kB, the per-place paint and the fill's opacity in
+`addLayer`) and the wiring (0.29 kB: `ovs=` in `grammar.ts`, the swatch button's slot in the home page, the chunk's import, the
+Docs page's grammar); the home page's colour input and sliders left it. 0.37 kB of the line is left. The chunk has one root on purpose (`style/index.ts`, imported by `data.svelte.ts`
+alone): a second root of the map's rules alone, beside the control's, made the bundler split the places client and its search
+rules out of the entry into chunks of their own, +1.2 kB (174.0 kB, over), as the arco panel's Svelte component did in 0.9.0.
+`entryImports.test.ts` holds both: the first load imports nothing of `lib/style/`, and only `data.svelte.ts` asks for it.
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG

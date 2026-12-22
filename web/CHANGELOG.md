@@ -2,6 +2,31 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.10.0 (2026-12-22)
+
+- **Each layer on the map has the Atlas's style control.** On the home page a layer's swatch is a button that opens it, with
+  the Atlas popover's choices and words: one colour (the palette's swatches, the default or one's own), **"From a ramp"**
+  (distinct colours, Viridis, Cividis, Magma, Spectral: each place its own colour, in A to Z order of the names; refused, with the
+  reason, for a layer of more than 1,000 places), the outline (thin, medium, thick), the fill (none, faint, medium), single places
+  in their own colour (find one by name, at most 20) and "Back to the default style". A FAO high seas layer takes a ramp too: its
+  places are coloured in the FAO areas that draw them. The rules, the words and the link are `@oceanmetrics/places/style` (places
+  0.8.0), the Atlas's own moved to the platform, so the two apps cannot drift.
+- **Layers are drawn with the Atlas's look, a faint fill.** Every map of the site (home, layer and place pages) draws its layers
+  through the shared style: the fill at 0.12 (was the published 0.45), the first layer in its published colours and the next in
+  the palette's, so a layer looks the same here and in the Atlas.
+- **The style is in the link as `ovs=`**, the Atlas's own key and value (`ovs=noaa_sanctuaries:rokabe,pd55e00ONMS:CINMS`), so a
+  style reads the same in both apps. The colour, opacity and width fields of `layers=` give way to it: an old link still draws, its
+  colour as the style's colour and its width as the nearest outline step (the opacity is not carried: the fill steps take its
+  place), and its address becomes `layers=<slug>&ovs=...` with no history entry. New links write `ovs=` only. A style of the old
+  sanctuaries slug is read as `noaa_sanctuaries`'s.
+- The colour input and the Opacity and Width sliders of a layer on the map are gone (the style control replaces them). The Data
+  page's URL grammar says `ovs=`.
+- `@oceanmetrics/places` ^0.8.0, `@oceanmetrics/catalog` ^0.8.3 and `@oceanmetrics/places-ui` ^0.3.3, so the app holds one copy of
+  the client.
+- Size: a new line, **style** (8.0 kB gzip of 9.5: the shared rules, the control and its stylesheet, one lazy chunk loaded beside the
+  map); the first load took 0.58 kB (172.63 of 173 kB), the client's share 0.29 kB. A second lazy root for the map's rules split the
+  client out of the first load (+1.2 kB), so there is one; `entryImports.test.ts` holds it.
+
 ## 0.9.11 (2026-12-22)
 
 - `@oceanmetrics/nav` 0.5.1: on a phone, the bar's menu stays open and the search field keeps what one is typing when a place

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSearch, carryView, EOV_KEYS, parseEov, parsePal, parseTaxon, parseLayerParam, parseLayers, parsePeriod, parseView, serializeLayers, withPal } from './grammar'
+import { buildSearch, carryView, EOV_KEYS, OVS_MAX, parseEov, parseOvs, parsePal, parseTaxon, parseLayerParam, parseLayers, parsePeriod, parseView, serializeLayers, withPal } from './grammar'
 
 describe('layers= grammar', () => {
   it('parses slug-only entries in order', () => {
@@ -80,15 +80,37 @@ describe('view in the query string', () => {
       t: null,
       eov: null,
       taxon: null,
+      ovs: null,
     })
-    expect(parseView('')).toEqual({ layers: null, place: null, proj: 'globe', layer: null, t: null, eov: null, taxon: null })
+    expect(parseView('')).toEqual({ layers: null, place: null, proj: 'globe', layer: null, t: null, eov: null, taxon: null, ovs: null })
   })
 
   it('writes layers and place, round-tripping through parseView', () => {
-    const v = { layers: [{ slug: 'a', colour: '#ff0000', opacity: 0.5, width: 2 }, { slug: 'b', colour: null, opacity: null, width: null }], place: 'AOA:N1', proj: 'globe' as const, layer: null, t: null, eov: null, taxon: null }
+    const v = { layers: [{ slug: 'a', colour: '#ff0000', opacity: 0.5, width: 2 }, { slug: 'b', colour: null, opacity: null, width: null }], place: 'AOA:N1', proj: 'globe' as const, layer: null, t: null, eov: null, taxon: null, ovs: null }
     const s = buildSearch(v)
     expect(s).toBe('?layers=a:ff0000:0.5:2,b&place=AOA:N1')
     expect(parseView(s)).toEqual(v)
+  })
+
+  // the layers' styles (web 0.10.0): the Atlas's key and value, carried as written; the lazy style chunk reads its grammar
+  it('carries ovs= as written, trimmed, up to OVS_MAX characters', () => {
+    expect(parseView('?layers=noaa_sanctuaries&ovs=noaa_sanctuaries:rokabe,pd55e00ONMS:CINMS').ovs).toBe('noaa_sanctuaries:rokabe,pd55e00ONMS:CINMS')
+    expect(parseOvs('  v1;a:c56b4e9  ')).toBe('v1;a:c56b4e9')
+    expect(parseOvs('')).toBeNull()
+    expect(parseOvs(null)).toBeNull()
+    expect(parseOvs('a:c56b4e9;'.repeat(400) + 'x')).toBeNull()
+    expect(parseOvs('x'.repeat(OVS_MAX))).toBe('x'.repeat(OVS_MAX))
+  })
+
+  it('writes ovs= with its colons, commas and semicolons readable; an id\'s own ; stays escaped', () => {
+    expect(buildSearch({ layers: [{ slug: 'a', colour: null, opacity: null, width: null }], ovs: 'v1;a:rviridis,w2;b:c56b4e9' }, ''))
+      .toBe('?layers=a&ovs=v1;a:rviridis,w2;b:c56b4e9')
+    // `escapeId` writes an id's `;` as %3B: the query carries %253B, read back as the value's %3B
+    const s = buildSearch({ ovs: 'a:pd55e00X%3BY' }, '?place=A:1')
+    expect(s).toBe('?place=A:1&ovs=a:pd55e00X%253BY')
+    expect(parseView(s).ovs).toBe('a:pd55e00X%3BY')
+    expect(buildSearch({ ovs: null }, '?layers=a&ovs=a:w2')).toBe('?layers=a')
+    expect(buildSearch({ ovs: '' }, '?ovs=a:w2')).toBe('')
   })
 
   it('keeps unrelated parameters and removes cleared ones', () => {

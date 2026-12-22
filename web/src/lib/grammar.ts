@@ -1,5 +1,11 @@
 // the shared URL grammar (plan §7), the same as CalCOFI explore:
-//   ?layers=slug[:colour][:opacity][:width],…   draw order, first on top; `layers=off` = none
+//   ?layers=slug,…                               draw order, first on top; `layers=off` = none. an old link's
+//                                                `slug[:colour][:opacity][:width]` is still read (colour 6 hex digits
+//                                                without `#`, a leading `#` accepted; opacity 0..1; width 0.5..4 px) and
+//                                                moved into `ovs=` (style/styleQuery.ts); nothing writes those fields now
+//   &ovs=<styles>                                how each layer's places are coloured: the Atlas's own key and value,
+//                                                `@oceanmetrics/places/style`'s grammar (`[v1;]slug:token,…;…`), read
+//                                                by the lazy style chunk (lib/style/), carried here as written
 //   &place=<place_id>
 //   &proj=mercator                               the map projection; absent = globe (the default)
 //   &layer=<kind>:<id>[:<variable>]               the layer under the map (@oceanmetrics/map's slot key, e.g.
@@ -15,8 +21,8 @@
 //                                                seaTurtles); absent = all
 //   &taxon=<name>                                the Species section's taxon box: a WoRMS name as typed ("Cetacea"); the page
 //                                                resolves it to the subtree; absent = no taxon
-// colour = 6 hex digits without `#` (a leading `#` is accepted), opacity 0..1 (2 dp), width 0.5..4 px (0.5 steps).
 
+/** a layer of `layers=`; the colour, opacity and width are an old link's (read, never written by the app) */
 export interface LayerSel {
   slug   : string
   colour : string | null
@@ -37,6 +43,8 @@ export interface ViewState {
   eov   : string | null
   /** the Species section's taxon, a WoRMS name as typed; null = none */
   taxon : string | null
+  /** the layers' styles, `ovs=` as written (`parseOvs`); null = every layer in its default style */
+  ovs   : string | null
 }
 
 export type Projection = 'globe' | 'mercator'
@@ -101,12 +109,22 @@ export function parseTaxon(v: string | null | undefined): string | null {
   return x.length >= 2 && x.length <= 100 ? x : null
 }
 
+/** the most characters of `ovs=` carried (the Atlas's cap): a longer value is not read */
+export const OVS_MAX = 4000
+
+/** `ovs=` as carried: trimmed, at most `OVS_MAX` characters, else null. its grammar is read by the lazy style chunk */
+export function parseOvs(v: string | null | undefined): string | null {
+  const t = (v ?? '').trim()
+  return t && t.length <= OVS_MAX ? t : null
+}
+
 /** read the view from a query string (with or without the leading `?`). */
 export function parseView(search: string): ViewState {
   const p = new URLSearchParams(search)
   return {
     layers: parseLayers(p.get('layers')), place: p.get('place') || null, proj: p.get('proj') === 'mercator' ? 'mercator' : 'globe',
     layer : parseLayerParam(p.get('layer')), t: parsePeriod(p.get('t')), eov: parseEov(p.get('eov')), taxon: parseTaxon(p.get('taxon')),
+    ovs   : parseOvs(p.get('ovs')),
   }
 }
 
@@ -181,6 +199,11 @@ export function buildSearch(view: Partial<ViewState>, current = ''): string {
     const x = parseTaxon(view.taxon)
     if (x) p.set('taxon', x); else p.delete('taxon')
   }
-  const s = p.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',')
+  if ('ovs' in view) {
+    const o = parseOvs(view.ovs)
+    if (o) p.set('ovs', o); else p.delete('ovs')
+  }
+  // `;` separates the layers of `ovs=` (an id's own `;` is `%3B` in the value, so `%253B` here)
+  const s = p.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%3B/gi, ';')
   return s ? '?' + s : ''
 }

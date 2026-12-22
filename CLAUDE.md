@@ -57,7 +57,12 @@ made in oceanmetrics/platform `packages/places` and released there (version, `CH
 in `web/package.json` here. The place search's ranking (the match tiers, one typo, `groupHits`) is the client's too
 (`@oceanmetrics/places/search`, since 0.7.0): `web/src/lib/searchIndex.ts` runs `rankRows` over the rows it reads by range and
 keeps only the page's own rules (the computed copy first, `searchRank.ts`; the empty-query guard; the hit words), so a ranking
-change is made in platform, not here. `@oceanmetrics/catalog` 0.3.0 holds the indicator cards (`@oceanmetrics/catalog/indicators`, shared
+change is made in platform, not here. **How a layer's places are coloured is the client's too** (`@oceanmetrics/places/style`,
+since places 0.8.0 and web 0.10.0, the Atlas's rules moved to the platform): every map draws its layers through it (`addLayer` with
+`layerOptions`: a faint fill, the first layer in its published colours, the next in the palette's), the home page's style control
+has the Atlas popover's choices and words, and the style is the Atlas's `ovs=` in the query. `web/src/lib/style/` (one lazy chunk,
+size line `style`, asked for by `data.svelte.ts` `styleRules` alone) only wires it and reads an old link's `layers=` colour and
+width into it (`styleQuery.ts`); a change to a style rule, word or the grammar is made in platform. `@oceanmetrics/catalog` 0.3.0 holds the indicator cards (`@oceanmetrics/catalog/indicators`, shared
 with the indicators viewer; `web/src/lib/indicators.ts` only wires it) and brings the JSON schemas that
 `tests/test_layers_schema.py` validates against; it comes from npm (`^0.3.0`) like the client, with no sibling checkout.
 `@oceanmetrics/map` ^0.4.0 is the map stack (MapLibre 6 setup, `composeStyle` and the GEBCO basemap, the `grid` slot, and the

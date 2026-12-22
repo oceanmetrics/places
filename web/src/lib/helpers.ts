@@ -106,7 +106,10 @@ export function fmtDate(d: string | null | undefined): string {
   return /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : d
 }
 
-/** the layer's own colour (fill, else line, else circle), for the swatch and the colour input. */
+/** the per-collection index file of a layer (the layer page's regions, the style's place list) */
+export const collectionIndexUrl = (base: string, slug: string) => `${base}index/collections/${encodeURIComponent(slug)}.parquet`
+
+/** the layer's own colour (fill, else line, else circle), for the layer list's swatch. */
 export function defaultColour(layer: Layer | undefined): string {
   const p = layer?.paint
   const c = p?.fill?.['fill-color'] ?? p?.line?.['line-color'] ?? p?.circle?.['circle-color']
