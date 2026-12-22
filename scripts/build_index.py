@@ -318,9 +318,11 @@ def listed(sources: list[Source], retired: dict | set = ()) -> list[Source]:
 
 
 def merge_sources(published: list[Source], local: list[Source], internal: list[Source] = ()) -> list[Source]:
-  """one source per slug: a local staged build, else the internal copy, else the published one; sorted by slug."""
-  by = {s.slug: s for s in published}
-  by.update({s.slug: s for s in internal})
+  """one source per slug: a local staged build, else the published one, else the internal copy (a reference collection,
+  whose files are never published); sorted by slug. a published parquet wins over an internal copy (2026-12-22): the
+  internal copies of the `mr_*` and `fao_high_seas` are older than their published files."""
+  by = {s.slug: s for s in internal}
+  by.update({s.slug: s for s in published})
   by.update({s.slug: s for s in local})
   return [by[k] for k in sorted(by)]
 

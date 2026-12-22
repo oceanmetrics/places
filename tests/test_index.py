@@ -381,6 +381,17 @@ def test_internal_reference_copy_is_indexed_below_a_local_build(tmp_path):
   assert bi.internal_sources(tmp_path / "absent") == []
 
 
+def test_published_parquet_wins_over_an_internal_copy(tmp_path):
+  """regression (2026-12-22): the index read the ten `mr_*` and `fao_high_seas` from their older internal copies although
+  their parquet was published, so a fresh publish was undone by the next sync. internal fills only what is unpublished."""
+  internal = tmp_path / "internal"
+  for slug in ("mr_eez", "mr_goas"):
+    write_layer(internal / slug, {"place_id": ["MRGID:1"], "name": ["internal copy"], "_geoms": [square(0, 0)]}, {"id": slug})
+  pub = [bi.Source("mr_eez", tmp_path / "x.parquet", {}, "published")]
+  srcs = bi.merge_sources(pub, [], bi.internal_sources(internal))
+  assert [(s.slug, s.origin) for s in srcs] == [("mr_eez", "published"), ("mr_goas", "internal")]
+
+
 def test_keywords_add_search_fields_not_already_in_the_name():
   """regression: Marine Regions names say "Belgian Exclusive Economic Zone", so a search for "Belgium" (territory1)
   found nothing (2026-10-20); `search_fields` values go to the index `keywords` column."""

@@ -212,10 +212,10 @@ bash scripts/publish_collections.sh --republish --version 1.1.0 --note "its own 
 
 Then its H3 membership, layers.json and the index, as sync.yml's last step does for one slug (`build_h3_membership.py
 --slug fao_high_seas`, no `--missing`), uploaded through om-publish.sh. The index takes the fresh build's rows through
-`--staging` (a folder holding only `fao_high_seas`): `build_index.py` prefers an internal copy to a published one, and the
-internal 1.0.0 copy of `fao_high_seas` would otherwise give its rows (and gives them again at the next sync that
-refreshes the index, until `merge_sources` prefers a published parquet to an internal copy: a follow-up of its own,
-since that moves the ten `mr_*` rows, still read from their internal 1.0.x copies, to their published 1.1.0 files).
+`--staging` (a folder holding only `fao_high_seas`). Since places 0.4.4 (2026-12-22) `build_index.py` prefers a published
+parquet to an internal copy (`merge_sources`), so the next sync keeps the published rows, and the ten `mr_*` rows come
+from their published files, not their internal 1.0.x copies; an internal copy fills only a collection with no published
+parquet (a `reference:` or `display:` one).
 
 ## Unlisted copies (historical for `mr_*` and, since 2026-12-22, for `fao_high_seas`)
 
