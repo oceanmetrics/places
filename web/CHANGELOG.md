@@ -2,6 +2,11 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.10.7 (2026-12-24)
+
+- **The Data menu item stays in the top bar.** It was missing here while the site's other pages showed it
+  (`@oceanmetrics/nav` ^0.7.0, whose default items now include it).
+
 ## 0.10.6 (2026-12-23)
 
 - **One control in every app** (Ben: "We need consistency across apps"). A click or a tap on the colour bar under the place map

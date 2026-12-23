@@ -1,7 +1,7 @@
 {
   "name": "places-web",
   "private": true,
-  "version": "0.10.6",
+  "version": "0.10.7",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,7 +19,7 @@
     "@oceanmetrics/catalog": "^0.8.3",
     "@oceanmetrics/engine": "^0.4.0",
     "@oceanmetrics/map": "^0.10.2",
-    "@oceanmetrics/nav": "^0.6.0",
+    "@oceanmetrics/nav": "^0.7.0",
     "@oceanmetrics/places": "^0.8.5",
     "@oceanmetrics/places-ui": "^0.3.3",
     "apache-arrow": "^17.0.0",
