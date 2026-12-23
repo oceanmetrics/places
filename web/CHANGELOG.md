@@ -2,6 +2,12 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.10.7 (2026-12-24)
+
+- **More numbers on the colour bar** (asked for by Frank Muller-Karger): the bar under the place map labels its ends and its
+  middle on a phone, and the quarters too on a larger screen, five values in all, fewer only when they would not fit
+  (`@oceanmetrics/map` ^0.10.3).
+
 ## 0.10.6 (2026-12-23)
 
 - **One control in every app** (Ben: "We need consistency across apps"). A click or a tap on the colour bar under the place map
