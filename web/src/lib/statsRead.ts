@@ -4,27 +4,12 @@
 import { parquetMetadata, parquetReadObjects } from 'hyparquet'
 import { compressors } from 'hyparquet-compressors'
 import { store } from './storage'
-import { cmemsSeriesUrls, dayOf, itemUrls, publishedRows, recordUrl, toSeries, type Series, type StatsItem } from './timeBar'
+import { findItem, STATS } from './statsItem'
+import { cmemsSeriesUrls, dayOf, publishedRows, recordUrl, toSeries, type Series } from './timeBar'
 
-/** the precomputed place statistics on the storage host */
-export const STATS = store('gazetteer/stats/')
-
-export interface FoundItem { item: StatsItem; url: string; placeId: string }
-
-/**
- * the statistics Item of a unit: the place's own, else that of its earlier id (timeBar.ts `itemUrls`); null when the
- * store holds neither (404; a bucket host answers 403). any other failure is thrown: an Item that is there and cannot
- * be read is never taken for one that is not
- */
-export async function findItem(dataset: string, variable: string, placeId: string, fetchFn: typeof fetch = fetch, root = STATS): Promise<FoundItem | null> {
-  for (const c of itemUrls(root, dataset, variable, placeId)) {
-    const r = await fetchFn(c.url)
-    if (r.status === 404 || r.status === 403) continue
-    if (!r.ok) throw new Error(`the statistics item did not answer (HTTP ${r.status})`)
-    return { item: (await r.json()) as StatsItem, url: c.url, placeId: c.placeId }
-  }
-  return null
-}
+// the Item of a unit and where the store keeps it are statsItem.ts since web 0.10.5 (shared with the colour scale's range)
+export { findItem, STATS } from './statsItem'
+export type { FoundItem } from './statsItem'
 
 export interface RecordRead {
   series: Series

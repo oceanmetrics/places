@@ -147,6 +147,24 @@ describe('a layer added from a URL (0.10.2)', () => {
   })
 })
 
+describe('the colour scale\'s range (0.10.5)', () => {
+  const rel = (fs: Set<string>) => [...fs].map((x) => x.slice(SRC.length + 1))
+  it('is never in the first load, nor are its rules (`@oceanmetrics/map/scale`) or the statistics Item read it shares with the time bar', () => {
+    const { files, packages } = firstLoad(resolve(SRC, 'main.ts'))
+    expect(rel(files).filter((n) => n.startsWith('lib/range/') || n === 'lib/statsItem.ts')).toEqual([])
+    expect([...packages].filter((p) => p === '@oceanmetrics/map/scale')).toEqual([])
+  })
+  it('is reached only by import(): the picker from the control under the map, the domain from the map', () => {
+    for (const [f, ask] of [['lib/LayerUnder.svelte', "import('./range/picker')"], ['lib/PlacesMap.svelte', "import('./range')"]]) {
+      expect(rel(firstLoad(resolve(SRC, f)).files).filter((n) => n.startsWith('lib/range/'))).toEqual([])
+      expect(readFileSync(resolve(SRC, f), 'utf8')).toContain(ask)
+    }
+  })
+  it('its picker is plain DOM, not a Svelte component: mounting one from the control\'s chunk put two of Svelte\'s block helpers in the entry\'s exports', () => {
+    expect(rel(firstLoad(resolve(SRC, 'lib/range/picker.ts')).files).filter((n) => n.endsWith('.svelte'))).toEqual([])
+  })
+})
+
 describe('a page left open over a deploy', () => {
   it('regression (2026-12-22): main.ts calls `@oceanmetrics/nav/fresh` reloadOnStaleChunks() before it mounts the app, so a chunk of the old build that 404s reloads the page once (the Dashboards\' Map stayed on "Loading the map...")', () => {
     const main = readFileSync(resolve(SRC, 'main.ts'), 'utf8')

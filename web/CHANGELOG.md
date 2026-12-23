@@ -2,6 +2,32 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.10.5 (2026-12-23)
+
+- **Colour scale: choose what a grid's colours stretch over.** A reader asked whether the scale under the Florida Keys' SST is
+  rescaled every day: it was, and stays so by default. Beside the colour bar under the place map, **Colour scale: This day ▾**
+  opens four choices, each with what it is and its numbers:
+  - **This day** (This month on a monthly layer): the slice's own range, as before;
+  - **This place, whole record**: the lowest and highest daily cell value over the place's whole record, from its published
+    statistics (the footer of the file the time bar reads, by one range request; the area-weighted daily mean's range when a
+    file holds no cell columns, and the picker says which); disabled, with the reason, for a layer added from a URL or a place
+    with no statistics;
+  - **Whole dataset**: the dataset's range as its ERDDAP states it (`colorBarMinimum` and `colorBarMaximum`, else `actual_range`,
+    kelvin moved to °C as the slice is), and the line says which;
+  - **Custom**: two numbers, filled with the range drawn, checked (both numbers, min below max) before they apply: the same
+    range on two places compares them.
+  A fixed choice holds the scale from day to day; cells beyond it take its end colours and the line under the bar says how
+  many. The choice is the link's `scale=` (`place`, `dataset`, `<min>:<max>`; none for this day). The rules and words are
+  `@oceanmetrics/map` ^0.8.0's `@oceanmetrics/map/scale`, shared with the Dashboards and the Atlas.
+- The legend line under the bar keeps the slice's own range; the bar shows the range drawn.
+- `@oceanmetrics/map` ^0.8.0 and `@oceanmetrics/places` ^0.8.3 (whose optional map peer accepts 0.8).
+- The statistics Item rules (`itemId`, the carry rule, `recordUrl`, `findItem`) moved from `timeBar.ts` and `statsRead.ts` to
+  `statsItem.ts` (re-exported, unchanged), so the time bar and the colour scale's range share them without either chunk taking
+  the other's code.
+- Size: a new line, **range** (9 kB; measured 6.5 kB): the picker (plain DOM), its stylesheet and its reads, one lazy chunk.
+  The entry is 15 B larger (172,888 B of 173,000): one more file name in the preload list of the time bar's chunk, the shared
+  `statsItem` chunk; no code. No budget raised.
+
 ## 0.10.4 (2026-12-22)
 
 - A page left open over a deploy reloads itself once into the new build when it next loads a part whose file the deploy

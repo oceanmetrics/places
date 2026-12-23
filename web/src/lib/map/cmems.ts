@@ -59,6 +59,9 @@ export type TilesLegend = LegendSpec & {
   level?: string
   /** the palette drawn, the layer's own, and those a server draws (Copernicus Marine's tiles; null: every one): the scale's menu (web 0.9.4) */
   palette?: string; defaultPalette?: string; palettes?: readonly string[] | null
+  /** a grid's slice: its own range of values, and its cells beyond the range drawn under a fixed colour scale (`GridSlot`
+   * `cellRange()`, `outside()`; web 0.10.5, lib/range/) */
+  own?: [number, number] | null; outside?: { below: number; above: number } | null
 }
 
 // ---- the words ----

@@ -464,9 +464,12 @@
     // the palette drawn, the layer's own and, for Copernicus Marine's tiles, those its server draws: for the scale's menu
     const r = slot as (LayerSlot & Partial<Pick<GridSlot, 'ramp'>> & Partial<Pick<CmemsSlot, 'palettes'>>) | null
     const pal = r?.ramp ? { palette: r.ramp(), defaultPalette: slotPalette ?? r.ramp(), palettes: r.palettes ?? null } : {}
+    // a grid's slice: its own range and the cells beyond the range drawn (the colour scale's line under the bar, lib/range/)
+    const g = slot as (LayerSlot & Partial<Pick<GridSlot, 'cellRange' | 'outside'>>) | null
+    const cells = g?.outside ? { own: g.cellRange?.() ?? null, outside: g.outside() } : {}
     // a Copernicus Marine slot says its own line (the month drawn, the level, the server's colour scale, a month moved into
     // the record) and what its layer holds (months, depths, product), for the control and the time bar
-    onlegend?.(lg && cm ? { ...lg, ...pal, line: (slot as CmemsSlot).legendLine(t ? periodLabel(t) : null), level: (slot as CmemsSlot).level(), info: tilesInfo } : lg ? { ...lg, ...pal } : null, slot?.credit ?? null)
+    onlegend?.(lg && cm ? { ...lg, ...pal, line: (slot as CmemsSlot).legendLine(t ? periodLabel(t) : null), level: (slot as CmemsSlot).level(), info: tilesInfo } : lg ? { ...lg, ...pal, ...cells } : null, slot?.credit ?? null)
     if (map) pinCell(map)
   }
 
@@ -588,7 +591,7 @@
     const server = serverOf(key, src), lvl = untrack(() => urlLevel)
     // said at once: the catalog entry, the map and the engine are still to come before the first slice speaks (no slice for tiles)
     untrack(() => onprogress?.(tiles ? null : { stage: 'grid', step: null, latest: null, ...(server ? { host: new URL(server).host } : {}) }))
-    if (!tiles) registerSlotKind('grid', gridKind(place, (p) => { if (seq === slotSeq) heard(p) }, server ? { src: server, lvl: lvl && /^\d+(\.\d+)?$/.test(lvl) ? Number(lvl) : null } : null))
+    if (!tiles) registerSlotKind('grid', gridKind(place, (p) => { if (seq === slotSeq) heard(p) }, server ? { src: server, lvl: lvl && /^\d+(\.\d+)?$/.test(lvl) ? Number(lvl) : null } : null, () => scaleDomain))
     // the months and depths of a tile layer, from the capabilities the slot reads too (one request a product)
     else cmems().then((m) => m.cmemsInfo(`cmems:${spec.id}:${spec.variable}`, undefined, productOf(key, src))).then((i) => { if (seq === slotSeq) { tilesInfo = i; legendNow() } }).catch(() => {})
     slotFor(spec, { onchange: () => { if (seq === slotSeq) legendNow() } })
@@ -608,6 +611,25 @@
         onlegend?.({ title: spec.id + (spec.variable ? ` (${spec.variable})` : ''), t: stepDate(untrack(() => t)), via: tiles ? 'Copernicus Marine tiles' : 'grid slice', problem: `not drawn: ${(e as Error)?.message ?? e}` }, null)
       })
   }
+  // the colour scale's range (`scale=`, web 0.10.5): a fixed one holds the grid slot's domain while the days step or play; the
+  // range is read by the lazy lib/range/ (the place's statistics, the dataset's ERDDAP), loaded only when the link names a
+  // scale; none (or `day`) is each slice's own range, as before. the slot reads the domain at each slice and at `repaint()`
+  const scaleParam = $derived(new URLSearchParams(loc.search).get('scale'))
+  let scaleDomain: [number, number] | null = null
+  // the slot paints again under the domain now (it does nothing when the range drawn is already that)
+  const holdScale = (d: [number, number] | null) => {
+    scaleDomain = d
+    ;(mounted as (LayerSlot & Partial<Pick<GridSlot, 'repaint'>>) | null)?.repaint?.()
+  }
+  $effect(() => {
+    const raw = scaleParam, key = layerKey, place = slicePlace, src = srcParam
+    // a new choice, layer or place never keeps the range of the one before: a slice meanwhile takes its own
+    scaleDomain = null
+    if (!raw || !key?.startsWith('grid:') || !place) return holdScale(null)
+    let dead = false
+    import('./range').then((m) => m.domainFrom(raw, key, src, place)).then((d) => { if (!dead) holdScale(d) }).catch(() => { if (!dead) holdScale(null) })
+    return () => { dead = true }
+  })
   // a palette chosen on the scale: the slot redraws in it (null: the layer's own)
   let lastPal: string | null | undefined
   $effect(() => {
