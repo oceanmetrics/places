@@ -98,7 +98,10 @@ const isArco = onlyFrom((r) => r.endsWith('src/lib/map/arco.ts'))
 // the colour scale and the ramps as data (@oceanmetrics/map's rampDefine.js and ramps.js, Vite's chunks of the same names)
 const isScale = (f) => f.startsWith('rampDefine-') || f.startsWith('ramps-') || f.startsWith('rampNumber-')
 const isUrl = onlyFrom((r) => r.endsWith('src/lib/map/urlLayer.ts'))
-const isRange = onlyFrom((r) => r.includes('src/lib/range/'))
+// the colour scale's range, and since web 0.10.6 the chooser's own colour scale section (map 0.10.0's rampScaleMenu.js, which <om-ramp>
+// import()s) with the words it shares with lib/range/
+const isRangeRoot = (r) => r.includes('src/lib/range/') || /@oceanmetrics\/map\/dist\/rampScaleMenu\.js$/.test(r)
+const isRange = onlyFrom(isRangeRoot)
 const isEngine = (f) => !isArco(f) && !isUrl(f) && onlyFrom((r) => r.endsWith('src/lib/map/gridSource.ts') || r.endsWith('src/lib/map/arco.ts') || r.endsWith('src/lib/map/urlLayer.ts'))(f)
 const isRegions = onlyFrom((r) => r.endsWith('src/lib/LayerRegions.svelte'))
 const isPlacesUi = onlyFrom((r) => r.endsWith('src/lib/searchIndex.ts') || r.endsWith('src/lib/layerTree.ts'))

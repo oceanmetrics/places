@@ -91,10 +91,13 @@ shared with the Atlas; this site keeps only its wiring (`map/erddapLayers.ts` na
 binds the engine's reader, `map/cmems.ts` the slot at a depth and the note, `map/layerControl.ts` the place's metrics, the bands once
 a page and the default's fallback). A change to one of those rules or words is made in platform, never copied back. The first load
 may import `@oceanmetrics/map/layers` and nothing else of the map package (`entryImports.test.ts`). **A grid's colour scale range**
-(web 0.10.5, map 0.8.0 `@oceanmetrics/map/scale`): beside the bar, This day (the default), This place's whole record (the footer of
-its statistics file), Whole dataset (ERDDAP's colorBar or actual_range) or Custom, in the link as `scale=`; the rules and words are
-the package's, this site reads the files (`web/src/lib/range/index.ts`), holds the slot's `domain` (`PlacesMap.svelte`) and draws
-the picker as plain DOM (`range/picker.ts`, the lazy `range` line; a Svelte component there grew the entry's exports). The statistics
+(web 0.10.5, map 0.8.0 `@oceanmetrics/map/scale`; since web 0.10.6 chosen in `<om-ramp>`'s own chooser, map 0.10.0, one control in
+every app, Ben 2026-12-23): the bar's chooser holds the palettes, Reversed and the colour scale, This day (the default), This place's
+whole record (the footer of its statistics file), Whole dataset (ERDDAP's colorBar or actual_range) or Custom, and for Copernicus
+Marine's tiles their server's range or Custom (`CmemsSlot.setRange`), in the link as `scale=`; the rules and words are the
+package's, this site reads the files (`web/src/lib/range/index.ts`), holds the slot's `domain` (`PlacesMap.svelte`) and hands the
+chooser its state (`range/state.ts`, plain TS in the lazy `range` line; a Svelte component there grew the entry's exports). Never
+build a separate scale picker beside the bar. The statistics
 Item rules are `web/src/lib/statsItem.ts`, shared by the time bar and the range. **One time cursor per page** (web 0.8.0, `web/src/lib/cursor.ts`): the metric rows'
 records, the OBIS decades and the time bar read one date, tied to the map's `t`; the rule is a tested copy of the Dashboards
 viewer's `viewer/src/lib/cursor.ts` (no platform package holds it yet), so a change to how a record reads a date is made in both
