@@ -17,9 +17,11 @@ export const RETRY_MS = 1500
 /**
  * the slot factory of the `grid` kind over one place (its id, read with its antimeridian split as the engine expects).
  * `onprogress` hears each slice: what it is doing, the step it draws and the record's last day; only the newest
- * slice speaks, so one that a new period superseded says nothing more
+ * slice speaks, so one that a new period superseded says nothing more. `domain` is the colour scale's range the link
+ * holds the layer to (lib/range/ `domainFrom`; null: each slice's own, as without it)
  */
-export function gridKind(placeId: string, onprogress?: (p: GridProgress) => void, from?: { src: string; lvl: number | null } | null) {
+export function gridKind(placeId: string, onprogress?: (p: GridProgress) => void, from?: { src: string; lvl: number | null } | null,
+  domain?: () => [number, number] | null) {
   return async (spec: LayerSpec, opts: SlotOptions): Promise<LayerSlot> => {
     // a dataset added from a URL: read from its own server, and asked on the route it answered on
     const url = from ? await import('./urlLayer').then((m) => m.loadUrlLayer(from.src, spec.id, { toErddapLayer }).then((u) => ({ u, raw: m.atLevel(u, from.lvl) }))) : null
@@ -63,6 +65,8 @@ export function gridKind(placeId: string, onprogress?: (p: GridProgress) => void
     }, {
       title, credit: gridCredit(title, layer.producers, layer.host), units: unitLabel(v.unit), via: gridVia(layer.host), opacity: 0.9,
       ramp: defaultRampFor(name, { units: v.unit ?? undefined }), onchange: opts.onchange,
+      // the colour scale's range (`scale=`, web 0.10.5): null is the slice's own; read at each slice and at `repaint()`
+      ...(domain ? { domain } : {}),
     })
   }
 }

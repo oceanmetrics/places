@@ -15,6 +15,9 @@
   // chunk, not a root of its own (one moved the places client out of the entry, +1.5 kB). the control's rules and words are
   // `@oceanmetrics/map/layers`' since map 0.7.0 (moved from this site, shared with the Atlas); map/layerControl.ts keeps this
   // page's own (the place's metrics, the bands once a page, the default's fallback).
+  // beside a grid's colour bar, its colour scale (web 0.10.5): this day's own range, the place's whole record, the whole dataset
+  // or a custom pair, in the link as `scale=` (range/picker.ts, plain DOM in a lazy chunk with its rules and reads, the `range`
+  // size line); the legend line keeps the slice's own range, the bar the range drawn.
   import { untrack } from 'svelte'
   import UrlLayerForm from './UrlLayerForm.svelte'
   import { buildSearch, parseSrc, SRC_PARAM, withPal, withSrc } from './grammar'
@@ -116,6 +119,22 @@
   // the colour scale (@oceanmetrics/map's <om-ramp>, as on the Dashboards Map and the Atlas): the element is defined by a chunk
   // of its own, loaded with the first layer drawn
   const scale = $derived(legend?.ramp && !legend.problem ? legend.ramp : null)
+  // a grid's scale can be held (not Copernicus Marine's tiles, which their server colours)
+  const holds = $derived(!!scale && !!layerKey?.startsWith('grid:'))
+  // the picker beside the bar (range/picker.ts, plain DOM in a lazy chunk), told of every change
+  let pickEl = $state<HTMLElement | null>(null)
+  let picker = $state.raw<import('./range/picker').Picker | null>(null)
+  const pickProps = () => ({ layerKey: layerKey ?? '', src: srcQ, placeId, legend: legend!, path: loc.path, search: loc.search })
+  $effect(() => {
+    const el = pickEl
+    if (!el) return
+    let dead = false, made: import('./range/picker').Picker | null = null
+    import('./range/picker').then((m) => { if (!dead) picker = made = m.scalePicker(el, untrack(pickProps)) }).catch(() => {})
+    return () => { dead = true; made?.destroy(); picker = null }
+  })
+  $effect(() => { const p = pickProps(); if (legend) untrack(() => picker)?.update(p) })
+  // the legend line says the slice's own range; under a held scale the bar's is another
+  const lineOf = $derived(legend?.ramp && legend.own ? { ...legend, ramp: { ...legend.ramp, min: legend.own[0], max: legend.own[1] } } : legend)
   $effect(() => { if (scale) import('@oceanmetrics/map/ramp/define').catch(() => {}) })
   // the palette drawn when it is not the layer's own ('' is the layer's own); a choice goes into the query (`pal=`), which
   // the map reads (PlacesMap) and carries from page to page
@@ -198,9 +217,10 @@
     <om-ramp class="scale" quiet choose={legend.defaultPalette ? '' : undefined} colors={scale.colors.join(',')} min={scale.min} max={scale.max}
       units={legend.units ?? ''} palette={drawnPal} default-palette={legend.defaultPalette ?? ''} palettes={legend.palettes?.join(',') ?? ''}
       onpalettechange={choosePal}></om-ramp>
+    {#if holds}<div bind:this={pickEl}></div>{/if}
   {/if}
   <p class="legend muted" aria-live="polite">
-    <span>{legend.line ?? legendLine(legend, atLabel(t, step, kind), !!progress?.stage)}</span>
+    <span>{legend.line ?? legendLine(lineOf ?? legend, atLabel(t, step, kind), !!progress?.stage)}</span>
     {#if alt}<button class="btn small" type="button" onclick={() => set({ layer: alt, t: null })}>{FALLBACK_LABEL}</button>{/if}
   </p>
 {/if}

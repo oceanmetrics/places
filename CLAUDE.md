@@ -90,7 +90,12 @@ readers and the cell readout are `@oceanmetrics/map/layers`, and the Copernicus 
 shared with the Atlas; this site keeps only its wiring (`map/erddapLayers.ts` names the gazetteer's STAC root, `map/urlLayer.ts`
 binds the engine's reader, `map/cmems.ts` the slot at a depth and the note, `map/layerControl.ts` the place's metrics, the bands once
 a page and the default's fallback). A change to one of those rules or words is made in platform, never copied back. The first load
-may import `@oceanmetrics/map/layers` and nothing else of the map package (`entryImports.test.ts`). **One time cursor per page** (web 0.8.0, `web/src/lib/cursor.ts`): the metric rows'
+may import `@oceanmetrics/map/layers` and nothing else of the map package (`entryImports.test.ts`). **A grid's colour scale range**
+(web 0.10.5, map 0.8.0 `@oceanmetrics/map/scale`): beside the bar, This day (the default), This place's whole record (the footer of
+its statistics file), Whole dataset (ERDDAP's colorBar or actual_range) or Custom, in the link as `scale=`; the rules and words are
+the package's, this site reads the files (`web/src/lib/range/index.ts`), holds the slot's `domain` (`PlacesMap.svelte`) and draws
+the picker as plain DOM (`range/picker.ts`, the lazy `range` line; a Svelte component there grew the entry's exports). The statistics
+Item rules are `web/src/lib/statsItem.ts`, shared by the time bar and the range. **One time cursor per page** (web 0.8.0, `web/src/lib/cursor.ts`): the metric rows'
 records, the OBIS decades and the time bar read one date, tied to the map's `t`; the rule is a tested copy of the Dashboards
 viewer's `viewer/src/lib/cursor.ts` (no platform package holds it yet), so a change to how a record reads a date is made in both
 with their tests. A pin moves the map only from a chart of the layer's grain (`pinTo`), else it stays on the page (`cursor/page.svelte.ts`,
