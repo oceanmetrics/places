@@ -1,13 +1,13 @@
-// the colour scale's range under the place map (web 0.10.5): what the colours of a grid layer stretch over, chosen beside the
-// colour bar (picker.ts) and carried in the link as `scale=` (`day` or none, `place`, `dataset`, `<min>:<max>`). the
+// the colour scale's range under the place map (web 0.10.5): what the colours of a grid layer stretch over, chosen in the
+// colour bar's own chooser since web 0.10.6 (`<om-ramp>`, map 0.10.0; state.ts hands it what is read here) and carried in the link as `scale=` (`day` or none, `place`, `dataset`, `<min>:<max>`). the
 // rules and words are `@oceanmetrics/map/scale`'s (map 0.8.0: the modes, the link value, the domain, what a statistics file and
 // an ERDDAP info table give, the picker's and the legend's words, the custom check), shared with the Dashboards Map and the
 // Atlas; this module reads what they are handed, once a page: the place's whole record from its file of the published
 // statistics (the Item the time bar reads, statsItem.ts `findItem`; then only the parquet's footer by a range request, whose
 // column statistics hold each column's lowest and highest value; the columns themselves only for a file written without
 // them), and the dataset's range from its ERDDAP's info table (on the route a layer added from a URL answered on). a lazy
-// chunk of its own (the `range` size line): the map loads it when the link names a scale, the control under the map with the
-// picker; never the first load.
+// chunk of its own (the `range` size line): the map loads it when the link names a scale, the control under the map with
+// state.ts; never the first load.
 import { asyncBufferFromUrl, parquetMetadataAsync, parquetReadObjects } from 'hyparquet'
 import { compressors } from 'hyparquet-compressors'
 import {
@@ -19,7 +19,8 @@ import { loadErddapLayer } from '../map/erddapLayers'
 import { findItem, recordUrl, STATS } from '../statsItem'
 
 export {
-  checkCustom, customPrefill, formatScale, isUnavailable, outsideLine, parseScale, rangeText, SCALE_MODES, SCALE_PARAM, SCALE_TITLE, scaleLabel, scaleLine, scaleOptions,
+  checkCustom, customPrefill, formatScale, isUnavailable, outsideLine, parseScale, providerRange, rangeText, SCALE_MODES, SCALE_PARAM, SCALE_TITLE, SCALE_WHY,
+  scaleLabel, scaleLine, scaleOptions, scaleWithin, TILE_SCALE_MODES,
 } from '@oceanmetrics/map/scale'
 export type { DatasetRange, PlaceRange, ScaleChoice, ScaleContext, ScaleMode, ScaleOption, ScaleRead } from '@oceanmetrics/map/scale'
 

@@ -22,6 +22,10 @@ declare namespace svelteHTML {
       colors?: string; min?: number; max?: number; units?: string; ticks?: string | number; palette?: string; 'default-palette'?: string
       palettes?: string; 'no-reverse'?: string; choose?: string; quiet?: boolean | string; marker?: number; 'marker-label'?: string; label?: string
       onpalettechange?: (e: CustomEvent<{ palette: string }>) => void
+      /** the colour scale in the bar's chooser (map 0.10.0) */
+      'scale-modes'?: string; scale?: string; 'scale-context'?: string; 'scale-note'?: string
+      onscalechange?: (e: CustomEvent<{ scale: string | null }>) => void
+      onchooseropen?: (e: Event) => void
     }
   }
 }

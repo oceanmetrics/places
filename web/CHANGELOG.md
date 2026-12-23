@@ -2,6 +2,26 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
+## 0.10.6 (2026-12-23)
+
+- **One control in every app** (Ben: "We need consistency across apps"). A click or a tap on the colour bar under the place map
+  opens one chooser, `@oceanmetrics/map` ^0.10.2's `<om-ramp>`, the same as on the Dashboards Map and in the Atlas. It holds
+  the palettes and Reversed, then the colour scale: for a grid This day, This place over its whole record, Whole dataset and
+  Custom, each with its numbers and its source (the place's and the dataset's ranges read when the chooser opens); for
+  Copernicus Marine's tiles the range their server draws (the default) or a custom pair, which the server then draws over
+  (the WMTS style's `range:`). The bar opens the palettes for every layer whose palette can change (`choosable`), not only when
+  a default palette is known; Copernicus Marine's tiles offer the palettes their server draws.
+- The separate **Colour scale** button and its picker (`range/picker.ts`, `picker.css`) are gone. `range/state.ts` (plain TS,
+  tested) hands the chooser its modes, the link value and the ranges read, and makes the line under the bar; the reads
+  (`range/index.ts`) and the `scale=` key are unchanged; on tiles `scale=` carries only a custom pair.
+- A tap opens the chooser on a phone, at once (map 0.10.0: `pointerup`); it fits a 390 px screen.
+- **Reversed turns the layer's own palette round** (map 0.10.1): with no palette chosen it did nothing; now it sends the
+  reverse of the palette drawn (`thermal` -> `pal=thermal_r`).
+- The bar opens its chooser whichever loads first (map 0.10.2): Svelte sets a defined element's property from `choose=""`, which
+  0.10.1 read as false, so the chooser did not open when the element was defined before the control rendered.
+- `@oceanmetrics/map` ^0.10.2, `@oceanmetrics/places` ^0.8.5 (its optional map peer accepts 0.10).
+- Sizes: entry 172,885 B (172,888 at 0.10.5), rest 39,784 B (39,612), range 7,847 B (budget 9 kB); no budget raised.
+
 ## 0.10.5 (2026-12-23)
 
 - **Colour scale: choose what a grid's colours stretch over.** A reader asked whether the scale under the Florida Keys' SST is

@@ -62,6 +62,10 @@ export type TilesLegend = LegendSpec & {
   /** a grid's slice: its own range of values, and its cells beyond the range drawn under a fixed colour scale (`GridSlot`
    * `cellRange()`, `outside()`; web 0.10.5, lib/range/) */
   own?: [number, number] | null; outside?: { below: number; above: number } | null
+  /** the slot can draw another palette (`setRamp`): the bar opens the palettes (web 0.10.6) */
+  choosable?: boolean
+  /** a tile layer's own range, its server's (`CmemsSlot.ownRange()`, map 0.10.0), shown as Whole dataset while a custom range is drawn */
+  tileRange?: [number, number] | null
 }
 
 // ---- the words ----

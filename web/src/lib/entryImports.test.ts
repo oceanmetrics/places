@@ -154,14 +154,20 @@ describe('the colour scale\'s range (0.10.5)', () => {
     expect(rel(files).filter((n) => n.startsWith('lib/range/') || n === 'lib/statsItem.ts')).toEqual([])
     expect([...packages].filter((p) => p === '@oceanmetrics/map/scale')).toEqual([])
   })
-  it('is reached only by import(): the picker from the control under the map, the domain from the map', () => {
-    for (const [f, ask] of [['lib/LayerUnder.svelte', "import('./range/picker')"], ['lib/PlacesMap.svelte', "import('./range')"]]) {
+  it('is reached only by import(): the chooser\'s state from the control under the map (web 0.10.6), the domain from the map', () => {
+    for (const [f, ask] of [['lib/LayerUnder.svelte', "import('./range/state')"], ['lib/PlacesMap.svelte', "import('./range')"]]) {
       expect(rel(firstLoad(resolve(SRC, f)).files).filter((n) => n.startsWith('lib/range/'))).toEqual([])
       expect(readFileSync(resolve(SRC, f), 'utf8')).toContain(ask)
     }
   })
-  it('its picker is plain DOM, not a Svelte component: mounting one from the control\'s chunk put two of Svelte\'s block helpers in the entry\'s exports', () => {
-    expect(rel(firstLoad(resolve(SRC, 'lib/range/picker.ts')).files).filter((n) => n.endsWith('.svelte'))).toEqual([])
+  it('its state is plain TS, no Svelte component: mounting one from the control\'s chunk put two of Svelte\'s block helpers in the entry\'s exports', () => {
+    expect(rel(firstLoad(resolve(SRC, 'lib/range/state.ts')).files).filter((n) => n.endsWith('.svelte'))).toEqual([])
+  })
+  it('one control in every app (web 0.10.6): the scale is chosen in <om-ramp>\'s own chooser; no separate picker is left', () => {
+    const under = readFileSync(resolve(SRC, 'lib/LayerUnder.svelte'), 'utf8')
+    expect(under).toContain('onscalechange={chooseScale}')
+    expect(under).toContain('scale-modes=')
+    expect(existsSync(resolve(SRC, 'lib/range/picker.ts'))).toBe(false)
   })
 })
 

@@ -99,18 +99,21 @@ per gazetteer id, the sections in this order, each a component that only draws, 
    2026-10-23, so every slice request goes through `patientFetch` (asks again after a 404 or a 5xx, six tries).
    **The colour scale** (0.9.4) is `@oceanmetrics/map/ramp`'s `<om-ramp>` (map 0.5.0, the Dashboards Map's and the Atlas's
    too): the column's width up to 40rem, ticks with the low and high values, and a click that opens the palettes (those that
-   suit the layer, then All palettes, with Reversed). The choice is `?pal=<id>` (`grammar.ts` `withPal`; carried like `t`), which
+   suit the layer, then All palettes, with Reversed; since 0.10.6 for every layer whose palette can change, and by a tap on a phone). The choice is `?pal=<id>` (`grammar.ts` `withPal`; carried like `t`), which
    `PlacesMap.svelte` gives the slot (`setRamp`); Copernicus Marine's tiles take the 19 palettes its server draws.
-   **The colour scale's range** (0.10.5, `@oceanmetrics/map` 0.8.0 `@oceanmetrics/map/scale`): beside a grid's bar, **Colour
-   scale: This day ▾** opens four choices: **This day** (the slice's own range, the default: the colours stretch again each
-   day), **This place, whole record** (the lowest and highest daily cell value in the place's published statistics, read from
-   the file's footer by one range request; disabled with the reason for a layer added from a URL or a place without
-   statistics), **Whole dataset** (ERDDAP's `colorBarMinimum`/`colorBarMaximum`, else `actual_range`, kelvin moved as the
-   slice is) and **Custom** (two numbers, filled with the range drawn, checked). The choice is `?scale=` (`place`, `dataset`,
-   `<min>:<max>`; none for this day; not carried to another page, so a custom range is shared by its link). `PlacesMap.svelte`
-   reads it and holds the slot's `domain` across days (`range/index.ts` `domainFrom`); the bar shows the range drawn, cells
-   beyond it take the end colours and the line under it says how many (`GridSlot.outside()`), and the legend line keeps the
-   slice's own range. The picker is plain DOM (`range/picker.ts`, with `picker.css`) in the lazy `range` chunk.
+   **The colour scale's range** (0.10.5, `@oceanmetrics/map/scale`; in the bar's own chooser since 0.10.6, map 0.10.0): a click or
+   a tap on the bar opens one chooser, the same as on the Dashboards Map and in the Atlas: the palettes and Reversed, then the
+   colour scale. For a grid: **This day** (the slice's own range, the default: the colours stretch again each day), **This place,
+   whole record** (the lowest and highest daily cell value in the place's published statistics, read from the file's footer by
+   one range request; disabled with the reason for a layer added from a URL or a place without statistics), **Whole dataset**
+   (ERDDAP's `colorBarMinimum`/`colorBarMaximum`, else `actual_range`, kelvin moved as the slice is) and **Custom** (two numbers,
+   filled with the range drawn, checked). For Copernicus Marine's tiles: Whole dataset (the range their server draws, the
+   default) and Custom (the WMTS draws over it, `CmemsSlot.setRange`). The choice is `?scale=` (`place`, `dataset`,
+   `<min>:<max>`; none for this day, or on tiles for the server's range; not carried to another page, so a custom range is shared
+   by its link). `PlacesMap.svelte` reads it and holds the grid slot's `domain` across days (`range/index.ts` `domainFrom`) or sets
+   the tiles' range; the bar shows the range drawn, cells beyond it take the end colours and the line under it says the scale
+   held and how many cells are beyond (`GridSlot.outside()`); the legend line keeps the slice's own range. What the chooser is
+   handed (`scale-modes`, `scale`, `scale-context`) is `range/state.ts`'s, in the lazy `range` chunk with the reads.
    **Copernicus Marine's tiles** (0.5.0, `@oceanmetrics/map` 0.4.0 `@oceanmetrics/map/cmems`; wiring in `src/lib/map/cmems.ts`): after the
    grids the select offers the 30 layers of four global monthly products (the multi-year Physics Reanalysis and
    Biogeochemistry Hindcast, the Physics and Biogeochemistry Analysis and Forecast), grouped by product (`withCmemsChoices`),
@@ -624,7 +627,7 @@ written here. Set on 2026-10-23 from a measurement, with about 10 % headroom:
 | cursor | the place page's time cursor (`src/lib/cursor/` with `cursor.ts`): the metric rows with their records, the OBIS decades, the bar that says the date; its JS and its stylesheets (0.8.0) | 8.5 kB (7.0 JS, 1.5 CSS) | 9.5 kB |
 | arco | a place's Copernicus Marine series computed in the browser (`map/arco.ts` with `arcoWords.ts` and `@oceanmetrics/engine/cmems-arco`: the STAC lookup, the Zarr and blosc-lz4 reader, the centre rule, the panel), loaded by the time bar's "Compute in your browser" (0.9.0) | 9.3 kB | 13 kB |
 | style | the layers' styles (`src/lib/style/` with `@oceanmetrics/places/style`: the rules every map draws its layers with, the home page's style control and its stylesheet), one lazy root loaded beside the map (0.10.0) | 8.0 kB (6.9 JS, 1.1 CSS) | 9.5 kB |
-| range | the colour scale's range under the place map (`src/lib/range/`: the picker beside the bar, plain DOM, and its stylesheet; the reads of the place's statistics footer and the dataset's ERDDAP info; `@oceanmetrics/map/scale`'s rules), loaded by the control under the map with the first grid drawn and by the map when the link names a scale (0.10.5) | 6.5 kB (5.8 JS, 0.7 CSS) | 9 kB |
+| range | the colour scale under the place map (`src/lib/range/`: `state.ts`, what `<om-ramp>`'s chooser is handed, and the reads of the place's statistics footer and the dataset's ERDDAP info; `@oceanmetrics/map/scale`'s rules and the chooser's scale section, `rampScaleMenu`), loaded by the control under the map with the first grid drawn and by the map when the link names a scale (0.10.5; the picker gave way to the chooser in 0.10.6) | 7.8 kB | 9 kB |
 | url | a layer added from a URL (`map/urlLayer.ts` with `@oceanmetrics/map/layers`' paste readers and `@oceanmetrics/engine`'s ERDDAP info reader), loaded by the control under the map, the time bar and the grid kind when the query names a source, or by the paste box (0.10.2) | 5.4 kB | 6.5 kB |
 
 Raised on 2026-12-20, with the time bar of the place page. **rest JS** 24 -> 34 kB: the bar is a lazy chunk of 10.0 kB
@@ -746,6 +749,12 @@ rules instead. **rest JS** 38,824 -> 39,612 B (the control's wiring of the picke
 0.2 kB smaller without it), 388 B left; the map line +0.36 kB (the domain the slot is held to, the legend's own range and the
 cells beyond); `rampNumber` (map 0.8.0's bar number format, a chunk the range shares) counts on the `scale` line (8,427 B). `entryImports.test.ts` holds it: the first load imports
 neither `src/lib/range/` nor `statsItem.ts` nor `@oceanmetrics/map/scale`, and the picker imports no Svelte component.
+
+0.10.6 (2026-12-23) raised none. The picker is gone: the colour scale is chosen in `<om-ramp>`'s own chooser (map 0.10.1),
+whose scale section is a chunk of the map package (`rampScaleMenu`, 3.2 kB) counted on the **range** line with the reads and
+`range/state.ts`: range 7,847 B. The Copernicus Marine tiles' custom pair is read by `range/link.ts` (the package's
+`parseScale`, import()ed by the map), so the shared `scaleLink` chunk stays off the rest line. **entry JS** 172,888 -> 172,885 B;
+**rest JS** 39,612 -> 39,784 B (the chooser's wiring in the control, 216 B left).
 
 Not budgeted, and printed: DuckDB-WASM's worker scripts (381 kB) and wasm (eh 7.6 MB, mvp 8.7 MB gzip, fetched by the
 engine's worker on the first slice), MapLibre's worker module (147 kB), and geotiff's decoders that the map package's COG

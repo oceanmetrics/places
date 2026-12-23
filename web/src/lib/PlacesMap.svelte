@@ -462,8 +462,9 @@
     credits.setSlot(slot?.credit ?? '')
     const lg = slot?.legend() ?? null, cm = (slot as Partial<CmemsSlot> | null)?.legendLine
     // the palette drawn, the layer's own and, for Copernicus Marine's tiles, those its server draws: for the scale's menu
-    const r = slot as (LayerSlot & Partial<Pick<GridSlot, 'ramp'>> & Partial<Pick<CmemsSlot, 'palettes'>>) | null
-    const pal = r?.ramp ? { palette: r.ramp(), defaultPalette: slotPalette ?? r.ramp(), palettes: r.palettes ?? null } : {}
+    // (web 0.10.6: the bar opens the palettes whenever the slot can draw another, `choosable`; a tile layer's own range beside it)
+    const r = slot as (LayerSlot & Partial<Pick<GridSlot, 'ramp' | 'setRamp'>> & Partial<Pick<CmemsSlot, 'palettes' | 'ownRange'>>) | null
+    const pal = r?.ramp ? { palette: r.ramp(), defaultPalette: slotPalette ?? r.ramp(), palettes: r.palettes ?? null, choosable: typeof r.setRamp === 'function', tileRange: r.ownRange?.() ?? null } : {}
     // a grid's slice: its own range and the cells beyond the range drawn (the colour scale's line under the bar, lib/range/)
     const g = slot as (LayerSlot & Partial<Pick<GridSlot, 'cellRange' | 'outside'>>) | null
     const cells = g?.outside ? { own: g.cellRange?.() ?? null, outside: g.outside() } : {}
@@ -597,10 +598,12 @@
     slotFor(spec, { onchange: () => { if (seq === slotSeq) legendNow() } })
       .then((s) => {
         if (seq !== slotSeq) return
-        const r = s as LayerSlot & Partial<Pick<GridSlot, 'ramp' | 'setRamp'>>
+        const r = s as LayerSlot & Partial<Pick<GridSlot, 'ramp' | 'setRamp'>> & Partial<Pick<CmemsSlot, 'setRange'>>
         slotPalette = r.ramp?.() ?? null
         const p = knownPal(untrack(() => palParam))
         if (p) r.setRamp?.(p)
+        // a custom range on Copernicus Marine's tiles: the WMTS draws over it (map 0.9.0 `setRange`)
+        if (tiles) void tileRange(untrack(() => scaleParam)).then((c) => { if (seq === slotSeq) r.setRange?.(c) })
         slot = s
         legendNow()
       })
@@ -616,6 +619,8 @@
   // scale; none (or `day`) is each slice's own range, as before. the slot reads the domain at each slice and at `repaint()`
   const scaleParam = $derived(new URLSearchParams(loc.search).get('scale'))
   let scaleDomain: [number, number] | null = null
+  // a tile layer's custom pair from the link (the key's own read, ./range/link.ts, loaded only when the link names a scale)
+  const tileRange = (raw: string | null): Promise<[number, number] | null> => (raw ? import('./range/link').then((m) => m.parseScale(raw).custom).catch(() => null) : Promise.resolve(null))
   // the slot paints again under the domain now (it does nothing when the range drawn is already that)
   const holdScale = (d: [number, number] | null) => {
     scaleDomain = d
@@ -623,6 +628,12 @@
   }
   $effect(() => {
     const raw = scaleParam, key = layerKey, place = slicePlace, src = srcParam
+    // tiles (web 0.10.6): their server draws a custom pair, else its own range; nothing to read
+    if (key?.startsWith('cmems:')) {
+      let dead = false
+      void tileRange(raw).then((c) => { if (!dead) untrack(() => (mounted as Partial<CmemsSlot> | null)?.setRange?.(c)) })
+      return () => { dead = true }
+    }
     // a new choice, layer or place never keeps the range of the one before: a slice meanwhile takes its own
     scaleDomain = null
     if (!raw || !key?.startsWith('grid:') || !place) return holdScale(null)
