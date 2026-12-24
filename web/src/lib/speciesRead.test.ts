@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parquetWriteBuffer } from 'hyparquet-writer'
-import { countBytes, readLineage, readObisLookup, readPlaceSpeciesRows, readWormsTaxon } from './speciesRead'
-import { eovChips, filterEov, filterTaxon, placeSpecies, speciesCheck, speciesCounts, obisSummary, type ObisRow } from './species'
+import { LEGACY_SANCTUARIES_COLL, SANCTUARIES_COLL } from '@oceanmetrics/places/alias'
+import { countBytes, readLineage, readObis, readObisLookup, readPlaceSpeciesRows, readWormsTaxon, type ObisNone, type ObisResult } from './speciesRead'
+import { eovChips, filterEov, filterTaxon, obisFromLine, obisTargets, obisWaitLine, placeSpecies, speciesCheck, speciesCounts, obisSummary, type ObisRow } from './species'
+import { store } from './storage'
 
 // a tiny species.parquet as the release writes it (sorted by place_id), three row groups of 4 rows: SYN:B spans groups 0 and 1
 const R = (place_id: string, aphiaid: number, name_key: number, n: number, year_min: number, year_max: number) => ({ place_id, aphiaid, name_key, n, year_min, year_max })
@@ -203,5 +205,56 @@ describe('a typed name resolved by WoRMS', () => {
     const f = (async () => (++n === 1 ? new Response('x', { status: 503 }) : new Response('[]', { status: 200 }))) as unknown as typeof fetch
     await expect(readWormsTaxon('Flakeus', f)).rejects.toThrow('HTTP 503')
     expect(await readWormsTaxon('Flakeus', f)).toBeNull()
+  })
+})
+
+describe('the exact OBIS counts of a sanctuary, from the release that has them (PLC-03)', () => {
+  // obis-h3 as the storage host serves it: the newest release counts the EEZs and the high seas but not the sanctuaries, an
+  // earlier one (kept under _history/) counted them in the legacy collection under their NMS ids
+  const OBIS = store('obis-h3/')
+  const counts = parquetWriteBuffer({
+    columnData: [
+      { name: 'place_id', type: 'STRING', data: ['NMS:AAA', 'NMS:AAA', 'NMS:BBB'] }, { name: 'eov', type: 'STRING', data: ['all', 'all', 'all'] },
+      { name: 'decade', type: 'INT32', data: [null, 2020, null], nullable: true }, { name: 'n', type: 'INT64', data: [1000n, 400n, 5n] },
+      { name: 'sp', type: 'INT32', data: [120, 60, 2] }, { name: 'es', type: 'DOUBLE', data: [30.5, 25.1, null], nullable: true },
+    ],
+    codec: 'UNCOMPRESSED',
+  })
+  const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { 'content-type': 'application/json' } })
+  function obisHost(older: boolean) {
+    const asked: string[] = []
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      const url = String(input)
+      asked.push(url.replace(OBIS, ''))
+      if (url === `${OBIS}latest.json`) return json({ release: 'v2', base: `${OBIS}v2/`, obis_snapshot: '2026-11-01' })
+      if (url === `${OBIS}_history/`) return json({ folders: older ? ['2026-10-01/', '2026-11-03/'] : [] })
+      if (url === `${OBIS}_history/2026-11-03/latest.json`) return json({ release: 'v1', base: `${OBIS}v1/` })
+      if (url === `${OBIS}_history/2026-10-01/latest.json`) return json({ release: 'v0', base: `${OBIS}v0/` })
+      if (url === `${OBIS}v1/place_exact/coll=${LEGACY_SANCTUARIES_COLL}/indicators.parquet`) return new Response(counts.slice(0), { status: 200 })
+      if (url === `${OBIS}v2/place_exact/`) return json({ folders: ['coll=mr_eez/', 'coll=fao_high_seas/', 'other/'] })
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch
+    return { fetchFn, asked }
+  }
+  const targets = obisTargets('ONMS:AAA', SANCTUARIES_COLL)
+
+  it('the counts kept under the earlier id in an earlier release are read for the ONMS place, and say so', async () => {
+    const { fetchFn, asked } = obisHost(true)
+    const r = await readObis(targets, fetchFn)
+    expect('summary' in r).toBe(true)
+    const got = r as ObisResult
+    expect([got.release.release, got.latest.release, got.coll, got.placeId, got.summary.all]).toEqual(['v1', 'v2', LEGACY_SANCTUARIES_COLL, 'NMS:AAA', { n: 1000, sp: 120, es: 30.5 }])
+    expect(asked.some((u) => u.startsWith('v0/'))).toBe(false)   // the newest earlier release first: v0 is not read once v1 holds the place
+    expect(obisFromLine(got, 'ONMS:AAA')).toBe(`These counts are from release v1: the latest, v2, has none for this place yet. They are kept under NMS:AAA in ${LEGACY_SANCTUARIES_COLL}, the same place.`)
+  })
+
+  it('no release has counts: what the newest counts, and that the place waits on a release that counts its layer', async () => {
+    const { fetchFn } = obisHost(false)
+    const r = await readObis(targets, fetchFn)
+    expect('summary' in r).toBe(false)
+    const none = r as ObisNone
+    expect(none.counted).toEqual(['fao_high_seas', 'mr_eez'])
+    expect(obisWaitLine(none.latest, none.counted, SANCTUARIES_COLL, (c) => ({ mr_eez: 'EEZs', fao_high_seas: 'High seas', [SANCTUARIES_COLL]: 'Sanctuaries' })[c] ?? c))
+      .toBe('The latest OBIS release (v2, OBIS snapshot 2026-11-01) counts species point-in-polygon for High seas, EEZs. This place\'s layer, Sanctuaries, is not counted yet: its species wait on an obis-h3 release that counts it.')
   })
 })

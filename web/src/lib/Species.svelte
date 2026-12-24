@@ -1,24 +1,29 @@
 <script lang="ts">
   // the Species section: OBIS records and species counted on the place's own polygon (the obis-h3 release's place_exact:
   // indicators.parquet and the per-species species.parquet), and the AquaMaps species suitable in the place's 0.05 degree cells (the atlas's `atlas:cell_species` tiles). the rules are
-  // species.ts (tested); the reads are speciesRead.ts, a lazy chunk. this only draws.
+  // species.ts (tested); the reads are speciesRead.ts, a lazy chunk. this only draws. the decades, on the page's time cursor,
+  // are a lazy chunk of their own (cursor/Decades.svelte).
   import CopyButton from './CopyButton.svelte'
-  import { atlasHref } from './layers'
+  import { ATLAS_APP, atlasHref } from './layers'
   import { placeObisUrl } from './obisLink'
   import {
-    DEFAULT_SPECIES_SORT, eovChips, eovLabel, filterEov, filterSpecies, filterTaxon, groupOf, nextSort, obisLine, obisLinks, obisSpeciesSql, obisValuesSql, speciesDownload,
+    DEFAULT_SPECIES_SORT, eovChips, obisFromLine, obisWaitLine, eovLabel, filterEov, filterSpecies, filterTaxon, groupOf, nextSort, obisLine, obisLinks, obisSpeciesSql, obisValuesSql, speciesDownload,
     sdmCsv, sdmLine, sortSpecies, speciesCheck, speciesCountLine, speciesCounts, speciesLineageUrl, speciesLookupUrl, taxonLabel, wormsUrl,
   } from './species'
-  import type { SpeciesSort, WormsTaxon } from './species'
-  import type { LineageRead, ObisResult, ObisSpeciesResult, SdmResult } from './speciesRead'
+  import type { ObisTarget, SpeciesSort, WormsTaxon } from './species'
+  import type { LineageRead, ObisNone, ObisResult, ObisSpeciesResult, SdmResult } from './speciesRead'
 
   // `eov` and `taxon` are the query string's (grammar.ts), `onfilter` writes them back: the URL is the state
-  let { placeId, name, geometry, bbox, colls, eov = null, taxon = null, onfilter = () => {} }: {
-    placeId: string; name: string; geometry: { type: string; coordinates: unknown } | null; bbox: number[] | null; colls: string[]
+  // `targets`: where the place's exact counts may be (species.ts `obisTargets`); `collTitle` names a collection in words
+  let { placeId, name, geometry, bbox, targets, coll = null, collTitle = (c: string) => c, eov = null, taxon = null, onfilter = () => {}, t = null, layerGrain = null }: {
+    placeId: string; name: string; geometry: { type: string; coordinates: unknown } | null; bbox: number[] | null; targets: ObisTarget[]
+    coll?: string | null; collTitle?: (coll: string) => string
     eov?: string | null; taxon?: string | null; onfilter?: (v: { eov?: string | null; taxon?: string | null }) => void
+    /** the map's date and the grain of the layer under the map: the decades' time cursor */
+    t?: string | null; layerGrain?: 'month' | 'day' | null
   } = $props()
 
-  let obis = $state<{ phase: 'loading' | 'ok' | 'none' | 'error'; r: ObisResult | null; msg: string }>({ phase: 'loading', r: null, msg: '' })
+  let obis = $state<{ phase: 'loading' | 'ok' | 'none' | 'error'; r: ObisResult | null; none: ObisNone | null; msg: string }>({ phase: 'loading', r: null, none: null, msg: '' })
   let osp = $state<{ phase: 'loading' | 'ok' | 'none' | 'error'; r: ObisSpeciesResult | null; msg: string }>({ phase: 'loading', r: null, msg: '' })
   let sdm = $state<{ phase: 'loading' | 'ok' | 'large' | 'error'; r: SdmResult | null; msg: string }>({ phase: 'loading', r: null, msg: '' })
   let all = $state(false)
@@ -33,17 +38,18 @@
   let lin = $state<{ phase: 'idle' | 'loading' | 'ok' | 'error'; r: LineageRead | null; key: string; msg: string }>({ phase: 'idle', r: null, key: '', msg: '' })
 
   $effect(() => {
-    const id = placeId, cs = colls, g = geometry
+    const ts = targets, g = geometry
     void import('./speciesRead').then((m) => {
       osp = { phase: 'loading', r: null, msg: '' }
-      m.readObis(id, cs).then((r) => {
-        obis = { phase: r ? 'ok' : 'none', r, msg: '' }
-        if (!r) return
-        // the exact list of the same release and collection as the counts above
-        m.readObisSpecies(r.release, r.coll, id)
+      m.readObis(ts).then((got) => {
+        if (!('summary' in got)) { obis = { phase: 'none', r: null, none: got, msg: '' }; return }
+        const r = got
+        obis = { phase: 'ok', r, none: null, msg: '' }
+        // the exact list of the same release and collection as the counts above, under the id the place has there
+        m.readObisSpecies(r.release, r.coll, r.placeId)
           .then((l) => { osp = { phase: l ? 'ok' : 'none', r: l, msg: '' } })
           .catch((e) => { osp = { phase: 'error', r: null, msg: String(e?.message ?? e) } })
-      }).catch((e) => { obis = { phase: 'error', r: null, msg: String(e?.message ?? e) } })
+      }).catch((e) => { obis = { phase: 'error', r: null, none: null, msg: String(e?.message ?? e) } })
       if (!g) { sdm = { phase: 'large', r: null, msg: '' }; return }
       m.readSdm(g).then((r) => { sdm = r ? { phase: 'ok', r, msg: '' } : { phase: 'large', r: null, msg: '' } }).catch((e) => { sdm = { phase: 'error', r: null, msg: String(e?.message ?? e) } })
     })
@@ -78,10 +84,11 @@
 
   const links = $derived(bbox ? obisLinks(bbox) : null)
   const mapHref = $derived(placeObisUrl({ placeId, name, bbox }))
-  const sql = $derived(obis.r ? obisValuesSql(obis.r.url, placeId) : '')
+  const sql = $derived(obis.r ? obisValuesSql(obis.r.url, obis.r.placeId) : '')
+  const fromLine = $derived(obis.r ? obisFromLine(obis.r, placeId, collTitle) : null)
   // the taxon counts once its record and its lineages are in; until then (or when it cannot be resolved) it is not applied
   const appliedTax = $derived(tax.t && lin.r ? tax.t : null)
-  const spSql = $derived(obis.r && osp.r ? obisSpeciesSql(osp.r.url, speciesLookupUrl(obis.r.release), placeId, { eov, taxonId: appliedTax?.id ?? null }) : '')
+  const spSql = $derived(obis.r && osp.r ? obisSpeciesSql(osp.r.url, speciesLookupUrl(obis.r.release), obis.r.placeId, { eov, taxonId: appliedTax?.id ?? null }) : '')
   const counts = $derived(obis.r && osp.r ? speciesCounts(osp.r.list, obis.r.summary.latest?.decade ?? null) : null)
   const warn = $derived(obis.r && counts ? speciesCheck(counts, obis.r.summary) : null)
   // the filter and the sort act on the whole list; the first SHOWN of what is left are drawn until "Show all"
@@ -115,19 +122,13 @@
   {:else if obis.phase === 'error'}
     <p class="notice">The OBIS release could not be read: {obis.msg}</p>
   {:else if obis.phase === 'none' || !obis.r}
-    <p class="notice">The obis-h3 release has no exact counts for this place yet: they are computed for the sanctuaries, the EEZs and the high seas so far.</p>
+    <p class="notice">{obis.none ? obisWaitLine(obis.none.latest, obis.none.counted, coll, collTitle) : 'The obis-h3 release has no exact counts for this place yet.'}</p>
   {:else}
     {@const s = obis.r.summary}
     <p>{obisLine(s)}</p>
+    {#if fromLine}<p class="muted">{fromLine}</p>{/if}
     {#if s.decades.length}
-      <div class="scroll">
-        <table class="kv dec">
-          <thead><tr><th>Decade</th><th>Records</th><th>Species</th><th>ES(50)</th></tr></thead>
-          <tbody>
-            {#each s.decades as d (d.decade)}<tr><td>{d.decade}s</td><td>{int(d.n)}</td><td>{int(d.sp)}</td><td>{d.es == null ? '–' : d.es.toFixed(1)}</td></tr>{/each}
-          </tbody>
-        </table>
-      </div>
+      {#await import('./cursor/Decades.svelte') then m}<m.default decades={s.decades} {t} {layerGrain} />{/await}
     {/if}
     {#if s.byEov.length}<p class="muted">By EOV group, every year: {s.byEov.map((e) => `${eovLabel(e.eov)} ${int(e.sp)} species`).join(', ')}.</p>{/if}
     <p class="muted">Counted point-in-polygon on this place's own boundary (exact, not by hexagon) from obis-h3 release {obis.r.release.release}
@@ -229,7 +230,7 @@
   {:else if sdm.phase === 'error'}
     <p class="notice">The AquaMaps species could not be read: {sdm.msg}</p>
   {:else if sdm.phase === 'large' || !sdm.r}
-    <p class="notice">This place is too large to list its AquaMaps species cell by cell here (more than 200,000 cells of 0.05°): <a href={atlasHref('aquamaps_eov', placeId, name)} target="_blank" rel="noopener noreferrer">open it in the atlas ↗</a>.</p>
+    <p class="notice">This place is too large to list its AquaMaps species cell by cell here (more than 200,000 cells of 0.05°): <a href={atlasHref('aquamaps_eov', placeId, name, ATLAS_APP, bbox)} target="_blank" rel="noopener noreferrer">open it in the atlas ↗</a>.</p>
   {:else}
     <p>{sdmLine(sdm.r.species, sdm.r.cells, sdm.r.hook.grid.res)}</p>
     {#if shown.length}
@@ -252,7 +253,7 @@
     <div class="row">
       {#if sdm.r.species.length > SHOWN}<button class="btn secondary small" type="button" aria-expanded={all} onclick={() => (all = !all)}>{all ? `Show the first ${SHOWN}` : `Show all ${int(sdm.r.species.length)}`}</button>{/if}
       <a class="btn secondary small" href={csvHref} download={csvName}>Species list (CSV)</a>
-      <a class="btn secondary small" href={atlasHref('aquamaps_eov', placeId, name)} target="_blank" rel="noopener noreferrer">Open in the atlas ↗</a>
+      <a class="btn secondary small" href={atlasHref('aquamaps_eov', placeId, name, ATLAS_APP, bbox)} target="_blank" rel="noopener noreferrer">Open in the atlas ↗</a>
     </div>
     <p class="muted">The cells are those of the 0.05° grid whose centre falls inside the place (a part too small for one counts the cell under it), read from the atlas's
       AquaMaps EOV share ({sdm.r.tiles} {sdm.r.tiles === 1 ? 'tile' : 'tiles'} of 5°); a species is listed when its modelled suitability is at least 1% in one of them. {#if sdm.r.license}Licence {sdm.r.license}.{/if}</p>
@@ -264,11 +265,9 @@
   h3 { margin: 12px 0 4px; font-size: 1rem; }
   h4 { margin: 12px 0 4px; font-size: .95rem; }
   .scroll { overflow-x: auto; max-width: 100%; }
-  .dec, .sp { font-size: 13px; }
-  .dec { width: auto; }
-  .dec th, .sp th { width: auto; padding-right: 16px; }
-  .dec td, .sp td { overflow-wrap: anywhere; }
-  .sp { width: 100%; }
+  .sp { font-size: 13px; width: 100%; }
+  .sp th { width: auto; padding-right: 16px; }
+  .sp td { overflow-wrap: anywhere; }
   .sp .n { white-space: nowrap; }
   .osp .grp { display: block; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }

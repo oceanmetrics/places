@@ -1,9 +1,11 @@
 """FAO major fishing areas (fao_major_areas) and the high seas cut by them (fao_high_seas, kind `derive`): config and
 licence rules, the generalised WFS fetch, ids and names, the intersection rules (synthetic geometry only: no Marine
-Regions geometry or file from the internal store is ever used here), and the reference / display metadata.
+Regions geometry or file from the internal store is ever used here), fao_high_seas as a `download: false` vector
+collection (since 2026-12-22), and the reference / display metadata a derived collection can still take.
 staged-output checks skip for a collection that was not built."""
 import json
 import re
+import shutil
 import subprocess
 
 import pyarrow as pa
@@ -20,11 +22,14 @@ from gazetteer.fetch import SourceResult
 from gazetteer.geom import max_edge_span
 from gazetteer.pipeline import NO_TILES, write_metadata
 from gazetteer.table import build_rows, to_table, write_geoparquet
-from gazetteer.validate import check_parquet
+from gazetteer.validate import check_parquet, check_pmtiles
 
 CFGS = load_all(ROOT / "sources")
 FAO = CFGS["fao_major_areas"]
 HS = CFGS["fao_high_seas"]
+# the shape fao_high_seas had until 2026-12-22: a `display` collection (no PMTiles of its own, each piece drawn as its FAO
+# area). the code path stays, for a collection derived from one whose publisher asks us not to republish it
+HS_DISPLAY = {**{k: v for k, v in HS.items() if k != "download"}, "display": {"via": "fao_major_areas", "id_from": "fao_id"}}
 GEOD = Geod(ellps="WGS84")
 
 
@@ -138,15 +143,20 @@ def test_the_wfs_endpoint_falls_back_to_marine_regions_and_the_unfiltered_reques
 
 # derive: config -------------------------------------------------------------------------------------------------------
 
-def test_fao_high_seas_config_is_a_derived_reference_drawn_by_the_fao_layer():
+def test_fao_high_seas_config_is_a_derived_download_false_vector_collection():
+  """2026-12-22 (the owner's decision): the pieces keep Marine Regions geometry, so they take the mr_* tier (`download:
+  false`, 2026-12-20): their own parquet and PMTiles, read by the apps in code, no file offered to people."""
   src = HS["sources"][0]
   assert src["kind"] == "derive" and src["op"] == "intersect" and src["min_area_km2"] == 100
   assert [(i["slug"], i["id_column"]) for i in src["inputs"]] == [("mr_high_seas", "high_seas_id"), ("fao_major_areas", "fao_id")]
-  assert HS["display"] == {"via": "fao_major_areas", "id_from": "fao_id"} and "reference" not in HS
+  assert HS["download"] is False and "display" not in HS and "reference" not in HS
+  assert not stac.is_reference(HS) and not stac.offers_files(HS) and stac.reference_fields(HS) == {}
+  assert HS["version"] == "1.1.0"                                       # 1.0.0 was the display collection (metadata only)
   assert HS["place_type"] == "high_seas_area" and HS["authority"] == "FAOHS" and HS["source_id"] == "{fao_id}"
-  assert HS["license"] == "CC-BY-4.0"
+  assert HS["license"] == "CC-BY-4.0" and HS["source_page"] == "https://www.marineregions.org/downloads.php"
   assert "10.14284/696" in HS["attribution"] and "FAO. 2024. FAO Major Fishing Areas" in HS["attribution"]   # both credits
-  assert "VLIZ asked us not to republish" in " ".join(HS["description"].split())
+  desc = " ".join(HS["description"].split())
+  assert "not offered for download" in desc and "own vector tiles" in desc and "VLIZ asked us not to republish" not in desc
 
 
 def with_(cfg, **kw):
@@ -173,10 +183,13 @@ def test_derive_source_rules():
 
 
 def test_display_rules():
-  assert "display must be {via" in problems(with_(HS, display={"via": "fao_major_areas"}))
-  assert "display.via cannot be the collection itself" in problems(with_(HS, display={"via": "fao_high_seas", "id_from": "fao_id"}))
-  both = with_(HS, reference={"tiles": "https://example.test/{z}/{x}/{y}.png"})
+  validate_config(HS_DISPLAY)                                           # the derived reference shape is still a valid config
+  assert "display must be {via" in problems(with_(HS_DISPLAY, display={"via": "fao_major_areas"}))
+  assert "display.via cannot be the collection itself" in problems(with_(HS_DISPLAY, display={"via": "fao_high_seas", "id_from": "fao_id"}))
+  both = with_(HS_DISPLAY, reference={"tiles": "https://example.test/{z}/{x}/{y}.png"})
   assert "`reference` (the publisher's tiles) or `display`" in problems(both)
+  # and a display block beside `download: false` is refused (a display collection publishes no data files at all)
+  assert "publishes no data files at all" in problems(with_(HS, display={"via": "fao_major_areas", "id_from": "fao_id"}))
 
 
 def test_derive_is_a_known_kind_and_new_place_types_exist():
@@ -356,13 +369,87 @@ def test_detect_token_is_the_inputs_checksum_or_the_published_one_when_they_are_
   assert pipeline.changed_sources(HS, {"sources": [{"checksum": tok["checksum"]}]}, [tok]) is None
 
 
-# reference / display: no files of ours, drawn by another collection -------------------------------------------------------
+# fao_high_seas: a `download: false` vector collection (2026-12-22) ------------------------------------------------------
 
-def build_synthetic(tmp_path, monkeypatch):
+def load_layers_json_builder():
+  import importlib.util
+  spec = importlib.util.spec_from_file_location("build_layers_json", ROOT / "scripts" / "build_layers_json.py")
+  bl = importlib.util.module_from_spec(spec)
+  spec.loader.exec_module(bl)
+  return bl
+
+
+def synthetic_collection(tmp_path, cfg=HS):
+  """collection.json of fao_high_seas from synthetic pieces and stand-in files, as write_metadata makes it (no tippecanoe)."""
+  synthetic_inputs(tmp_path / "in")
+  res = derive.fetch_derive(cfg["sources"][0], dirs=[tmp_path / "in"])
+  rows, fields, dropped = build_rows(cfg, [res])
+  table = to_table(rows, fields)
+  out = tmp_path / "staging" / cfg["slug"]
+  out.mkdir(parents=True)
+  prov = pipeline.provenance_record(cfg, [res], len(rows), dropped, cfg["version"], "2026-12-22T00:00:00Z")
+  geo = write_geoparquet(table, out / "places.parquet", prov)
+  (out / "places.pmtiles").write_bytes(b"PMTiles stand-in")
+  header = {"min_zoom": 0, "max_zoom": 6, "center": [0, 0, 0]}
+  return out, write_metadata(cfg, out, table, geo, prov, header, "2026-12-22T00:00:00Z", cfg["version"])
+
+
+def test_fao_high_seas_collection_json_is_an_ordinary_vector_collection_marked_download_false(tmp_path):
+  out, coll = synthetic_collection(tmp_path)
+  assert "gazetteer:reference" not in coll and "gazetteer:display" not in coll and "gazetteer:raster" not in coll
+  assert coll["gazetteer:download"] is False and coll["pmtiles:layers"] == ["fao_high_seas"]
+  assert {"places", "places-tiles"} <= set(coll["assets"])
+  assert coll["assets"]["places"]["gazetteer:download"] is False and coll["assets"]["places-tiles"]["gazetteer:download"] is False
+  assert any(l["rel"] == "pmtiles" for l in coll["links"])
+  assert not any(l.get("title", "").startswith("Drawn by the map tiles") for l in coll["links"])
+  for f in ("README.md", "AGENTS.md"):
+    txt = " ".join((out / f).read_text().split())
+    assert "available from the publisher" in txt and "https://www.marineregions.org/downloads.php" in txt, f
+    assert "places.parquet" not in txt and "places.pmtiles" not in txt, f            # no file URL for people
+    assert '`kind: "derived"`' not in txt and "no parquet or PMTiles" not in txt, f
+
+
+def test_the_layers_json_row_of_fao_high_seas_is_vector_with_its_own_pmtiles(tmp_path):
+  bl = load_layers_json_builder()
+  _, coll = synthetic_collection(tmp_path)
+  assert bl.is_map_layer(coll)
+  row = bl.layer_row(coll)
+  assert row["kind"] == "vector" and row["display"] is None and row["raster"] is None
+  assert row["pmtiles"] == "https://storage.oceanmetrics.io/gazetteer/fao_high_seas/places.pmtiles"
+  assert row["source_layer"] == "fao_high_seas"
+  assert row["parquet"] == "https://storage.oceanmetrics.io/gazetteer/fao_high_seas/places.parquet"
+  assert row["download"] is False and row["access"] == "public"
+  assert row["n"] == 2 and row["place_type"] == "high_seas_area" and row["geom_type"] == "MultiPolygon"
+
+
+def test_publish_script_uploads_the_data_files_of_fao_high_seas(tmp_path):
+  """publish_collections.sh's is_reference() is false for the vector collection: its parquet and PMTiles go to the pub
+  tree and the store, as for the mr_* (step 5 re-marks the data assets `gazetteer:download: false`)."""
+  out, _ = synthetic_collection(tmp_path)
+  script = (ROOT / "scripts" / "publish_collections.sh").read_text()
+  line = next(l for l in script.splitlines() if l.startswith("is_reference()"))
+  assert subprocess.run(["bash", "-c", f'{line}\nis_reference "$1"', "_", str(out)]).returncode == 1
+
+
+@pytest.mark.tippecanoe
+@pytest.mark.skipif(not shutil.which("tippecanoe"), reason="tippecanoe not installed")
+def test_fao_high_seas_builds_its_own_pmtiles(tmp_path, monkeypatch):
+  out = build_synthetic(tmp_path, monkeypatch, HS)
+  assert sorted(p.name for p in out.iterdir()) == ["AGENTS.md", "README.md", "collection.json", "places.parquet",
+                                                   "places.pmtiles", "provenance.json", "styles"]
+  coll = json.loads((out / "collection.json").read_text())
+  assert coll["gazetteer:download"] is False and "gazetteer:reference" not in coll
+  assert coll["pmtiles:layers"] == ["fao_high_seas"] and "pmtiles:max_zoom" in coll
+  assert check_pmtiles(out / "places.pmtiles", "fao_high_seas") == []            # layer name and attribution metadata
+
+
+# reference / display: no files of ours, drawn by another collection (fao_high_seas until 2026-12-22) ---------------------
+
+def build_synthetic(tmp_path, monkeypatch, cfg=HS_DISPLAY):
   synthetic_inputs(tmp_path / "in")
   monkeypatch.setattr(pipeline, "fetch_source", lambda src, cache, delay=0.5, s=None: derive.fetch_derive(src, dirs=[tmp_path / "in"]))
-  pipeline.build_layer(HS, tmp_path / "staging", tmp_path / "cache")
-  return tmp_path / "staging" / "fao_high_seas"
+  pipeline.build_layer(cfg, tmp_path / "staging", tmp_path / "cache")
+  return tmp_path / "staging" / cfg["slug"]
 
 
 def test_a_display_collection_builds_with_no_pmtiles_and_is_marked_reference(tmp_path, monkeypatch):
@@ -391,10 +478,7 @@ def test_the_readme_and_agents_files_tell_outside_agents_how_to_draw_a_display_c
 
 
 def test_the_layers_json_row_of_a_display_collection(tmp_path, monkeypatch):
-  import importlib.util
-  spec = importlib.util.spec_from_file_location("build_layers_json", ROOT / "scripts" / "build_layers_json.py")
-  bl = importlib.util.module_from_spec(spec)
-  spec.loader.exec_module(bl)
+  bl = load_layers_json_builder()
   coll = json.loads((build_synthetic(tmp_path, monkeypatch) / "collection.json").read_text())
   assert bl.is_map_layer(coll)
   row = bl.layer_row(coll)
@@ -419,7 +503,9 @@ def test_publish_script_refuses_the_data_files_of_a_display_collection(tmp_path,
 
 
 def test_is_reference_covers_reference_and_display_only():
-  assert stac.is_reference(HS) and stac.is_reference(CFGS["mr_eez"]) and not stac.is_reference(FAO)
+  # mr_* left the reference tier on 2026-12-20 and fao_high_seas left `display` on 2026-12-22 (both `download: false`)
+  assert stac.is_reference(HS_DISPLAY) and stac.is_reference({**CFGS["mr_eez"], "reference": {"tiles": "https://t/{z}/{x}/{y}.png"}})
+  assert not stac.is_reference(HS) and not stac.is_reference(CFGS["mr_eez"]) and not stac.is_reference(FAO)
 
 
 # staged outputs (skipped unless built) ----------------------------------------------------------------------------------
@@ -442,3 +528,15 @@ def test_staged_fao_high_seas():
   assert set(t.column("high_seas_id").to_pylist()) == {"MRGID:63203"}
   assert all(f"FAO:{i.split(':')[1]}" == f for i, f in zip(ids, t.column("fao_id").to_pylist()))
   assert check_parquet(STAGING / "fao_high_seas" / "places.parquet", HS) == []
+
+
+def test_staged_fao_high_seas_collection_json_is_download_false_with_data_assets():
+  cj = STAGING / "fao_high_seas" / "collection.json"
+  if not cj.exists():
+    pytest.skip("not staged")
+  coll = json.loads(cj.read_text())
+  if "gazetteer:reference" in coll:
+    pytest.skip("staged before 2026-12-22 as a display collection: rebuild it")
+  assert coll["gazetteer:download"] is False and "gazetteer:display" not in coll
+  assert {"places", "places-tiles"} <= set(coll["assets"]) and coll["pmtiles:layers"] == ["fao_high_seas"]
+  assert (STAGING / "fao_high_seas" / "places.pmtiles").exists()

@@ -1,8 +1,8 @@
 // the pure parts of the prerendered link-preview shells (scripts/shell-lib.mjs, scripts/prerender-shells.mjs)
 import { describe, expect, it } from 'vitest'
 import {
-  authorityName, baseOfIndex, chooseIds, creditOf, esc, geoBox, jsonScript, layerDescription, layerJsonLd, pageUrl, placeDescription,
-  placeJsonLd, placeTitle, renderShell, shellFolder, splitIds,
+  authorityName, baseOfIndex, chooseIds, computedIds, creditOf, esc, geoBox, jsonScript, layerDescription, layerJsonLd, pageUrl, placeDescription,
+  layerShells, legacyIdOf, placeJsonLd, placeTitle, renderShell, requireSanctuaries, shellFolder, shellPages, splitIds,
 } from '../../scripts/shell-lib.mjs'
 import { matchRoute } from './helpers'
 
@@ -34,7 +34,7 @@ describe('titles and descriptions', () => {
   it('describes a place with its layer title, authority, kind and area', () => {
     expect(placeDescription(place, layer)).toBe(
       'Channel Islands National Marine Sanctuary (NMS:CINMS) is a protected area (4,295 km²) in National Marine Sanctuaries (NMS codes), '
-      + 'from NOAA Office of National Marine Sanctuaries. Its boundary, indicators, species and the layers that cover it, in the Ocean Metrics marine gazetteer.')
+      + 'from NOAA Office of National Marine Sanctuaries. Its boundary, metrics, species and the layers that cover it, in the Ocean Metrics marine gazetteer.')
   })
 
   it('says "an" before a vowel, and copes with no layer, no area and no authority', () => {
@@ -121,8 +121,79 @@ describe('the shell', () => {
 
 describe('which places', () => {
   const ix = ['NMS:A', 'MPAINV:1', 'NMS:B', 'NMS:A']
+  // the index in the three states of the rollout: the long ids of noaa_sanctuaries 1.x, then both code forms, then ONMS alone
+  const LONG = ['ONMS:a-national-marine-sanctuary', 'ONMS:b-national-marine-sanctuary:unit-1']
+  const TODAY = [...LONG, 'NMS:A', 'NMS:B', 'MPAINV:1'], STAGE1 = ['ONMS:A', 'ONMS:B', 'NMS:A', 'NMS:B', 'MPAINV:1'], CUT = ['ONMS:A', 'ONMS:B', 'MPAINV:1']
+
   it('takes the NMS: sanctuaries, then the extra ids, once each', () => {
     expect(chooseIds(ix, ['MPAINV:1', 'NMS:B'])).toEqual(['NMS:A', 'NMS:B', 'MPAINV:1'])
+  })
+  it('today: the NMS:<CODE> pages; the long ids of noaa_sanctuaries are not prerendered', () => {
+    expect(chooseIds(TODAY, [])).toEqual(['NMS:A', 'NMS:B'])
+  })
+  it('stage 1: the ONMS:<CODE> pages and the NMS:<CODE> pages, each because the index holds it', () => {
+    expect(chooseIds(STAGE1, [])).toEqual(['ONMS:A', 'ONMS:B', 'NMS:A', 'NMS:B'])
+  })
+  it('after the cut: the ONMS:<CODE> pages alone', () => {
+    expect(chooseIds(CUT, ['MPAINV:1'])).toEqual(['ONMS:A', 'ONMS:B', 'MPAINV:1'])
+  })
+  it('the guard accepts either set of sanctuaries and refuses an index with neither', () => {
+    for (const ok of [TODAY, STAGE1, CUT]) expect(() => requireSanctuaries(ok, 'https://g/')).not.toThrow()
+    expect(() => requireSanctuaries([...LONG, 'MPAINV:1'], 'https://g/')).toThrow('no sanctuary (ONMS:<CODE> or NMS:<CODE>) in the index at https://g/: refusing to publish without the sanctuaries')
+    expect(() => requireSanctuaries([], 'https://g/')).toThrow(/refusing to publish/)
+  })
+  it('every place with computed metrics or statistics that the index holds, after the sanctuaries, each once (PLC-05)', () => {
+    expect(chooseIds(CUT, [], { computed: ['MRGID:1', 'ONMS:A', 'NOT:IN_INDEX'] }).slice(0, 3)).toEqual(['ONMS:A', 'ONMS:B'])
+    expect(chooseIds([...CUT, 'MRGID:1'], ['X:9'], { computed: ['MRGID:1', 'ONMS:A'] })).toEqual(['ONMS:A', 'ONMS:B', 'MRGID:1', 'X:9'])
+    expect(() => chooseIds([...CUT, 'MRGID:1'], [], { computed: ['MRGID:1'], limit: 2 })).toThrow('3 places to render is more than --limit 2')
+  })
+  it('the computed places: a coverage row with a value, or a place of the statistics collection', () => {
+    const rows = [{ place_id: 'A', last_value: 1 }, { place_id: 'B', last_value: null }, { place_id: 'A', last_value: 2 }, { place_id: 'C', last_value: 0 }]
+    expect(computedIds(rows, { summaries: { 'erddap-places:place_id': ['D', 'A'] } })).toEqual(['A', 'C', 'D'])
+    expect(computedIds([], null)).toEqual([])
+  })
+  it('the old id of a sanctuary is its code under the old prefix; no other id has one', () => {
+    expect(legacyIdOf('ONMS:FKNMS')).toBe('NMS:FKNMS')
+    for (const id of ['NMS:FKNMS', 'ONMS:florida-keys-national-marine-sanctuary', 'MPAINV:1', '']) expect(legacyIdOf(id), id).toBeNull()
+  })
+  it('today: each NMS:<CODE> folder is its own page', () => {
+    expect(shellPages(chooseIds(TODAY, []), TODAY)).toEqual([{ folder: 'NMS:A', id: 'NMS:A' }, { folder: 'NMS:B', id: 'NMS:B' }])
+  })
+  it('stage 1: the old path of a sanctuary is the shell of its new page, the canonical of both', () => {
+    expect(shellPages(chooseIds(STAGE1, []), STAGE1)).toEqual([
+      { folder: 'ONMS:A', id: 'ONMS:A' }, { folder: 'NMS:A', id: 'ONMS:A' }, { folder: 'ONMS:B', id: 'ONMS:B' }, { folder: 'NMS:B', id: 'ONMS:B' },
+    ])
+  })
+  it('after the cut: the 18 old paths are still written, from the new places alone', () => {
+    expect(shellPages(chooseIds(CUT, ['MPAINV:1']), CUT)).toEqual([
+      { folder: 'ONMS:A', id: 'ONMS:A' }, { folder: 'NMS:A', id: 'ONMS:A' }, { folder: 'ONMS:B', id: 'ONMS:B' }, { folder: 'NMS:B', id: 'ONMS:B' },
+      { folder: 'MPAINV:1', id: 'MPAINV:1' },
+    ])
+  })
+  it('an old id asked for with --ids is the shell of its new page; an id the index does not hold stays itself, to be skipped with a warning', () => {
+    expect(shellPages(['NMS:A', 'X:9'], CUT)).toEqual([{ folder: 'NMS:A', id: 'ONMS:A' }, { folder: 'X:9', id: 'X:9' }])
+  })
+  it('regression: a long id of noaa_sanctuaries 1.x gets no old path and no page of its own', () => {
+    expect(shellPages(chooseIds(TODAY, []), TODAY).some((p) => /national-marine-sanctuary/.test(p.folder + p.id))).toBe(false)
+    expect(shellPages([LONG[0]], TODAY)).toEqual([{ folder: LONG[0], id: LONG[0] }])   // only when asked for by --ids
+  })
+  it('the old path of a shell carries the canonical, og:url and JSON-LD url of the new page', () => {
+    const [, old] = shellPages(['ONMS:A'], CUT)
+    const url = pageUrl('https://oceanmetrics.io', '/places/', `p/${old.id}/`)
+    const out = renderShell(INDEX, { title: placeTitle('A'), description: 'd', url, image: 'i', jsonld: placeJsonLd({ place_id: old.id, name: 'A', bbox: null }, url) })
+    expect(old.folder).toBe('NMS:A')
+    expect(out).toContain('<link rel="canonical" href="https://oceanmetrics.io/places/p/ONMS:A/" />')
+    expect(out).toContain('<meta property="og:url" content="https://oceanmetrics.io/places/p/ONMS:A/" />')
+    expect(out).not.toContain('p/NMS:A')
+    expect(out).toContain('<script type="module"')   // it loads the app, which opens the canonical place
+  })
+  it('the layer shells: one per layer, and the old slug of the sanctuaries once the manifest lists the new one alone', () => {
+    expect(layerShells(['places', 'mr_eez'])).toEqual([{ folder: 'places', slug: 'places' }, { folder: 'mr_eez', slug: 'mr_eez' }])
+    expect(layerShells(['noaa_sanctuaries', 'places']).map((s) => s.folder)).toEqual(['noaa_sanctuaries', 'places'])
+    expect(layerShells(['noaa_sanctuaries', 'places']).every((s) => s.folder === s.slug)).toBe(true)
+    expect(layerShells(['noaa_sanctuaries', 'mr_eez'])).toEqual([
+      { folder: 'noaa_sanctuaries', slug: 'noaa_sanctuaries' }, { folder: 'mr_eez', slug: 'mr_eez' }, { folder: 'places', slug: 'noaa_sanctuaries' },
+    ])
   })
   it('refuses a list over the limit rather than cutting it', () => {
     expect(() => chooseIds(ix, ['X:1'], { limit: 2 })).toThrow(/--limit 2/)

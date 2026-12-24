@@ -16,7 +16,7 @@ from .bbox import geometries_bbox
 from .config import source_setting
 from .fetch import SourceResult
 from .calcofi import clean_simple_geometry
-from .geom import clean_geometry
+from .geom import clean_geometry, rings_counterclockwise
 from .ids import build_place_ids, check_place_ids, suffix_duplicates
 from .mixed import clean_mixed_geometry, morton_order
 from .lines import clean_multiline_geometry
@@ -78,6 +78,11 @@ def build_rows(cfg: dict, results: list[SourceResult], version: str | None = Non
 
   each row dict holds the common columns, `component` (when configured), the natives under their column
   names and `_geom` (clean shapely MultiPolygon). features with no usable polygon are dropped and reported.
+
+  a feature that carries `wkb` (the bytes of a geometry built before, e.g. onms_gis_page for a file that did not
+  change) is not cleaned again: its `geometry` is those bytes parsed, and the row keeps them as `_wkb`, which
+  `to_table` writes as they are. cleaning would re-derive the outline (ring order, a vertex here and there), and
+  what is keyed on the exact outline downstream (cached statistics) would be computed again for nothing.
   """
   maps = cfg.get("maps") or {}
   events_cfg = (cfg.get("status") or {}).get("events")
@@ -98,24 +103,28 @@ def build_rows(cfg: dict, results: list[SourceResult], version: str | None = Non
     keep = []
     dropped += res.extra.get("dropped") or []
     for ft in res.features:
-      g = (clean_mixed_geometry(ft["geometry"]) if cfg.get("mixed_geometry")
+      g = (ft["geometry"] if ft.get("wkb") is not None
+           else clean_mixed_geometry(ft["geometry"]) if cfg.get("mixed_geometry")
            else clean_geometry(ft["geometry"]) if gtype == "MultiPolygon"
            else clean_multiline_geometry(ft["geometry"]) if gtype == "MultiLineString"
            else clean_simple_geometry(ft["geometry"], gtype))
       if g is None:
-        dropped.append(f"{res.source_url}: dropped feature with no polygon (attributes: "
+        dropped.append(f"{ft.get('source_url') or res.source_url}: dropped feature with no polygon (attributes: "
                        f"{ {k: v for k, v in ft['properties'].items() if v not in (None, '')} })")
         continue
-      keep.append((ft["properties"], g))
-    attrs = [p for p, _ in keep]
+      keep.append((ft, g))
+    attrs = [ft["properties"] for ft, _ in keep]
     pid_cfg = source_setting(cfg, src_cfg, "place_id")
     ids = build_place_ids(pid_cfg, attrs, maps)
     check_place_ids(ids, pid_cfg["pattern"])
     if events:
       unmatched_events(events, attrs, events_key)
     ftypes = {f["name"]: f["type"] for f in res.fields}
-    for (props, g), pid in zip(keep, ids):
-      st = resolve_status(cfg["status"], props, res.data_last_edit, events, events_key, res.retrieved)
+    for (ft, g), pid in zip(keep, ids):
+      props = ft["properties"]
+      # a source made of one file per place (onms_gis_page) gives each feature its own url and edit date
+      url, edit = ft.get("source_url") or res.source_url, ft.get("data_last_edit") or res.data_last_edit
+      st = resolve_status(cfg["status"], props, edit, events, events_key, res.retrieved)
       row = {
         "place_id": pid, "authority": cfg["authority"],
         "source_id": render(source_setting(cfg, src_cfg, "source_id"), props, maps),
@@ -124,12 +133,14 @@ def build_rows(cfg: dict, results: list[SourceResult], version: str | None = Non
         "status": st[0], "status_source": st[1], "status_date": st[2],
         "status_upstream": upstream_status(cfg["status"], props),
         "status_history": history_json(row_events(props, events, events_key)),
-        "source_url": res.source_url,
-        "source_date": _iso_day(res.data_last_edit) or _iso_day(res.retrieved),
+        "source_url": url,
+        "source_date": _iso_day(edit) or _iso_day(res.retrieved),
         "retrieved": dt.datetime.fromisoformat(res.retrieved.replace("Z", "+00:00")),
         "version": version, "license": cfg["license"], "attribution": " ".join(cfg["attribution"].split()),
         "_geom": g,
       }
+      if ft.get("wkb") is not None:
+        row["_wkb"] = ft["wkb"]
       if src_cfg.get("component"):
         row["component"] = src_cfg["component"]
       for nat, col in names.items():
@@ -153,7 +164,8 @@ def build_rows(cfg: dict, results: list[SourceResult], version: str | None = Non
 
 
 def to_table(rows: list[dict], fields: list[dict]) -> pa.Table:
-  """rows -> Arrow table: common columns, component, natives, bbox struct, WKB geometry (last)."""
+  """rows -> Arrow table: common columns, component, natives, bbox struct, WKB geometry (last). a row's `_wkb` (a
+  geometry carried from an earlier build, see build_rows) is written byte for byte instead of its `_geom` encoded."""
   has_component = any("component" in r for r in rows)
   cols, arrays = [], []
 
@@ -172,7 +184,8 @@ def to_table(rows: list[dict], fields: list[dict]) -> pa.Table:
   cols.append("bbox")
   arrays.append(pa.StructArray.from_arrays([pa.array(b[:, i]) for i in range(4)], fields=list(BBOX)))
   cols.append("geometry")
-  arrays.append(pa.array(shapely.to_wkb(geoms, output_dimension=2, byte_order=1), type=pa.binary()))
+  wkb = shapely.to_wkb(geoms, output_dimension=2, byte_order=1)
+  arrays.append(pa.array([r.get("_wkb") or w for r, w in zip(rows, wkb)], type=pa.binary()))
   return pa.Table.from_arrays(arrays, names=cols)
 
 
@@ -180,12 +193,16 @@ def geo_metadata(table: pa.Table) -> dict:
   """GeoParquet 1.1 `geo` metadata for the table: WKB (the geom_type column: MultiPolygon, Point or LineString) in EPSG:4326 with the bbox covering.
 
   the file bbox crosses +/-180 (west > east) for a layer with places cut there (`bbox.geometries_bbox`), while the
-  per-row bbox covering stays plain min/max for xmin <= x <= xmax filters."""
+  per-row bbox covering stays plain min/max for xmin <= x <= xmax filters. `orientation: counterclockwise` is stated
+  only when it is true of every ring: `clean_geometry` winds them so, but a geometry carried byte for byte from another
+  build (build_rows, `wkb`) keeps its own winding (the PMNM row of `places` 2.0.0 has clockwise shells)."""
   types = sorted(set(table.column("geom_type").to_pylist())) or ["MultiPolygon"]
-  bbox = geometries_bbox(shapely.from_wkb([w for w in table.column("geometry").to_pylist() if w is not None]))
+  geoms = shapely.from_wkb([w for w in table.column("geometry").to_pylist() if w is not None])
+  bbox = geometries_bbox(geoms)
+  ccw = types == ["MultiPolygon"] and rings_counterclockwise(geoms)
   return {"version": "1.1.0", "primary_column": "geometry", "columns": {"geometry": {
     "encoding": "WKB", "geometry_types": types, "crs": pyproj.CRS.from_epsg(4326).to_json_dict(),
-    "edges": "planar", **({"orientation": "counterclockwise"} if types == ["MultiPolygon"] else {}),
+    "edges": "planar", **({"orientation": "counterclockwise"} if ccw else {}),
     "bbox": bbox,
     "covering": {"bbox": {k: ["bbox", k] for k in ("xmin", "ymin", "xmax", "ymax")}}}}}
 

@@ -135,6 +135,11 @@ def build_collection(cfg: dict, table: pa.Table, geo: dict, provenance: dict, di
     asset("places", "places.parquet", "application/vnd.apache.parquet", ["data"]),
     asset("places-tiles", "places.pmtiles", "application/vnd.pmtiles", ["visual"], f"{slug} (vector tiles)"),
   ]
+  if not offers_files(cfg):
+    # `download: false`: the files stay in the catalog (portolan and the apps read them through layers.json) but no
+    # human-facing page lists them as downloads: each data asset says so, and the README and AGENTS.md name no file URL
+    for _, a in data:
+      a["gazetteer:download"] = False
   assets = dict(data + [
     asset("styles/default", "styles/default.json", "application/vnd.mapbox.style+json", ["style", "default"], "Default"),
     asset("provenance", "provenance.json", "application/json", ["metadata"], "Source provenance and change-detection record"),
@@ -160,9 +165,29 @@ def build_collection(cfg: dict, table: pa.Table, geo: dict, provenance: dict, di
     **({"citation": " ".join(cfg["citation"].split())} if cfg.get("citation") else {}),
     **layer_status_fields(cfg),
     **access_fields(cfg),
+    **download_fields(cfg),
     **ref,
     "assets": assets,
   }
+
+
+def offers_files(cfg: dict) -> bool:
+  """False for a collection with config `download: false`: built and published like any vector collection, read by the
+  apps in code, but its parquet and PMTiles are not offered to people (no link to them in a page, README or listing)."""
+  return cfg.get("download", True) is not False
+
+
+def download_fields(cfg: dict) -> dict:
+  """{'gazetteer:download': False} for a `download: false` collection, {} otherwise (an absent key means files offered)."""
+  return {} if offers_files(cfg) else {"gazetteer:download": False}
+
+
+def no_download_line(cfg: dict) -> str:
+  """the one line that replaces a file link on a README / AGENTS.md of a `download: false` collection."""
+  link = source_link(cfg)
+  page = cfg.get("source_page") or link["href"]
+  return (f"Data from {link['title']} ({link['href']}); the files are available from the publisher ({page}). "
+          f"Ocean Metrics apps read this layer in code; the files are not offered for download here.")
 
 
 def source_link(cfg: dict) -> dict:
@@ -205,6 +230,65 @@ def access_fields(cfg: dict) -> dict:
   return {"gazetteer:access": cfg.get("access") or "public"}
 
 
+def semver(v: str) -> tuple[int, ...]:
+  return tuple(int(x) for x in str(v).split("."))
+
+
+def changes_text(cfg: dict, version: str) -> str:
+  """the README "Changes" list. a config's `changes` ({version: note}, written with the change that bumps `version`)
+  gives the notes up to the built version, newest first; a build at a version with no note of its own (the sync's patch
+  bumps) leads with a plain rebuild line. a config without `changes` keeps the single "first release" line."""
+  notes = {str(v): " ".join(str(n).split()) for v, n in (cfg.get("changes") or {}).items()}
+  if not notes:
+    return f"- **{version}**: first release."
+  lines = [] if version in notes else [f"- **{version}**: rebuilt from the source (see Sources and provenance)."]
+  lines += [f"- **{v}**: {notes[v]}" for v in sorted(notes, key=semver, reverse=True) if semver(v) <= semver(version)]
+  return "\n".join(lines)
+
+
+def refresh_rule(cfg: dict) -> str:
+  """what makes the sync re-fetch the collection, for the README: by the kind of its first source."""
+  kind = (cfg.get("sources") or [{}])[0].get("kind")
+  if kind == "onms_gis_page":
+    rule = "re-fetched only when the page's list of zip links or a zip's HTTP validators (ETag, Last-Modified, size) changed"
+    if cfg.get("rebuild") == "on_request":
+      rule += ("; and then only by a run that names it: the monthly area check (`.github/workflows/area-check.yml`) "
+               "compares each zip with the published row and opens an issue for a boundary change of more than 1 %")
+    return rule
+  return "re-fetched only when the source's `editingInfo.dataLastEditDate` or record count changed"
+
+
+def files_text(provenance: dict) -> str:
+  """a README table of the files of a source made of one download per place (provenance `files`, e.g. onms_gis_page),
+  with how each row's geometry was made (carried from an earlier build or rebuilt from the file) and, below it, the
+  rows that were simplified and by how much; '' when no source has any file."""
+  files = [f for s in provenance["sources"] for f in s.get("files") or []]
+  if not files:
+    return ""
+  n = lambda v: f"{v:,}" if isinstance(v, int) else "-"
+  how = lambda f: (f"carried from {f['geometry_from']}" if f.get("geometry") == "carried" and f.get("geometry_from")
+                   else f.get("geometry") or "-")
+  rows = [f"| {f.get('code') or '-'} | [{f['file']}]({f['url']}) | {(f.get('date') or '')[:10] or '-'} | {f.get('shp_date') or '-'} | "
+          f"{f.get('polygons', '-')} | {n(f.get('source_vertices'))} | {n(f.get('vertices'))} | {how(f)} | "
+          f"`{(f.get('sha256') or '')[:16]}...` | `{(f.get('wkb_sha256') or '')[:16]}...` |" for f in files]
+  out = ("\nOne file per place. File date is the row's `source_date`: the download's HTTP Last-Modified, else the shapefile "
+         "date (the newest date inside the zip's shapefile). A place whose zip is the file its geometry was last built "
+         "from keeps that geometry byte for byte (carried); any other is built from the shapefile (rebuilt).\n\n"
+         "| Code | File | File date | Shapefile date | Polygons | Vertices in the file | Vertices in the row | Geometry | "
+         "Checksum (sha-256 of the zip, `source_sha256`) | Checksum (sha-256 of the row's WKB) |\n"
+         "|---|---|---|---|---|---|---|---|---|---|\n" + "\n".join(rows) + "\n")
+  simplified = [f for f in files if f.get("simplified_deg")]
+  if simplified:
+    out += "\nSimplified (topology preserved: no part or hole is lost; `simplified_deg` on the row, null on every other):\n\n"
+    for f in simplified:
+      area = (f", area {f['source_area_km2']:,.2f} -> {f['area_km2']:,.2f} km2 on the spheroid "
+              f"({(f['area_km2'] - f['source_area_km2']) / f['source_area_km2']:+.3%})" if f.get("source_area_km2") else "")
+      out += (f"- **{f.get('code')}**: tolerance {f['simplified_deg']:g} degrees (about {f['simplified_deg'] * 111_320:,.0f} m), "
+              f"{n(f.get('source_vertices'))} vertices in NOAA's file -> {n(f.get('vertices'))} in the row{area}. "
+              f"NOAA's full-resolution boundary is the file itself.\n")
+  return out
+
+
 def readme(cfg: dict, table: pa.Table, provenance: dict, collection: dict, version: str) -> str:
   slug = cfg["slug"]
   rows = [f"| {c['name']} | {c['type']} | {c['description']} |" for c in collection["table:columns"]]
@@ -231,6 +315,8 @@ def readme(cfg: dict, table: pa.Table, provenance: dict, collection: dict, versi
     overlay += f"\n## Layer status\n\n**{st['value'].replace('_', ' ')} {st['date']}** ({st['source']}).\n\n{events}\n"
   ref = is_reference(cfg)
   link = source_link(cfg)
+  files_section = ("" if not offers_files(cfg) else
+                   f"## Files\n\n| File | Size | Checksum |\n|---|---|---|\n{chr(10).join(files)}\n\n")
   if ref and cfg.get("display"):
     what = (f"`{slug}` v{version}, {table.num_rows} features: a **derived reference collection**. It is computed from a "
             f"collection whose publisher asked that its products not be republished, so there is no parquet or PMTiles "
@@ -240,6 +326,16 @@ def readme(cfg: dict, table: pa.Table, provenance: dict, collection: dict, versi
     what = (f"`{slug}` v{version}, {table.num_rows} features: a **reference collection**. The publisher asked that its "
             f"products not be republished, so there is no parquet or PMTiles copy here; this folder holds metadata only")
     quick = reference_quick_start(cfg)
+  elif not offers_files(cfg):
+    what = f"`{slug}` v{version}, {table.num_rows} features. {no_download_line(cfg)}"
+    quick = f"""Search it in the gazetteer index (names, ids, extents, areas and links back):
+
+```sql
+SELECT place_id, source_id, name, area_km2, url
+FROM read_parquet('https://storage.oceanmetrics.io/gazetteer/index/places_index.parquet')
+WHERE collection = '{slug}'
+ORDER BY name;
+```"""
   else:
     what = (f"`{slug}` v{version}, {table.num_rows} features, GeoParquet 1.1 (`places.parquet`) and PMTiles "
             f"(`places.pmtiles`, layer `{slug}`)")
@@ -258,14 +354,14 @@ ORDER BY place_id;
 - **Source**: [{link['title']}]({link['href']}){place_link}
 - **Licence**: {cfg['license']} - {' '.join(cfg.get('license_note', '').split())} {cfg['license_url']}
 - **Attribution**: {' '.join(cfg['attribution'].split())}
-- **Refresh**: {cfg.get('cadence', 'weekly')}, by `.github/workflows/sync.yml` (re-fetched only when the source's `editingInfo.dataLastEditDate` or record count changed)
+- **Refresh**: {cfg.get('cadence', 'weekly')}, by `.github/workflows/sync.yml` ({refresh_rule(cfg)})
 {overlay}
 ## Sources and provenance
 
 | Component | Source | Item | Data last edit | Retrieved | Records | Checksum (sha-256 of payload) |
 |---|---|---|---|---|---|---|
 {chr(10).join(srcs)}
-
+{files_text(provenance)}
 Machine-readable copy: [`provenance.json`](./provenance.json) (also in `collection.json` and the Parquet footer).
 
 ## Schema
@@ -277,19 +373,13 @@ Machine-readable copy: [`provenance.json`](./provenance.json) (also in `collecti
 Native attributes keep the source layer's names; a native name equal to a gazetteer column ignoring case
 (`NAME` vs `name`) is suffixed `_src`.
 
-## Files
-
-| File | Size | Checksum |
-|---|---|---|
-{chr(10).join(files)}
-
-## Quick start
+{files_section}## Quick start
 
 {quick}
 
 ## Changes
 
-- **{version}**: first release.
+{changes_text(cfg, version)}
 """
 
 
@@ -359,6 +449,30 @@ or redistribute its boundaries; link to the publisher ({source_link(cfg)['href']
 index `url` column).
 
 {reference_quick_start(cfg)}"""
+  if not offers_files(cfg):
+    return f"""# AGENTS.md - {cfg['title']}
+
+Guidance for AI agents and LLMs working with this collection.
+
+## Overview
+
+{' '.join(cfg['description'].split())}
+
+Licence {cfg['license']}; credit: {' '.join(cfg['attribution'].split())}
+
+## Data
+
+{no_download_line(cfg)} Do not mirror or redistribute the files; link to the publisher and each place's own page (the
+index `url` column).
+
+## Find a place
+
+```sql
+SELECT place_id, source_id, name, area_km2, url
+FROM read_parquet('https://storage.oceanmetrics.io/gazetteer/index/places_index.parquet')
+WHERE collection = '{slug}' AND name ILIKE '%california%';
+```
+"""
   return f"""# AGENTS.md - {cfg['title']}
 
 Guidance for AI agents and LLMs working with this collection.

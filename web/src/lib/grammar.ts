@@ -1,9 +1,19 @@
 // the shared URL grammar (plan §7), the same as CalCOFI explore:
-//   ?layers=slug[:colour][:opacity][:width],…   draw order, first on top; `layers=off` = none
+//   ?layers=slug,…                               draw order, first on top; `layers=off` = none. an old link's
+//                                                `slug[:colour][:opacity][:width]` is still read (colour 6 hex digits
+//                                                without `#`, a leading `#` accepted; opacity 0..1; width 0.5..4 px) and
+//                                                moved into `ovs=` (style/styleQuery.ts); nothing writes those fields now
+//   &ovs=<styles>                                how each layer's places are coloured: the Atlas's own key and value,
+//                                                `@oceanmetrics/places/style`'s grammar (`[v1;]slug:token,…;…`), read
+//                                                by the lazy style chunk (lib/style/), carried here as written
 //   &place=<place_id>
 //   &proj=mercator                               the map projection; absent = globe (the default)
 //   &layer=<kind>:<id>[:<variable>]               the layer under the map (@oceanmetrics/map's slot key, e.g.
-//                                                grid:jplMURSST41mday:sst); absent = none
+//                                                grid:jplMURSST41mday:sst, cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:so);
+//                                                absent = none
+//   &lvl=<metres>                                the level a Copernicus Marine 3-D layer is drawn at, metres down (the listed
+//                                                one nearest); absent = its top level. the Dashboards Map's name too (its
+//                                                `depth=` is another thing). read by map/cmems.ts (a lazy chunk), not here
 //   &t=<period>                                  the period the layer is drawn at: 2024, 2024-07 or 2024-07-15; absent =
 //                                                the dataset's latest. the same `t` as the indicators app's hash
 //   &eov=<group>                                 the Species section's EOV chip: one of the seven groups of the OBIS release's
@@ -11,8 +21,13 @@
 //                                                seaTurtles); absent = all
 //   &taxon=<name>                                the Species section's taxon box: a WoRMS name as typed ("Cetacea"); the page
 //                                                resolves it to the subtree; absent = no taxon
-// colour = 6 hex digits without `#` (a leading `#` is accepted), opacity 0..1 (2 dp), width 0.5..4 px (0.5 steps).
+//   &src=<source>                                where a layer added from a URL is read (web 0.10.2): the ERDDAP server of a
+//                                                `grid:` layer (https://coastwatch.pfeg.noaa.gov/erddap) or the Copernicus Marine
+//                                                product of a `cmems:` layer (GLOBAL_MULTIYEAR_PHY_001_030); absent = the
+//                                                gazetteer's own catalog, as before. read by the lazy map/urlLayer.ts, not here
+import { PAL_PARAM, parseLayerParam, parsePal, parsePeriod, parseSrc, SRC_PARAM } from '@oceanmetrics/map/layers'
 
+/** a layer of `layers=`; the colour, opacity and width are an old link's (read, never written by the app) */
 export interface LayerSel {
   slug   : string
   colour : string | null
@@ -33,6 +48,8 @@ export interface ViewState {
   eov   : string | null
   /** the Species section's taxon, a WoRMS name as typed; null = none */
   taxon : string | null
+  /** the layers' styles, `ovs=` as written (`parseOvs`); null = every layer in its default style */
+  ovs   : string | null
 }
 
 export type Projection = 'globe' | 'mercator'
@@ -71,16 +88,10 @@ export function serializeLayers(ls: LayerSel[]): string {
   }).join(',')
 }
 
-const PERIOD = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/
-
-/** a period as `t=` takes it (a year, a month or a day), else null */
-export const parsePeriod = (v: string | null | undefined): string | null => (v && PERIOD.test(v.trim()) ? v.trim() : null)
-
-/** a slot key as `layer=` takes it: `<kind>:<id>[:<variable>]` with a known kind (`erddap:` is read as `grid:`), else null */
-export function parseLayerParam(v: string | null | undefined): string | null {
-  const m = /^(grid|cog|h3|erddap):([\w.-]+)(?::([\w.-]+))?$/.exec((v ?? '').trim())
-  return m ? `${m[1] === 'erddap' ? 'grid' : m[1]}:${m[2]}${m[3] ? `:${m[3]}` : ''}` : null
-}
+// the keys of the layer under the map (`layer=`, `t=`, `pal=`, `src=`, `lvl=`) are read by `@oceanmetrics/map/layers`' rules
+// since map 0.7.0 (moved from here with their tests, so the Atlas reads its links the same way); re-exported for this
+// site's modules
+export { parseLayerParam, parsePeriod }
 
 /** the seven EOV groups of the OBIS release's species lookup (`obis:species.eov.n` of the collection) */
 export const EOV_KEYS = ['fish', 'hardCorals', 'mangroves', 'marineMammals', 'seabirds', 'seagrasses', 'seaTurtles'] as const
@@ -97,18 +108,56 @@ export function parseTaxon(v: string | null | undefined): string | null {
   return x.length >= 2 && x.length <= 100 ? x : null
 }
 
+/** the most characters of `ovs=` carried (the Atlas's cap): a longer value is not read */
+export const OVS_MAX = 4000
+
+/** `ovs=` as carried: trimmed, at most `OVS_MAX` characters, else null. its grammar is read by the lazy style chunk */
+export function parseOvs(v: string | null | undefined): string | null {
+  const t = (v ?? '').trim()
+  return t && t.length <= OVS_MAX ? t : null
+}
+
 /** read the view from a query string (with or without the leading `?`). */
 export function parseView(search: string): ViewState {
   const p = new URLSearchParams(search)
   return {
     layers: parseLayers(p.get('layers')), place: p.get('place') || null, proj: p.get('proj') === 'mercator' ? 'mercator' : 'globe',
     layer : parseLayerParam(p.get('layer')), t: parsePeriod(p.get('t')), eov: parseEov(p.get('eov')), taxon: parseTaxon(p.get('taxon')),
+    ovs   : parseOvs(p.get('ovs')),
   }
 }
 
 /** view settings that follow the user from page to page (not part of a page's own state): the projection, and the
- * layer under the map at its period, so the same place in another layer opens on the same layer */
-export const CARRIED = ['proj', 'layer', 't'] as const
+ * layer under the map at its period, depth and palette, so the same place in another layer opens on the same layer */
+export const CARRIED = ['proj', 'layer', 't', 'lvl', 'pal', 'src'] as const
+
+// ---- the palette of the layer under the map (`pal=`, web 0.9.4) ----
+
+/** the query parameter of the palette chosen on the scale under the map (<om-ramp>; `@oceanmetrics/map` ramp ids) and its reading */
+export { PAL_PARAM, parsePal }
+
+/** the query with the palette set, or removed for the layer's own ('' or null) */
+export function withPal(search: string, id: string | null): string {
+  const p = new URLSearchParams(search)
+  const v = parsePal(id)
+  if (v) p.set(PAL_PARAM, v); else p.delete(PAL_PARAM)
+  const s = p.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',')
+  return s ? '?' + s : ''
+}
+
+// ---- the source of a layer added from a URL (`src=`, web 0.10.2) ----
+
+/** a source as `src=` takes it: an http(s) address (an ERDDAP server) or a product id (Copernicus Marine), else null */
+export { parseSrc, SRC_PARAM }
+
+/** the query with the layer's source set (null drops it), its address left readable */
+export function withSrc(search: string, src: string | null): string {
+  const p = new URLSearchParams(search)
+  const v = parseSrc(src)
+  if (v) p.set(SRC_PARAM, v); else p.delete(SRC_PARAM)
+  const s = p.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%2F/gi, '/')
+  return s ? '?' + s : ''
+}
 
 /**
  * add the carried settings of the current query to an in-app url that does not set them itself, so a page change
@@ -120,7 +169,9 @@ export function carryView(url: string, current: string): string {
   const [path, q = ''] = rest.split('?')
   const p = new URLSearchParams(q)
   let changed = false
-  for (const k of CARRIED) if (!p.has(k) && cur.has(k)) { p.set(k, cur.get(k)!); changed = true }
+  // a layer's source goes with that layer only: a url naming its own layer does not take the current one's
+  const own = p.has('layer')
+  for (const k of CARRIED) if (!p.has(k) && cur.has(k) && !(own && k === SRC_PARAM)) { p.set(k, cur.get(k)!); changed = true }
   if (!changed) return url
   const s = p.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%2F/gi, '/')
   return path + (s ? '?' + s : '') + (hash ? '#' + hash : '')
@@ -157,6 +208,11 @@ export function buildSearch(view: Partial<ViewState>, current = ''): string {
     const x = parseTaxon(view.taxon)
     if (x) p.set('taxon', x); else p.delete('taxon')
   }
-  const s = p.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',')
+  if ('ovs' in view) {
+    const o = parseOvs(view.ovs)
+    if (o) p.set('ovs', o); else p.delete('ovs')
+  }
+  // `;` separates the layers of `ovs=` (an id's own `;` is `%3B` in the value, so `%253B` here)
+  const s = p.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%3B/gi, ';')
   return s ? '?' + s : ''
 }

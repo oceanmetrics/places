@@ -1,5 +1,5 @@
 // pure helpers shared by the pages (kept free of the DOM and the map so they are unit-tested)
-import { isDerived, layerLabel, viaLayer, type DerivedPiece, type Layer } from '@oceanmetrics/places'
+import { isDerived, layerLabel, viaLayer, type DerivedPiece, type Layer, type PlaceFeature } from '@oceanmetrics/places'
 import { store } from './storage'
 
 export const DEFAULT_BASE = store('gazetteer/')
@@ -62,6 +62,8 @@ export function fmtLonLat(c: [number, number] | null | undefined): string {
 }
 
 export const placePath = (id: string) => '/p/' + encodeURIComponent(id).replace(/%3A/gi, ':')
+/** a place's page on this site as a full url (the bar's suggestions): the app's path, `base=` kept for a staging gazetteer */
+export const placeHref = (id: string, base: string, origin: string) => new URL(withBase(placePath(id), base), origin).href
 export const layerPath = (slug: string) => '/l/' + encodeURIComponent(slug)
 
 // URLs ----
@@ -88,18 +90,14 @@ export const effectiveDark = (choice: string | null | undefined, osDark: boolean
   choice === 'dark' ? true : choice === 'light' ? false : osDark
 
 // grouping and formatting ----
-/** layers grouped by authority (sorted, "Other" last), each group sorted by title. */
-export function groupByAuthority(layers: Layer[]): Array<{ authority: string; layers: Layer[] }> {
-  const m = new Map<string, Layer[]>()
-  for (const l of layers) {
-    const k = l.authority?.trim() || 'Other'
-    if (!m.has(k)) m.set(k, [])
-    m.get(k)!.push(l)
-  }
-  return [...m.entries()]
-    .sort(([a], [b]) => (a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b)))
-    .map(([authority, ls]) => ({ authority, layers: ls.slice().sort((a, b) => a.title.localeCompare(b.title)) }))
+/** "12 of 340 places", "3 places", "1 place" (the place search's count) */
+export function countLine(shown: number, total: number): string {
+  const word = `place${total === 1 ? '' : 's'}`
+  return shown < total ? `${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} ${word}` : `${total.toLocaleString('en-US')} ${word}`
 }
+
+/** how many more hits a "more" press shows */
+export const MORE = 12
 
 export const fmtN = (n: number | null | undefined) => (n == null ? '–' : n.toLocaleString('en-US'))
 
@@ -108,7 +106,10 @@ export function fmtDate(d: string | null | undefined): string {
   return /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : d
 }
 
-/** the layer's own colour (fill, else line, else circle), for the swatch and the colour input. */
+/** the per-collection index file of a layer (the layer page's regions, the style's place list) */
+export const collectionIndexUrl = (base: string, slug: string) => `${base}index/collections/${encodeURIComponent(slug)}.parquet`
+
+/** the layer's own colour (fill, else line, else circle), for the layer list's swatch. */
 export function defaultColour(layer: Layer | undefined): string {
   const p = layer?.paint
   const c = p?.fill?.['fill-color'] ?? p?.line?.['line-color'] ?? p?.circle?.['circle-color']
@@ -214,6 +215,27 @@ export function sanitizeHtml(html: string): string {
 }
 
 // derived layers (layers.json kind "derived": pieces computed from a reference collection, drawn as another layer's features) ----
+// layers read in code but not offered as files (layers.json `download: false`, the Marine Regions mr_* since 2026-12-20) ----
+type Downloadable = object | undefined | null   // a manifest row; `download` is not in the client's Layer type yet
+
+/** true unless the layer's row says `download: false`: the apps read its PMTiles and parquet in code, but no page, menu or
+ *  credit may link to either file (the manifest's own `pmtiles` and `parquet` URLs stay for the map and the client). */
+export const offersFiles = (layer: Downloadable) => (layer as { download?: boolean } | undefined | null)?.download !== false
+
+/** the file links a page may show for a layer: the collection parquet and the PMTiles, each null when the layer is
+ *  `download: false` (or has none). the one rule every page uses, so none builds a file link of its own. */
+export function fileLinks(layer: Pick<Layer, 'pmtiles' | 'collection'> | undefined, base: string): { parquet: string | null; pmtiles: string | null } {
+  if (!layer || !offersFiles(layer)) return { parquet: null, pmtiles: null }
+  return { parquet: parquetUrl(base, layer.collection), pmtiles: layer.pmtiles || null }
+}
+
+/** the one line that takes the place of a file link on a `download: false` layer: where the data come from, and that the
+ *  files are the publisher's to give. */
+export function noFileLine(layer: { source_link?: { title?: string | null } | null; title?: string } | undefined): string {
+  const from = layer?.source_link?.title || layer?.title || 'the publisher'
+  return `Data from ${from}; the files are available from the publisher. This site draws and reads them in code and does not offer them as downloads.`
+}
+
 /** a layer with no copy of its geometry here: a raster (reference) layer or a derived one. */
 export const keepsGeometry = (layer: Pick<Layer, 'kind'> | undefined) => layer?.kind === 'raster' || layer?.kind === 'derived'
 
@@ -235,6 +257,26 @@ export function derivedLine(layer: Layer, layers: Layer[]): string {
     ? `Drawn by ${via}; the geometry of these places stays internal.`
     : `Not drawn: it is drawn by ${via}, which is not published yet.`
 }
+
+/**
+ * a derived place on its own page, drawn as the one `via` feature it stands for (its index row's `source_id`: FAOHS:47 was
+ * drawn as FAO:47 until fao_high_seas got tiles of its own, 2026-12-22): that feature's boundary under the derived place's id, name and collection, so the map highlights the
+ * one area and frames it, and the picture of the map is named for the place. the rest of the derived layer is not drawn
+ * (Ben 2026-12-22: the page showed every high seas area at once, none highlighted)
+ */
+export function derivedHighlight(via: PlaceFeature, place: { place_id: string; name?: string | null; collection: string }): PlaceFeature {
+  return { ...via, id: place.place_id, collection: place.collection, properties: { ...via.properties, place_id: place.place_id, name: place.name ?? via.properties?.name ?? place.place_id } }
+}
+
+/**
+ * can another app draw a place of this layer from its geometry (CalCOFI explore's `layers=`, the Atlas's boundaries)? not
+ * a layer whose geometry stays internal (a derived one) or is the publisher's own tiles (a raster one): those apps would
+ * open with nothing drawn. erddap-places and this site's own map are not asked: they draw it as this site does
+ */
+export const drawnElsewhere = (layer: Pick<Layer, 'kind'> | undefined): boolean => !!layer && !keepsGeometry(layer)
+
+/** the line in place of the links to CalCOFI explore and the Atlas on a layer whose geometry they cannot read */
+export const NOT_ELSEWHERE = 'CalCOFI explore and the Atlas draw a place from its boundary, which stays internal for this layer, so they are not offered here.'
 
 /** the popup / pick properties of a clicked `via` feature shown as the derived place it stands for. */
 export function pieceProps(piece: DerivedPiece, layer: Layer): Record<string, unknown> {

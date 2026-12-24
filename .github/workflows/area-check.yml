@@ -1,0 +1,104 @@
+# monthly area check of the national marine sanctuaries (noaa_sanctuaries): NOAA ONMS's GIS data page as it is now,
+# against the published collection, site by site (gazetteer/area_check.py):
+#   - every zip the page links for a site is downloaded and its sha-256 compared with the one its published row records
+#     (noaa_sanctuaries/provenance.json): the same file is unchanged, and nothing else of it is read;
+#   - a zip that changed is read as the build reads it (its geographic shapefile, every polygon unioned) and its area on
+#     the WGS 84 spheroid compared with the area of the file the published row was built from: more than 1 % apart is a
+#     change of the boundary;
+#   - a zip the config's `sites` does not list, a site with no link, a site the published collection lacks: a person.
+# no change: green, nothing written. a change within 1 %: a notice and a line in the job summary, nothing rebuilt (the
+# place keeps its geometry byte for byte, so its statistics are not computed again for a file NOAA exported again).
+# a boundary change (or a page that no longer matches the table): an issue naming the site, the old and the new area,
+# or a comment on the open issue with the same title. the rebuild is a run of sync.yml that names the slug
+# (`gh workflow run sync.yml -f slug=noaa_sanctuaries`), through the gazetteer build path and publish_collections.sh;
+# the weekly sync does not rebuild noaa_sanctuaries by itself (`rebuild: on_request` in sources/noaa/sanctuaries.yml).
+#
+# runs on the Mac mini (`macmini` runner, like sync.yml) because it reads what is published from the store itself,
+# through oceanmetrics/platform scripts/om-publish.sh `get` (gazetteer/store.py), never from a host in front of it.
+# it writes nothing to the store and commits nothing; the only write is the issue (GITHUB_TOKEN, issues: write). the
+# downloads, the report (area_check.json) and the summary are the run's.
+name: area-check
+
+on:
+  schedule:
+    - cron: '23 9 2 * *'          # the 2nd of each month, 09:23 UTC (the weekly sync is Mondays 07:43)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write                    # the issue for a boundary change; nothing else is written
+
+concurrency:
+  group: area-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: [self-hosted, macmini]
+    timeout-minutes: 45
+    env:
+      ORIGIN: store:gazetteer
+      OM_PUBLISH: ${{ github.workspace }}/.om-platform/scripts/om-publish.sh
+      UV_PYTHON: '3.13'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: oceanmetrics/platform
+          path: .om-platform
+          sparse-checkout: scripts/om-publish.sh
+          sparse-checkout-cone-mode: false
+
+      - name: host tools
+        run: |
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          export PATH="/opt/homebrew/bin:$PATH"
+          command -v uv >/dev/null || { echo "::error::uv is not on the runner host (brew install uv)"; exit 1; }
+          uv --version
+
+      # the host's /etc/ssl/cert.pem lacks newer roots: OpenSSL in Python verifies against certifi's bundle (as sync.yml)
+      - name: trust certifi's CA bundle
+        run: |
+          f=$(uv run --quiet python -c 'import certifi; print(certifi.where())')
+          [ -s "$f" ] || { echo "::error::certifi's CA bundle not found"; exit 1; }
+          echo "SSL_CERT_FILE=$f" >> "$GITHUB_ENV"
+
+      - name: unit tests of the check's rules
+        run: uv run --group dev pytest -q tests/test_area_check.py
+
+      - name: compare NOAA's page with the published noaa_sanctuaries
+        id: check
+        run: |
+          uv run python -m gazetteer.area_check --slug noaa_sanctuaries --published-base "$ORIGIN" \
+            --json-out area_check.json --summary "$GITHUB_STEP_SUMMARY" --issue "$RUNNER_TEMP/issue" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: open an issue for a boundary change (or comment on the open one)
+        if: ${{ steps.check.outputs.status == 'issue' }}
+        uses: actions/github-script@v7
+        env:
+          ISSUE_DIR: ${{ runner.temp }}/issue
+        with:
+          script: |
+            const fs = require('fs')
+            const dir = process.env.ISSUE_DIR
+            const title = fs.readFileSync(`${dir}/title.txt`, 'utf8').trim()
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            const body = fs.readFileSync(`${dir}/body.md`, 'utf8') + `\nRun: ${run}\n`
+            const open = await github.paginate(github.rest.issues.listForRepo, { ...context.repo, state: 'open', per_page: 100 })
+            const same = open.find((i) => !i.pull_request && i.title === title)
+            if (same) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: same.number, body })
+              core.notice(`commented on #${same.number}: ${title}`)
+            } else {
+              const made = await github.rest.issues.create({ ...context.repo, title, body })
+              core.notice(`opened #${made.data.number}: ${title}`)
+            }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: area-check
+          path: area_check.json
+          if-no-files-found: warn
+          retention-days: 90

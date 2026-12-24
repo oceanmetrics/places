@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Credit from '../lib/Credit.svelte'
-  import { BASE, loadManifest, manifest } from '../lib/data.svelte'
+  import { BASE, loadManifest, loadTree, manifest, tree } from '../lib/data.svelte'
   import { layerLabel } from '@oceanmetrics/places'
-  import { groupByAuthority, layerPath, withBase } from '../lib/helpers'
+  import { layerPath, withBase } from '../lib/helpers'
 
-  onMount(() => { loadManifest() })
-  const groups = $derived(groupByAuthority(manifest.layers))
+  onMount(() => { loadManifest(); loadTree() })
+  // by publisher, as the place picker lists collections; the anchor stays the authority code (layerTree.ts, a lazy chunk)
+  const groups = $derived(tree.groups ? tree.groups(manifest.layers) : [])
 </script>
 
 <main class="page">
@@ -19,12 +20,12 @@
     <p class="muted">Loading…</p>
   {:else if manifest.status === 'error'}
     <p class="notice">The layers manifest could not be read from <code>{BASE}index/layers.json</code>, so the credits cannot be listed yet. {manifest.error}</p>
-  {:else if !groups.length}
+  {:else if tree.groups && !groups.length}
     <p class="muted">No layers are published yet.</p>
   {/if}
 
   {#each groups as g (g.authority)}
-    <h2 id={g.authority}>{g.authority}</h2>
+    <h2 id={g.authority}>{g.label}</h2>
     {#each g.layers as l (l.slug)}
       <section class="card">
         <h3><a href={withBase(layerPath(l.slug), BASE)}>{layerLabel(l)}</a> <span class="chip">{l.version ?? 'no version'}</span></h3>

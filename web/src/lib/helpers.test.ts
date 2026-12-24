@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Layer } from '@oceanmetrics/places'
 import {
-  authorityOf, calcofiLink, defaultColour, erddapLink, fmtDate, fmtN, fmtValue, geojsonSql, groupByAuthority,
-  DEFAULT_BASE, derivedLine, drawable, keepsGeometry, layerForPlace, matchRoute, navSearchTarget, queryOf, pieceProps, viaTitle, parquetUrl, placePath, sanitizeHtml, stacRoot, withBase,
+  authorityOf, calcofiLink, countLine, defaultColour, erddapLink, fmtDate, fmtN, fmtValue, geojsonSql,
+  DEFAULT_BASE, derivedHighlight, derivedLine, drawable, drawnElsewhere, fileLinks, keepsGeometry, noFileLine, offersFiles, layerForPlace, matchRoute, navSearchTarget, queryOf, pieceProps, viaTitle, parquetUrl, placePath, sanitizeHtml, stacRoot, withBase,
 } from './helpers'
 
 const L = (o: Partial<Layer>): Layer => ({
@@ -66,15 +66,6 @@ describe('urls', () => {
 })
 
 describe('layers', () => {
-  it('groups by authority, Other last, titles sorted', () => {
-    const g = groupByAuthority([
-      L({ slug: 'a', title: 'Zed', authority: 'NOAA' }), L({ slug: 'b', title: 'Alpha', authority: 'NOAA' }),
-      L({ slug: 'c', title: 'C', authority: null }), L({ slug: 'd', title: 'D', authority: 'BOEM' }),
-    ])
-    expect(g.map((x) => x.authority)).toEqual(['BOEM', 'NOAA', 'Other'])
-    expect(g[1].layers.map((l) => l.title)).toEqual(['Alpha', 'Zed'])
-  })
-
   it('finds the default colour in fill, line then circle, else a fallback', () => {
     expect(defaultColour(L({ paint: { fill: { 'fill-color': '#112233' } } }))).toBe('#112233')
     expect(defaultColour(L({ paint: { line: { 'line-color': '#AABBCC' } } }))).toBe('#aabbcc')
@@ -165,6 +156,24 @@ describe('derived layers', () => {
     expect(derivedLine(hs, [via, hs])).toBe('Drawn by FAO major fishing areas; the geometry of these places stays internal.')
     expect(viaTitle(hs, [via, hs])).toBe('FAO major fishing areas')
   })
+  it('a derived place is drawn as its one via feature, under its own id and name (FAOHS:47 as FAO:47)', () => {
+    const fao47 = { type: 'Feature' as const, id: 'FAO:47', collection: 'fao_major_areas', bbox: [-20, -50, 30, -6] as [number, number, number, number],
+      geometry: { type: 'Polygon' as const, coordinates: [[[-20, -50], [30, -50], [30, -6], [-20, -50]]] }, properties: { place_id: 'FAO:47', name: 'Atlantic, Southeast', f_code: '47' } }
+    const hl = derivedHighlight(fao47, { place_id: 'FAOHS:47', name: 'High seas, Atlantic, Southeast (FAO 47)', collection: 'fao_high_seas' })
+    expect(hl.id).toBe('FAOHS:47')
+    expect(hl.collection).toBe('fao_high_seas')
+    expect(hl.properties).toEqual({ place_id: 'FAOHS:47', name: 'High seas, Atlantic, Southeast (FAO 47)', f_code: '47' })
+    expect(hl.geometry).toBe(fao47.geometry)
+    expect(hl.bbox).toEqual([-20, -50, 30, -6])
+    // a row without a name keeps the via feature's
+    expect(derivedHighlight(fao47, { place_id: 'FAOHS:47', collection: 'fao_high_seas' }).properties.name).toBe('Atlantic, Southeast')
+  })
+  it('CalCOFI explore and the Atlas are offered only for a layer whose boundary they can read', () => {
+    expect(drawnElsewhere(hs)).toBe(false)
+    expect(drawnElsewhere(L({ slug: 'mr_eez', kind: 'raster' }))).toBe(false)
+    expect(drawnElsewhere(via)).toBe(true)
+    expect(drawnElsewhere(undefined)).toBe(false)
+  })
   it('a missing via: listed, not drawable, one line says so, nothing throws', () => {
     expect(drawable(hs, [hs])).toBe(false)
     expect(derivedLine(hs, [hs])).toBe('Not drawn: it is drawn by fao_major_areas, which is not published yet.')
@@ -207,5 +216,32 @@ describe('the shared bar\'s place search', () => {
     expect(queryOf('?q=channel+islands&layers=nms')).toBe('channel islands')
     expect(queryOf('?layers=nms')).toBe('')
     expect(queryOf('')).toBe('')
+  })
+})
+
+describe('layers that are read in code but not offered as files (download: false)', () => {
+  const mr = L({ slug: 'mr_eez', collection: 'mr_eez', pmtiles: 'https://x.test/g/mr_eez/places.pmtiles', title: 'Marine Regions EEZ',
+                 source_link: { href: 'https://www.marineregions.org/', title: 'Marine Regions (VLIZ)' }, ...({ download: false } as object) })
+  const ordinary = L({ slug: 'acme', collection: 'acme', pmtiles: 'https://x.test/g/acme/places.pmtiles' })
+  it('only an explicit false withholds the files; a row without the key offers them', () => {
+    expect(offersFiles(mr)).toBe(false)
+    expect(offersFiles(ordinary)).toBe(true)
+    expect(offersFiles(undefined)).toBe(true)
+    expect(offersFiles({ download: true })).toBe(true)
+  })
+  it('no file link for a download: false layer, parquet and PMTiles alike', () => {
+    expect(fileLinks(mr, 'https://x.test/g/')).toEqual({ parquet: null, pmtiles: null })
+    expect(fileLinks(ordinary, 'https://x.test/g/')).toEqual({ parquet: 'https://x.test/g/acme/places.parquet', pmtiles: 'https://x.test/g/acme/places.pmtiles' })
+    expect(fileLinks(undefined, 'https://x.test/g/')).toEqual({ parquet: null, pmtiles: null })
+  })
+  it('the one line names the source and that the files are the publisher\'s', () => {
+    const line = noFileLine(mr)
+    expect(line).toContain('Marine Regions (VLIZ)')
+    expect(line).toContain('available from the publisher')
+    expect(line).not.toMatch(/https?:|\.parquet|\.pmtiles/)
+  })
+  it('stays a drawable vector layer: it keeps its geometry and is not a raster row', () => {
+    expect(keepsGeometry(mr)).toBe(false)
+    expect(drawable(mr, [mr])).toBe(true)
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSearch, carryView, EOV_KEYS, parseEov, parseTaxon, parseLayerParam, parseLayers, parsePeriod, parseView, serializeLayers } from './grammar'
+import { buildSearch, carryView, EOV_KEYS, OVS_MAX, parseEov, parseOvs, parsePal, parseTaxon, parseLayerParam, parseLayers, parsePeriod, parseView, serializeLayers, withPal, parseSrc, withSrc } from './grammar'
 
 describe('layers= grammar', () => {
   it('parses slug-only entries in order', () => {
@@ -80,15 +80,37 @@ describe('view in the query string', () => {
       t: null,
       eov: null,
       taxon: null,
+      ovs: null,
     })
-    expect(parseView('')).toEqual({ layers: null, place: null, proj: 'globe', layer: null, t: null, eov: null, taxon: null })
+    expect(parseView('')).toEqual({ layers: null, place: null, proj: 'globe', layer: null, t: null, eov: null, taxon: null, ovs: null })
   })
 
   it('writes layers and place, round-tripping through parseView', () => {
-    const v = { layers: [{ slug: 'a', colour: '#ff0000', opacity: 0.5, width: 2 }, { slug: 'b', colour: null, opacity: null, width: null }], place: 'AOA:N1', proj: 'globe' as const, layer: null, t: null, eov: null, taxon: null }
+    const v = { layers: [{ slug: 'a', colour: '#ff0000', opacity: 0.5, width: 2 }, { slug: 'b', colour: null, opacity: null, width: null }], place: 'AOA:N1', proj: 'globe' as const, layer: null, t: null, eov: null, taxon: null, ovs: null }
     const s = buildSearch(v)
     expect(s).toBe('?layers=a:ff0000:0.5:2,b&place=AOA:N1')
     expect(parseView(s)).toEqual(v)
+  })
+
+  // the layers' styles (web 0.10.0): the Atlas's key and value, carried as written; the lazy style chunk reads its grammar
+  it('carries ovs= as written, trimmed, up to OVS_MAX characters', () => {
+    expect(parseView('?layers=noaa_sanctuaries&ovs=noaa_sanctuaries:rokabe,pd55e00ONMS:CINMS').ovs).toBe('noaa_sanctuaries:rokabe,pd55e00ONMS:CINMS')
+    expect(parseOvs('  v1;a:c56b4e9  ')).toBe('v1;a:c56b4e9')
+    expect(parseOvs('')).toBeNull()
+    expect(parseOvs(null)).toBeNull()
+    expect(parseOvs('a:c56b4e9;'.repeat(400) + 'x')).toBeNull()
+    expect(parseOvs('x'.repeat(OVS_MAX))).toBe('x'.repeat(OVS_MAX))
+  })
+
+  it('writes ovs= with its colons, commas and semicolons readable; an id\'s own ; stays escaped', () => {
+    expect(buildSearch({ layers: [{ slug: 'a', colour: null, opacity: null, width: null }], ovs: 'v1;a:rviridis,w2;b:c56b4e9' }, ''))
+      .toBe('?layers=a&ovs=v1;a:rviridis,w2;b:c56b4e9')
+    // `escapeId` writes an id's `;` as %3B: the query carries %253B, read back as the value's %3B
+    const s = buildSearch({ ovs: 'a:pd55e00X%3BY' }, '?place=A:1')
+    expect(s).toBe('?place=A:1&ovs=a:pd55e00X%253BY')
+    expect(parseView(s).ovs).toBe('a:pd55e00X%3BY')
+    expect(buildSearch({ ovs: null }, '?layers=a&ovs=a:w2')).toBe('?layers=a')
+    expect(buildSearch({ ovs: '' }, '?ovs=a:w2')).toBe('')
   })
 
   it('keeps unrelated parameters and removes cleared ones', () => {
@@ -124,6 +146,8 @@ describe('view in the query string', () => {
   it('takes a known slot kind only, and reads erddap: as grid:', () => {
     expect(parseLayerParam('erddap:dhw_5km:CRW_SST')).toBe('grid:dhw_5km:CRW_SST')
     expect(parseLayerParam('cog:aquamaps_eov')).toBe('cog:aquamaps_eov')
+    expect(parseLayerParam('cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:so')).toBe('cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:so')
+    expect(parseLayerParam('cmems:cmems_mod_glo_bgc-car_anfc_0.25deg_P1M-m:dissic')).toBe('cmems:cmems_mod_glo_bgc-car_anfc_0.25deg_P1M-m:dissic')
     expect(parseLayerParam('wms:x')).toBeNull()
     expect(parseLayerParam('grid:')).toBeNull()
     expect(parseLayerParam('grid:a b')).toBeNull()
@@ -136,6 +160,11 @@ describe('view in the query string', () => {
 
   it('carries the layer and its period to another page, as it does proj', () => {
     expect(carryView('/p/MRGID:8439', '?layer=grid:jplMURSST41mday:sst&t=2024-07')).toBe('/p/MRGID:8439?layer=grid:jplMURSST41mday:sst&t=2024-07')
+  })
+
+  it('carries the level of a Copernicus Marine layer (`lvl=`, metres) with it', () => {
+    expect(carryView('/p/MRGID:8439', '?layer=cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:thetao&lvl=500'))
+      .toBe('/p/MRGID:8439?layer=cmems:cmems_mod_glo_phy_my_0.083deg_P1M-m:thetao&lvl=500')
   })
 })
 
@@ -177,5 +206,50 @@ describe('eov= and taxon= (the Species section\'s filters)', () => {
 
   it('does not carry them from place to place (they belong to one place\'s list)', () => {
     expect(carryView('/p/NMS:FGBNMS', '?eov=fish&taxon=Aves&proj=mercator')).toBe('/p/NMS:FGBNMS?proj=mercator')
+  })
+})
+
+
+describe('the palette of the layer under the map (pal=, web 0.9.4)', () => {
+  it('reads a palette id, reversed or not, and nothing else', () => {
+    expect(['haline', 'balance_r', ' Thermal ', '', null, 'a', 'x;y', 'thermal_rr'].map(parsePal)).toEqual(['haline', 'balance_r', 'thermal', null, null, null, null, null])
+  })
+  it('sets it in the query, keeping the rest, and removes it for the layer\'s own', () => {
+    expect(withPal('?layer=grid:jplMURSST41anom1day:sstAnom&t=2026-12-19', 'curl')).toBe('?layer=grid:jplMURSST41anom1day:sstAnom&t=2026-12-19&pal=curl')
+    expect(withPal('?layer=x&pal=curl', '')).toBe('?layer=x')
+    expect(withPal('?pal=curl', null)).toBe('')
+  })
+  it('follows the user from page to page with the layer', () => {
+    expect(carryView('/p/ONMS:CINMS/', '?layer=grid:a:b&pal=haline')).toBe('/p/ONMS:CINMS/?layer=grid:a:b&pal=haline')
+  })
+})
+
+describe('the source of a layer added from a URL (src=, web 0.10.2)', () => {
+  it('reads an http(s) address (an ERDDAP server, its trailing slash dropped) or a Copernicus Marine product id, and nothing else', () => {
+    expect([
+      'https://coastwatch.pfeg.noaa.gov/erddap/', ' GLOBAL_MULTIYEAR_PHY_001_030 ', 'http://localhost:8080/erddap',
+      'javascript:alert(1)', 'ftp://x.org/erddap', 'https://x.org/a b', 'global_multiyear', 'SST', '', null, `https://x.org/${'a'.repeat(300)}`,
+    ].map(parseSrc)).toEqual([
+      'https://coastwatch.pfeg.noaa.gov/erddap', 'GLOBAL_MULTIYEAR_PHY_001_030', 'http://localhost:8080/erddap',
+      null, null, null, null, null, null, null, null,
+    ])
+  })
+  it('sets it in the query with its address readable, keeping the rest, and drops it for null', () => {
+    expect(withSrc('?layer=grid:jplMURSST41:analysed_sst&t=2026-12', 'https://coastwatch.pfeg.noaa.gov/erddap'))
+      .toBe('?layer=grid:jplMURSST41:analysed_sst&t=2026-12&src=https://coastwatch.pfeg.noaa.gov/erddap')
+    expect(withSrc('?layer=cmems:a:b&src=X', 'GLOBAL_MULTIYEAR_PHY_001_030')).toBe('?layer=cmems:a:b&src=GLOBAL_MULTIYEAR_PHY_001_030')
+    expect(withSrc('?layer=grid:a:b&src=GLOBAL_MULTIYEAR_PHY_001_030', null)).toBe('?layer=grid:a:b')
+    expect(withSrc('?src=GLOBAL_MULTIYEAR_PHY_001_030', 'not a source')).toBe('')
+  })
+  it('a link with a layer and its source reads back both; an old link without src is as before', () => {
+    const q = withSrc('?layer=grid:jplMURSST41:analysed_sst', 'https://coastwatch.pfeg.noaa.gov/erddap')
+    expect([parseView(q).layer, parseSrc(new URLSearchParams(q).get('src'))]).toEqual(['grid:jplMURSST41:analysed_sst', 'https://coastwatch.pfeg.noaa.gov/erddap'])
+    expect([parseView('?layer=grid:jplMURSST41mday:sst').layer, parseSrc(new URLSearchParams('?layer=grid:jplMURSST41mday:sst').get('src'))]).toEqual(['grid:jplMURSST41mday:sst', null])
+  })
+  it('follows the user from page to page with its layer, never onto a url that names its own layer', () => {
+    expect(carryView('/p/MRGID:5670', '?layer=cmems:a:b&src=GLOBAL_MULTIYEAR_PHY_001_030&lvl=10'))
+      .toBe('/p/MRGID:5670?layer=cmems:a:b&lvl=10&src=GLOBAL_MULTIYEAR_PHY_001_030')
+    expect(carryView('/p/X:1?layer=grid:jplMURSST41mday:sst', '?layer=grid:jplMURSST41:analysed_sst&src=https://coastwatch.pfeg.noaa.gov/erddap'))
+      .toBe('/p/X:1?layer=grid:jplMURSST41mday:sst')
   })
 })

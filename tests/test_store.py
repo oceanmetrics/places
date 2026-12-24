@@ -205,6 +205,48 @@ def test_detect_all_stops_when_the_store_cannot_be_read_instead_of_calling_every
     pipeline.next_version({"slug": "a", "version": "1.0.0"}, "store:gazetteer")
 
 
+def test_a_published_file_is_read_from_the_store_or_over_https_and_none_when_not_published(fake_store, tmp_path, monkeypatch):
+  # what a build reads the geometry it carries from (noaa_sanctuaries: its own published rows, gazetteer/onms.py)
+  fake_store.put("gazetteer/toy/places.parquet", b"PAR1\x00x")
+  dest = tmp_path / "previous" / "toy.parquet"
+  assert pipeline.published_file("store:gazetteer", "toy/places.parquet", dest) == dest and dest.read_bytes() == b"PAR1\x00x"
+  assert pipeline.published_file("store:gazetteer", "none/places.parquet", tmp_path / "none.parquet") is None
+  assert not (tmp_path / "none.parquet").exists()
+  assert fake_store.reads() == ["gazetteer/toy/places.parquet", "gazetteer/none/places.parquet"]
+
+  class R:
+    def __init__(self, code, body=b""):
+      self.status_code, self.content = code, body
+
+    def raise_for_status(self):
+      if self.status_code >= 400:
+        raise OSError(f"HTTP {self.status_code}")
+
+  class S:
+    def __init__(self, r):
+      self.r, self.urls = r, []
+
+    def get(self, url, timeout=None):
+      self.urls.append(url)
+      return self.r
+
+  s = S(R(200, b"PAR1https"))
+  over = tmp_path / "https" / "toy.parquet"
+  assert pipeline.published_file("https://example.test/gazetteer/", "toy/places.parquet", over, s) == over
+  assert over.read_bytes() == b"PAR1https" and s.urls == ["https://example.test/gazetteer/toy/places.parquet"]
+  assert [f.name for f in over.parent.iterdir()] == ["toy.parquet"]
+  for code in (403, 404):
+    assert pipeline.published_file("https://example.test/gazetteer", "toy/places.parquet", tmp_path / "x.parquet", S(R(code))) is None
+  with pytest.raises(OSError, match="HTTP 500"):                      # any other failure is not "not published"
+    pipeline.published_file("https://example.test/gazetteer", "toy/places.parquet", tmp_path / "x.parquet", S(R(500)))
+  assert not (tmp_path / "x.parquet").exists()
+  # the store failing is a StoreError here too
+  monkeypatch.setenv("FAKE_FAIL", "1")
+  with pytest.raises(store.StoreError):
+    pipeline.published_file("store:gazetteer", "toy/places.parquet", tmp_path / "y.parquet")
+  assert not (tmp_path / "y.parquet").exists()
+
+
 def test_the_sync_workflow_names_the_store_as_the_published_base_and_nothing_about_aws():
   import yaml
   wf = yaml.safe_load((ROOT / ".github" / "workflows" / "sync.yml").read_text())
@@ -218,11 +260,33 @@ def test_the_sync_workflow_names_the_store_as_the_published_base_and_nothing_abo
   assert not {k for e in envs for k in e if k.startswith("AWS_") or k.startswith("OM_STORE") or k == "OM_S3_RETIRED"}
   runs = "\n".join(s.get("run", "") for s in job["steps"])
   assert "aws " not in runs and "OM_STORE" not in runs and "--only-r2" not in runs and "--only-s3" not in runs
-  assert runs.count('--published-base "$ORIGIN"') == 2                       # detect and next-version
+  # detect, next-version, build (noaa_sanctuaries reads the geometry it carries from the published rows), and the mark of
+  # the retired collections (their published collection.json and README)
+  assert runs.count('--published-base "$ORIGIN"') == 4
+  mark = next(s for s in job["steps"] if s.get("name") == "mark the retired collections")
+  assert "gazetteer.retire mark" in mark["run"] and "--keep-history" in mark["run"] and "rm " not in mark["run"]
+  names = [s.get("name") for s in job["steps"]]
+  assert names.index("mark the retired collections") < names.index("refresh H3 membership, index/ and layers.json")
   pull = next(s["run"] for s in job["steps"] if s.get("name") == "publish the rebuilt collections")
   flat = " ".join(pull.replace("\\\n", " ").split())
   assert flat.startswith("uv run python -m gazetteer.store pull gazetteer catalog/pub " + " ".join(f"--exclude '{p}'" for p in SYNC_EXCLUDES))
   assert flat.index("gazetteer.store pull") < flat.index("scripts/publish_collections.sh --republish")
+
+
+def test_the_area_check_reads_the_store_and_writes_nothing_but_an_issue():
+  """area-check.yml: on the mini, the published record read from the store; permissions read and issues alone; no
+  upload, no aws."""
+  import yaml
+  wf = yaml.safe_load((ROOT / ".github" / "workflows" / "area-check.yml").read_text())
+  job = wf["jobs"]["check"]
+  assert job["runs-on"] == ["self-hosted", "macmini"] and job["env"]["ORIGIN"] == "store:gazetteer"
+  assert wf["permissions"] == {"contents": "read", "issues": "write"}
+  assert set(wf[True]) == {"schedule", "workflow_dispatch"}              # yaml reads the key `on` as True
+  runs = "\n".join(s.get("run", "") for s in job["steps"])
+  assert "--really" not in runs and "aws " not in runs and "OM_STORE" not in runs
+  assert 'gazetteer.area_check --slug noaa_sanctuaries --published-base "$ORIGIN"' in runs
+  issue = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/github-script"))
+  assert issue["if"] == "${{ steps.check.outputs.status == 'issue' }}"
 
 
 # the command line ----

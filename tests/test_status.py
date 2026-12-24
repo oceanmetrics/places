@@ -99,10 +99,11 @@ def test_literal_date_and_constant_status():
   assert s == ("rescinded", "u", "2025-07-30")
 
 
-def test_data_last_edit_without_an_edit_date_leaves_status_date_empty_noaa_sanctuaries_regression(tmp_path):
-  # noaa_sanctuaries' layer serves no editingInfo.dataLastEditDate. status_date stays empty rather than take the
-  # retrieval day (source_date does fall back to it): the Explorer shows "<status> <status_date>" as when the status
-  # took effect, and "Chumash Heritage (designated 2026-10-14)" would state a false designation date.
+def test_data_last_edit_without_an_edit_date_leaves_status_date_empty_regression(tmp_path):
+  # a layer that serves no editingInfo.dataLastEditDate (noaa_sanctuaries' MarineCadastre layer until 1.1.1; since
+  # 2.0.0 each of its rows has the date of its own file, see test_onms.py). status_date stays empty rather than take
+  # the retrieval day (source_date does fall back to it): the Explorer shows "<status> <status_date>" as when the
+  # status took effect, and "Chumash Heritage (designated 2026-10-14)" would state a false designation date.
   spec = {"value": "designated", "source": "u", "date": "data_last_edit"}
   assert resolve_status(spec, {}, None, retrieved="2026-10-08T17:03:26Z") == ("designated", "u", "")
   assert resolve_status(spec, {}, "2025-12-29T13:52:33Z", retrieved="2026-10-08T17:03:26Z")[2] == "2025-12-29"

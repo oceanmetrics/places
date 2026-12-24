@@ -34,6 +34,8 @@ place_id:
   dedupe: {order: EffectiveDate}
 name: "{LeaseNo|lease_number} marine minerals lease - {ProjectID}"
 source_id: "{LeaseNo}"
+# the index's `parent` (gazetteer/hierarchy.py): the BOEM OCS planning area holding the lease
+parent: {within: boem_ocs_planning}
 search_fields: [ProjectID, BorrowArea]
 status:
   upstream: LeaseStatus

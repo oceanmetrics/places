@@ -157,3 +157,57 @@ def test_a_missing_publisher_stops(monkeypatch, tmp_path):
   monkeypatch.setenv("OM_PUBLISH", str(tmp_path / "missing"))
   with pytest.raises(SystemExit, match="om-publish.sh not found"):
     bh.om_publish_path()
+
+
+# the two distribution tiers at the publish step (2026-12-20): `download: false` goes up with its data files, a reference
+# collection never does ----
+def staged_with_data(staging: Path, slug: str, collection: dict) -> None:
+  d = staging / slug
+  d.mkdir(parents=True, exist_ok=True)
+  assets = {"places": {"href": "./places.parquet", "type": "application/vnd.apache.parquet", "roles": ["data"]},
+            "places-tiles": {"href": "./places.pmtiles", "type": "application/vnd.pmtiles", "roles": ["visual"]},
+            "documentation": {"href": "./README.md", "type": "text/markdown", "roles": ["documentation"]}}
+  (d / "collection.json").write_text(json.dumps({"id": slug, "assets": assets, **collection}))
+  (d / "README.md").write_text("# x\n")
+  (d / "places.parquet").write_bytes(b"PAR1 test")
+  (d / "places.pmtiles").write_bytes(b"PMTiles test")
+
+
+def run_publish(tmp_path: Path, slug: str, collection: dict, *args: str):
+  bin_ = fakes(tmp_path / "bin")
+  (bin_ / "uv").write_text(f"#!{sys.executable}\n")          # the bbox / ledger helpers need a real parquet: not under test here
+  (bin_ / "uv").chmod(0o755)
+  pub, staging = tree(tmp_path, slug)
+  staged_with_data(staging, slug, collection)
+  # a reference collection has no versions.json from portolan add (the ledger helper writes it): the fake uv does not
+  (pub / slug).mkdir(exist_ok=True)
+  r = subprocess.run(["bash", str(ROOT / "scripts" / "publish_collections.sh"), *args, slug],
+                     env=publish_env(tmp_path, bin_, pub, staging), capture_output=True, text=True)
+  return r, pub, tmp_path / "internal"
+
+
+def test_a_download_false_collection_is_published_with_its_parquet_and_pmtiles(tmp_path):
+  r, pub, internal = run_publish(tmp_path, "mr_toy", {"gazetteer:download": False})
+  assert r.returncode == 0, r.stderr + r.stdout
+  assert "REFUSED" not in r.stderr and "reference" not in r.stdout.split("fixups")[0]
+  assert (pub / "mr_toy" / "places.parquet").exists() and (pub / "mr_toy" / "places.pmtiles").exists()
+  assert not (internal / "mr_toy").exists(), "kept in the internal store only for a reference collection"
+  calls = [json.loads(l) for l in (tmp_path / "calls.jsonl").read_text().splitlines()]
+  assert calls[0][-2:] == [str(pub / "mr_toy"), "gazetteer/mr_toy"]
+  coll = json.loads((pub / "mr_toy" / "collection.json").read_text())
+  assert coll["assets"]["places"]["gazetteer:download"] is False and coll["assets"]["places-tiles"]["gazetteer:download"] is False
+  assert "gazetteer:download" not in coll["assets"]["documentation"]
+
+
+def test_a_reference_collection_keeps_its_data_out_of_the_pub_tree_and_the_upload(tmp_path):
+  r, pub, internal = run_publish(tmp_path, "ref_toy", {"gazetteer:reference": True, "gazetteer:raster": {"tiles": ["https://t/{z}/{x}/{y}.png"]}}, "--no-upload")
+  assert "metadata only to the catalog" in r.stdout, r.stderr + r.stdout
+  assert not (pub / "ref_toy" / "places.parquet").exists() and not (pub / "ref_toy" / "places.pmtiles").exists()
+  assert (internal / "ref_toy" / "places.parquet").exists()
+
+
+def test_the_upload_step_still_refuses_a_reference_collection_that_has_data_in_the_pub_tree():
+  sh = (ROOT / "scripts" / "publish_collections.sh").read_text()
+  assert 'REFUSED: reference collection $s has data files in the pub tree; nothing uploaded' in sh
+  # the refusal keys on the reference mark alone: no slug list, so mr_* is never refused by name
+  assert "mr_" not in "\n".join(l for l in sh.splitlines() if not l.lstrip().startswith("#"))

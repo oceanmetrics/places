@@ -16,8 +16,13 @@
 #                 build the staged slug with the same version first: uv run build.py build --slug <slug> --version V
 #   env PLACES_PUB / PLACES_STAGING override catalog/pub and catalog/staging (tests, scratch copies).
 #
-# reference collections (collection.json `gazetteer:reference`, e.g. mr_*: the publisher asked us not to republish its
-# products) publish METADATA ONLY: collection.json, README.md, AGENTS.md, provenance.json and the style. their
+# two distribution tiers differ here (AGENTS.md "Distribution tiers"):
+#   - `download: false` collections (collection.json `gazetteer:download: false`: the ten Marine Regions mr_* since
+#     2026-12-20, fao_high_seas since 2026-12-22) publish like any vector collection, parquet and PMTiles included: the apps read them in code. only the
+#     human-facing listings leave the files out (README, layer page, browse pages); the data assets stay in the
+#     collection.json marked `gazetteer:download: false` (re-marked in step 5, in case `portolan add` drops the mark).
+#   - reference collections (collection.json `gazetteer:reference`, a `reference:` or `display:` block in the YAML: the
+#     publisher asks us not to republish its products) publish METADATA ONLY: collection.json, README.md, AGENTS.md, provenance.json and the style. their
 # places.parquet / places.pmtiles are never copied into the pub tree or uploaded (checked again before the upload), and
 # are kept instead in the build machine's private store, env PLACES_INTERNAL (default ~/data/oceanmetrics/places-internal),
 # which scripts/build_index.py reads for the index rows.
@@ -176,6 +181,8 @@ for s in slugs:
             a["file:checksum"] = "1220" + hashlib.sha256(b).hexdigest()
         if a["href"].endswith(".pmtiles"):
             a["roles"] = ["visual"]
+        if c.get("gazetteer:download") is False and a["href"].endswith((".parquet", ".pmtiles")):
+            a["gazetteer:download"] = False
     with open(cp_, "w") as f:
         json.dump(c, f, indent=2, ensure_ascii=False); f.write("\n")
     led = json.load(open(os.path.join(d, s, "versions.json")))

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """build layers.json, the manifest the apps read (CalCOFI explore spatial_layers, atlas boot.json units).
 
-standalone (stdlib only): merges two sources of truth, local staged builds win over published ones.
+merges two sources of truth, local staged builds win over published ones.
   (a) catalog/staging/*/collection.json   (fresh, not yet published builds)
   (b) <base>/catalog.json -> each child collection.json, plus versions.json for the current version
 a collection is a map layer when it carries a PMTiles asset (`kind: "vector"`) or a `gazetteer:raster` tile source
@@ -11,7 +11,8 @@ template taking `{bbox}`) names the place under a click, `info_id` is its respon
 place's boundary from the publisher, with the index row's `{source_id}`) or a `gazetteer:display` block (`kind: "derived"`:
 pieces computed from a reference collection, with no tiles of their own; `display` = {via, id_from}: draw the PMTiles of
 the collection `via` and show each place in that layer's feature whose place_id is the place's `source_id`, which holds the
-`id_from` column's value, e.g. `fao_high_seas` place FAOHS:21 has source_id FAO:21 and is drawn by `fao_major_areas`).
+`id_from` column's value, e.g. `fao_high_seas` place FAOHS:21 had source_id FAO:21 and was drawn by `fao_major_areas` until
+2026-12-22, when it became a `download: false` vector layer with PMTiles of its own; no layer is `derived` since).
 either source may be absent. every row has `source_link` ({href, title}: the source gazetteer or publisher page apps link back to).
 
 URLs: every layer's `pmtiles` is CANONICAL, on the storage host (`base`, https://storage.oceanmetrics.io/gazetteer/).
@@ -33,10 +34,25 @@ status and versions (all null when unknown, so an older collection still makes a
                            cell inside; scripts/build_h3_membership.py), only while it was built from this row's
                            parquet_sha256; else null. a row has h3 exactly when it is a vector polygon layer whose
                            membership is current (platform packages/catalog/schemas/places-layers.schema.json)
+  download                 only on a row whose collection is `download: false` (then always `false`): an ordinary
+                           `kind: "vector"` row (pmtiles, parquet, h3) that apps read in code but must not offer as
+                           files: no link to `pmtiles` or `parquet` in a page, a menu or a credit; show the
+                           `source_link` and say the files come from the publisher (web/src/lib/downloads.ts `offersFiles`).
+                           Absent = files offered. e.g. the Marine Regions `mr_*` since 2026-12-20
   access                   "public" or "unlisted", the collection's `gazetteer:access` (the source YAML's `access`,
                            default public). an unlisted layer is in the manifest, so a link to it works, but apps
                            leave it out of lists unless asked (client: layers({ includeUnlisted: true })) and
                            build_index.py leaves its places out of search
+  series                   the id of the place series the layer is in (sources/series.yml), null for none
+
+a collection retired in sources/retired.yml (gazetteer/retire.py: `places`, superseded by noaa_sanctuaries on 2026-12-21)
+has no row, whatever the catalog links: the apps then read its slug as its successor's (@oceanmetrics/places/alias).
+
+series and sets (sources/series.yml, gazetteer/series.py), at the top of the manifest beside `layers`:
+  series  [{id, title, layers, note}]   the kinds of place a picker offers (national marine sanctuaries, EEZs ...), in
+                                        order; `layers` only those in this manifest, a series with none left out
+  sets    [{id, title, groups, note}]   named lists of layers offered as one choice (`set:<id>`), the indicators viewer's
+                                        place_sets shape; a set is written only while the manifest holds all its groups
 
   python scripts/build_layers_json.py [--out catalog/staging/layers.json] [--h3 catalog/h3] [--no-remote] [--no-local]
 """
@@ -59,11 +75,14 @@ sys.path.insert(0, str(ROOT))
 from gazetteer import store  # noqa: E402
 from gazetteer.dedup import search_rank  # noqa: E402
 from gazetteer.legacy import legacy_title  # noqa: E402
+from gazetteer.retire import RETIRED_FILE, drop_retired, load_retired  # noqa: E402
+from gazetteer.series import load_series, manifest_series, manifest_sets, series_of  # noqa: E402
 
 BASE = "https://storage.oceanmetrics.io/gazetteer/"
 # the redirect-free host written as `base_direct`: the storage host itself since the cutover of 2026-10-23 (was path-style S3)
 BASE_DIRECT = BASE
-SCHEMA = 1
+SCHEMA = 1          # additive keys keep it (2026-12-20: `series`, `sets` and row `series`; places-layers schema v1.2.0)
+SERIES_FILE = ROOT / "sources" / "series.yml"
 
 # default paint per geometry kind (MapLibre paint properties), overridden by a collection's styles/default.json ----
 PAINT = {
@@ -292,12 +311,16 @@ def layer_row(coll: dict, style: dict | None = None, version: str | None = None,
     "status_history"  : coll.get("gazetteer:status_history") or None,
     "status_label"    : status_label(status),
     "search_rank"     : search_rank(slug),
+    "series"          : None,                 # attach_series: the place series (sources/series.yml) the layer is in
     "created"         : created_date(ledger),
     "source_date"     : source_date(coll),
     "parquet"         : f"{base.rstrip('/')}/{slug}/places.parquet" if parquet_asset(coll) else None,
     "parquet_sha256"  : parquet_sha256(coll, ver, ledger) if parquet_asset(coll) else None,
     "h3"              : None,
     "access"          : coll.get("gazetteer:access") or "public",
+    # `download: false` (source YAML; collection.json `gazetteer:download`): the parquet and PMTiles are read by the apps in
+    # code but never offered as files to people. written only when false, so every other row keeps its shape
+    **({"download": False} if coll.get("gazetteer:download") is False else {}),
   }
 
 
@@ -331,6 +354,12 @@ def h3_manifests(slugs: list[str], local_dir: Path | None, base: str = BASE, fet
   return got
 
 
+def attach_series(rows: list[dict], doc: dict) -> list[dict]:
+  """set each row's `series` to the id of the series (sources/series.yml) that lists its slug, else null."""
+  of = series_of(doc)
+  return [{**r, "series": of.get(r["slug"])} for r in rows]
+
+
 def merge_rows(published: list[dict], local: list[dict]) -> list[dict]:
   """one row per slug, a local staged build replacing the published one; sorted by slug."""
   by = {r["slug"]: r for r in published}
@@ -338,9 +367,12 @@ def merge_rows(published: list[dict], local: list[dict]) -> list[dict]:
   return [by[k] for k in sorted(by)]
 
 
-def manifest(rows: list[dict], base: str = BASE, generated: str | None = None) -> dict:
+def manifest(rows: list[dict], base: str = BASE, generated: str | None = None, groups: dict | None = None) -> dict:
+  """the manifest; `groups` is sources/series.yml as load_series reads it (its series and sets, each cut to the rows)."""
+  slugs = [r["slug"] for r in rows]
   return {"schema": SCHEMA, "generated": generated or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-          "base": base, "base_direct": BASE_DIRECT, "layers": rows}
+          "base": base, "base_direct": BASE_DIRECT, "series": manifest_series(groups or {}, slugs),
+          "sets": manifest_sets(groups or {}, slugs), "layers": rows}
 
 
 # sources ----
@@ -426,20 +458,27 @@ def main(argv=None) -> int:
   ap.add_argument("--staging", default=str(ROOT / "catalog" / "staging"))
   ap.add_argument("--base", default=BASE, help="published catalog base URL")
   ap.add_argument("--h3", default=str(ROOT / "catalog" / "h3"), help="local membership builds (build_h3_membership.py)")
+  ap.add_argument("--series", default=str(SERIES_FILE), help="the place series and sets (sources/series.yml)")
+  ap.add_argument("--retired", default=str(RETIRED_FILE), help="the retired collections (sources/retired.yml): no row")
   ap.add_argument("--no-remote", action="store_true")
   ap.add_argument("--no-local", action="store_true")
   a = ap.parse_args(argv)
   staging = Path(a.staging)
   loc = [] if a.no_local or not staging.is_dir() else local_rows(staging, a.base, None if a.no_remote else get_json)
   rem = [] if a.no_remote else remote_rows(a.base)
-  rows = merge_rows(rem, loc)
+  retired = load_retired(a.retired)
+  rows = drop_retired(merge_rows(rem, loc), lambda r: r["slug"], retired)
   rows = attach_h3(rows, h3_manifests([r["slug"] for r in rows], Path(a.h3), a.base, None if a.no_remote else get_json),
                    a.base)
+  groups = load_series(a.series)
+  rows = attach_series(rows, groups)
+  doc = manifest(rows, a.base, groups=groups)
   out = Path(a.out)
   out.parent.mkdir(parents=True, exist_ok=True)
-  out.write_text(json.dumps(manifest(rows, a.base), indent=2, ensure_ascii=False) + "\n")
+  out.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
   print(f"wrote {out}: {len(rows)} layers ({len(rem)} published, {len(loc)} local staged, "
-        f"{sum(1 for r in rows if r['h3'])} with h3 membership)")
+        f"{sum(1 for r in rows if r['h3'])} with h3 membership; {len(doc['series'])} series, {len(doc['sets'])} sets; "
+        f"retired, no row: {', '.join(sorted(retired)) or 'none'})")
   return 0
 
 

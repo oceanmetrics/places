@@ -34,6 +34,8 @@ status:
   value: draft_proposed
   source: https://www.arcgis.com/home/item.html?id=ed65f4351e494ff3a3c5589bb1960bae
   date: data_last_edit
+# the index's `parent` (gazetteer/hierarchy.py): the BOEM OCS planning area holding the program area
+parent: {within: boem_ocs_planning}
 sources:
   - kind: arcgis
     url: https://services7.arcgis.com/G5Ma95RzqJRPKsWL/arcgis/rest/services/11th_National_Draft_Proposed_Program_Areas/FeatureServer/16

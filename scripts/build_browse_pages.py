@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import json
 import os
 import posixpath
 import re
@@ -337,11 +338,22 @@ def ancestors(key: str) -> list[str]:
     return ["/".join(seg[:i]) for i in range(1, len(seg) + 1)]
 
 
+DATA_SUFFIXES = (".parquet", ".pmtiles")
+
+
+def withheld(key: str, no_download: frozenset[str] | set[str]) -> bool:
+    """True for a data file (parquet, PMTiles) inside a collection folder in `no_download` (collection.json
+    `gazetteer:download: false`): the apps read it in code, but no folder page links it for people."""
+    return key.endswith(DATA_SUFFIXES) and any(key.startswith(d.rstrip("/") + "/") for d in no_download)
+
+
 def build_pages(objs: list[Obj], readmes: dict[str, str], prefixes: list[str], *,
                 site_url: str = SITE_URL, file_base: str = FILE_BASE,
                 ga4_id: str = GA4_ID, root: bool = False,
-                root_prefixes: tuple[str, ...] = ROOT_PREFIXES) -> dict[str, str]:
-    """{page key: html}. One page per directory at/below each prefix (prefix 'gazetteer/' -> the
+                root_prefixes: tuple[str, ...] = ROOT_PREFIXES,
+                no_download: frozenset[str] | set[str] = frozenset()) -> dict[str, str]:
+    """{page key: html}. `no_download` holds collection folders (e.g. 'gazetteer/mr_eez') whose data files are listed
+    without a link. One page per directory at/below each prefix (prefix 'gazetteer/' -> the
     'gazetteer' page and every descendant); with root=True also the bucket root page, which lists
     root_prefixes only. `readmes` maps a README.md object key to its text."""
     objs = sorted((o for o in objs if not _is_page(o.key)), key=lambda o: o.key)
@@ -373,8 +385,11 @@ def build_pages(objs: list[Obj], readmes: dict[str, str], prefixes: list[str], *
                     f"<td class='num' title='oldest {mods[0]} · newest {mods[-1]}'>{fmt_time(mods[-1])}</td></tr>")
             else:
                 o = items[0]
+                cell = (f"{html.escape(name)} <span class='chip'>not offered for download here</span>"
+                        if withheld(o.key, no_download)
+                        else f"<a href='{file_base}/{quote(o.key, safe='/:')}'>{html.escape(name)}</a>")
                 rows.append(
-                    f"<tr><td><a href='{file_base}/{quote(o.key, safe='/:')}'>{html.escape(name)}</a></td>"
+                    f"<tr><td>{cell}</td>"
                     f"<td class='num'>{fmt_size(o.size)}</td><td class='num'>{fmt_time(o.modified)}</td></tr>")
         if len(entries) > shown:
             rows.append(f"<tr><td colspan='3' class='chip'>showing {shown:,} of {len(entries):,} entries</td></tr>")
@@ -422,6 +437,25 @@ def fetch_readmes(objs: list[Obj], file_base: str, local: Path | None, prefix: s
 
     with ThreadPoolExecutor(8) as ex:
         return dict(ex.map(get, keys))
+
+
+def fetch_no_download(objs: list[Obj], file_base: str, local: Path | None, prefix: str) -> set[str]:
+    """the collection folders whose collection.json says `gazetteer:download: false` (read like the READMEs)."""
+    keys = [o.key for o in objs if o.key.endswith("/collection.json") and o.key.count("/") == prefix.strip("/").count("/") + 2]
+
+    def get(k: str) -> str | None:
+        try:
+            if local is not None:
+                doc = json.loads((local / k[len(prefix):]).read_text(encoding="utf-8"))
+            else:
+                with urlopen(f"{file_base}/{quote(k, safe='/:')}", timeout=30) as r:
+                    doc = json.loads(r.read().decode("utf-8"))
+        except (OSError, ValueError):
+            return None
+        return k.rsplit("/", 1)[0] if doc.get("gazetteer:download") is False else None
+
+    with ThreadPoolExecutor(8) as ex:
+        return {d for d in ex.map(get, keys) if d}
 
 
 def write_pages(pages: dict[str, str], out: Path, prefixes: list[str], root: bool) -> tuple[int, int]:
@@ -493,8 +527,9 @@ def main(argv: list[str] | None = None) -> int:
                 readmes["README.md"] = r.read().decode("utf-8")
         except OSError:
             pass
+    no_download = fetch_no_download(objs, a.file_base, a.local, prefixes[0])
     pages = build_pages(objs, readmes, prefixes, site_url=a.site_url.rstrip("/"), file_base=a.file_base.rstrip("/"),
-                        ga4_id=a.ga4_id, root=a.root)
+                        ga4_id=a.ga4_id, root=a.root, no_download=no_download)
     n, size = write_pages(pages, a.out, prefixes, a.root)
     print(f"{len(objs):,} objects -> {n} page(s), {size:,} bytes in {a.out}")
     if a.publish:

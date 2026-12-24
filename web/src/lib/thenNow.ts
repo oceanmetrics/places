@@ -1,12 +1,22 @@
 // the ways in to the map's features from the Place page (Ben 2026-10-23: he could not find the layer under the map or Then vs
 // Now without asking): the map's empty state names what can go under it with a one-click default (MUR SST at the latest
-// month), and "Then vs Now" opens the indicators Map at this place with compare on, in the viewer's hash grammar (its
+// month), and "Then vs Now" opens the Dashboards Map at this place with compare on, in the viewer's hash grammar (its
 // CLAUDE.md: view, ind, pi, grain, t, t2, layer, place). plain rules; LayerUnder.svelte and Place.svelte only draw them.
+import { isComputedPlace } from './searchRank'
 
-/** the indicators viewer, where the compare mode lives */
-export const INDICATORS_APP = 'https://oceanmetrics.io/indicators/'
+/** the Dashboards viewer, where the compare mode lives */
+export const INDICATORS_APP = 'https://oceanmetrics.io/dashboards/'
 /** the one-click layer under the map: MUR SST, monthly (t absent = the dataset's latest month) */
 export const DEFAULT_LAYER = 'grid:jplMURSST41mday:sst'
+/** the layer a computed sanctuary has its record of: Coral Reef Watch SST, daily (the time bar draws the series, `t` a day) */
+export const RECORD_LAYER = 'grid:dhw_5km:CRW_SST'
+/**
+ * the layer a place's empty map leads with, one click away: for a computed sanctuary the layer its record is of, when the
+ * catalog holds its dataset (`ids`), so the first click shows the map and its series together; null for any other place,
+ * which is offered MUR SST at the latest month alone (a sanctuary keeps that button too, after this one)
+ */
+export const recordLayer = (coll: string | null | undefined, place: string, ids: readonly string[]): string | null =>
+  coll && isComputedPlace({ collection: coll, place_id: place }) && ids.includes(RECORD_LAYER.split(':')[1]) ? RECORD_LAYER : null
 /** the indicator the compare view opens on: sea surface temperature, the sanctuaries' lead series */
 export const COMPARE_IND = 'erddap:dhw_5km:CRW_SST:mean'
 /** Then is this many years before Now (July 2024 against July 2016, as the shoot script's compare view) */
@@ -39,20 +49,21 @@ const enc = (s: string) => encodeURIComponent(s).replace(/%3A/gi, ':')
 
 /**
  * the indicators Map at this place with compare on: Now is `t`, Then the same month THEN_YEARS earlier, the layer the one
- * under the place's map. a sanctuary (the `places` collection) opens over all the sanctuaries (`pi=coll:places`), any other
- * place over itself alone. null without a month to compare
+ * under the place's map. a computed sanctuary (searchRank.ts: NMS:<CODE> of `places`, ONMS:<CODE> of `noaa_sanctuaries`)
+ * opens over all the sanctuaries of its own collection (`pi=coll:<its collection>`, the group its values are in), any
+ * other place over itself alone. null without a month to compare
  */
 export function compareHref(o: { place: string; layer: string; t: string | null; coll?: string | null }, app = INDICATORS_APP): string | null {
   const now = monthOf(o.t), then = now ? yearsBefore(now) : null
   if (!now || !then) return null
-  const pi = o.coll === 'places' ? 'coll:places' : enc(o.place)
+  const pi = o.coll && isComputedPlace({ collection: o.coll, place_id: o.place }) ? `coll:${o.coll}` : enc(o.place)
   return `${app}#view=map&ind=${COMPARE_IND}&pi=${pi}&grain=month&t=${now}&t2=${then}&layer=${enc(o.layer)}&place=${enc(o.place)}`
 }
 
 /** the in-page anchors of the hero line, in the page's order */
 export const PAGE_ANCHORS = [
   { id: 'map', label: 'map' },
-  { id: 'indicators', label: 'indicators' },
+  { id: 'indicators', label: 'metrics' },
   { id: 'species', label: 'species' },
   { id: 'layers', label: 'layers' },
   { id: 'reports', label: 'reports' },

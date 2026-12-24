@@ -1,28 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { atlasEncode, atlasHref, boxesMeet, childUrls, coverLine, erddapLayer, isGlobal, layersCovering, placeToken, type Box, type CoverLayer } from './layers'
-import { toErddapLayer } from './map/gridLayer'
+import { atlasEncode, atlasHref, childUrls, coverLine, erddapLayer, isGlobal, layersCovering, placeToken, type Box, type CoverLayer, atlasCoverHref } from './layers'
+import { toErddapLayer } from '@oceanmetrics/map/layers'
 
 const CINMS: Box = [-120.6, 33.4, -118.9, 34.2]
 const PMNM: Box = [177.8, 19.4, 199.0, 31.8] // unwrapped, as the index writes it
-
-describe('boxes meet', () => {
-  it('in plain longitudes', () => {
-    expect(boxesMeet(CINMS, [-125, 30, -115, 40])).toBe(true)
-    expect(boxesMeet(CINMS, [-100, 20, -80, 30])).toBe(false)
-    expect(boxesMeet(CINMS, [-125, 40, -115, 50])).toBe(false)
-  })
-
-  it('across the antimeridian, unwrapped or crossing', () => {
-    expect(boxesMeet(PMNM, [-170, 20, -160, 30])).toBe(true) // the east part, at -165
-    expect(boxesMeet(PMNM, [170, 20, -170, 30])).toBe(true) // a crossing box (west > east)
-    expect(boxesMeet(PMNM, [-150, 20, -140, 30])).toBe(false)
-    expect(boxesMeet([175, 0, -175, 10], [-178, 5, -176, 6])).toBe(true)
-  })
-
-  it('a box round the globe meets every place', () => {
-    expect(boxesMeet(PMNM, [-180, -90, 180, 90])).toBe(true)
-  })
-})
 
 describe('the layers covering a place', () => {
   const layers: CoverLayer[] = [
@@ -78,6 +59,15 @@ describe('the atlas link with the place', () => {
     expect(href).toBe('https://oceanmetrics.io/atlas/?c=aquamaps_eov#pl=p.NMS%253ACINMS.Channel%2520Islands')
     expect(new URLSearchParams(new URL(href).hash.slice(1)).get('pl')).toBe('p.NMS%3ACINMS.Channel%20Islands')
   })
+
+  it('passes the box of the place as the camera the atlas reads (`map=lon,lat,zoom`), with or without a collection (PLC-10)', () => {
+    const href = atlasHref('aquamaps_eov', 'ONMS:FKNMS', 'Florida Keys', undefined, [-83.1, 24.2, -80.1, 25.8])
+    expect(href).toBe('https://oceanmetrics.io/atlas/?c=aquamaps_eov&map=-81.6,25,7.64#pl=p.ONMS%253AFKNMS.Florida%2520Keys')
+    const u = new URL(href)
+    expect([u.searchParams.get('c'), u.searchParams.get('map')]).toEqual(['aquamaps_eov', '-81.6,25,7.64'])
+    expect(atlasHref(null, 'ONMS:FKNMS', 'Florida Keys', 'https://a/', [-83.1, 24.2, -80.1, 25.8])).toBe('https://a/?map=-81.6,25,7.64#pl=p.ONMS%253AFKNMS.Florida%2520Keys')
+    expect(atlasHref(null, 'X:1', '', 'https://a/', null)).toBe('https://a/#pl=p.X%253A1.')
+  })
 })
 
 describe('the collections', () => {
@@ -91,5 +81,19 @@ describe('the collections', () => {
       'cube:dimensions': { longitude: { step: 0.01 }, latitude: { step: 0.01 } }, extent: { spatial: { bbox: [[-180, -90, 180, 90]] }, temporal: { interval: [['2002-06-16', null]] } } }))
     expect([mur.layerKey, mur.note]).toEqual(['grid:jplMURSST41mday:sst', 'grid, 0.01° · 2002 to now · ERDDAP at e.org'])
     expect(erddapLayer(toErddapLayer('calcofi_bottle', { 'erddap:protocol': 'tabledap', 'cube:variables': { temperature: {} } })).layerKey).toBeUndefined()
+  })
+})
+
+describe("the atlas on a covering collection (Layers that cover this place)", () => {
+  const box = [19.0, 39.6, 21.1, 42.7] as const
+  it('opens on the collection with the place when the atlas can draw it', () => {
+    const h = atlasCoverHref('mr_eez', { id: 'MRGID:5670', name: 'Albanian EEZ', bbox: box, drawn: true }, 'https://oceanmetrics.io/atlas/')
+    expect(h).toMatch(/^https:\/\/oceanmetrics\.io\/atlas\/\?c=mr_eez&map=/)
+    expect(h).toContain('#pl=')
+  })
+  it("a derived layer's place (FAOHS:47) opens on its box alone: no place the atlas would not find (sweep 2026-12-22)", () => {
+    const h = atlasCoverHref('mr_eez', { id: 'FAOHS:47', name: 'High Seas, FAO 47', bbox: box, drawn: false }, 'https://oceanmetrics.io/atlas/')
+    expect(h).toMatch(/^https:\/\/oceanmetrics\.io\/atlas\/\?c=mr_eez&map=/)
+    expect(h).not.toContain('#pl=')
   })
 })

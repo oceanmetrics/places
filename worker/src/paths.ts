@@ -17,8 +17,9 @@ export const LICENSE_LINK = '<https://storage.oceanmetrics.io/gazetteer/credits>
 /** request path prefix of the unlisted bucket: `/unlisted/gazetteer/<slug>/...` reads `gazetteer/<slug>/...` from UNLISTED */
 export const UNLISTED_PREFIX = 'unlisted/'
 
-/** first path segments served from the public bucket (keyless metadata, data through the key tiers) */
-export const PUBLIC_PREFIXES: readonly string[] = ['gazetteer', 'indicators', 'atlas', 'obis-h3', 'basemap', 'marine-atlas', 'issues']
+/** first path segments served from the public bucket (keyless metadata, data through the key tiers). `videos/`: the site's
+ *  films (oceanmetrics.github.io content/videos/, played on its front page and /videos/<name>/), keyless like images */
+export const PUBLIC_PREFIXES: readonly string[] = ['gazetteer', 'indicators', 'atlas', 'obis-h3', 'basemap', 'marine-atlas', 'issues', 'videos']
 
 /** first path segments in the public bucket that are never listed without a key and are metered as class `unlisted`:
  *  a folder URL, a listing and every file need a key, except a file on a capability path (`isCapabilityPath`) */
@@ -96,7 +97,7 @@ export function objectKey(pathname: string): string | null {
 
 /** keyless by type everywhere public: catalogs, manifests, pages, thumbnails, and the Atom feeds (`indicators/feeds/*.xml`,
  *  `.atom`), so a feed reader polling them never meets the anonymous data limiter */
-const KEYLESS_EXT = new Set(['json', 'md', 'html', 'png', 'jpg', 'jpeg', 'txt', 'csv', 'svg', 'atom', 'xml'])
+const KEYLESS_EXT = new Set(['json', 'md', 'html', 'png', 'jpg', 'jpeg', 'txt', 'csv', 'svg', 'atom', 'xml', 'mp4', 'vtt'])
 /** data by type (key tiers and the anonymous limiter); any extension not listed in either set is data too */
 const DATA_EXT: Record<string, PathClass> = {
   parquet: 'parquet', pmtiles: 'pmtiles', tif: 'tif', tiff: 'tif', duckdb: 'data', zip: 'data', gz: 'data', fgb: 'data',
@@ -118,7 +119,7 @@ function byType(lower: string): { cls: PathClass, gate: Gate } {
 }
 
 /** path class and gate of an object key (a FILE: `handle()` gates a folder URL itself). Public: by type, not prefix:
- *  json/md/html/png/jpg/txt/csv/svg/atom/xml (and an extensionless `credits`) are open; parquet/pmtiles/tif/duckdb/zip/gz/fgb
+ *  json/md/html/png/jpg/txt/csv/svg/atom/xml/mp4/vtt (and an extensionless `credits`) are open; parquet/pmtiles/tif/duckdb/zip/gz/fgb
  *  and unknown extensions are data, which falls to the anonymous tier without a key, except under `gazetteer/index/` (open).
  *  `atlas-restricted/...`: class `unlisted` always; a capability path (`isCapabilityPath`: `atlas-restricted/<ULID>/<file path>`)
  *  takes the gate of its type exactly as a public file does, every other key there needs a key.
@@ -149,6 +150,8 @@ const TYPES: Record<string, string> = {
   jpeg:    'image/jpeg',
   png:     'image/png',
   svg:     'image/svg+xml',
+  mp4:     'video/mp4',
+  vtt:     'text/vtt; charset=utf-8',
   atom:    'application/atom+xml; charset=utf-8',
   xml:     'application/xml; charset=utf-8',
   zip:     'application/zip',

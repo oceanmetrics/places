@@ -2,12 +2,13 @@
   // "Layers that cover this place": the atlas collections and the gazetteer's ERDDAP layers whose extent meets the place's
   // box (layers.ts `layersCovering`, tested), each with its way in: the atlas opened on the collection with the place, or
   // this page's map with the layer under it. no rules here.
-  import { atlasHref, coverLine, erddapLayer, layersCovering, loadAtlasCollections, type Box, type CoverLayer, type Covering } from './layers'
-  import type { ErddapLayer } from './map/gridLayer'
+  import { atlasCoverHref, coverLine, erddapLayer, layersCovering, loadAtlasCollections, type Box, type CoverLayer, type Covering } from './layers'
+  import type { ErddapLayer } from '@oceanmetrics/map/layers'
   import { buildSearch } from './grammar'
   import { loc } from './router.svelte'
 
-  let { placeId, name, bbox, erddap }: { placeId: string; name: string; bbox: Box | null; erddap: ErddapLayer[] } = $props()
+  // `drawn` false: a derived layer's place (its boundary internal), so the atlas opens on its box, not on a place it would not find
+  let { placeId, name, bbox, erddap, drawn = true }: { placeId: string; name: string; bbox: Box | null; erddap: ErddapLayer[]; drawn?: boolean } = $props()
 
   let atlas = $state<CoverLayer[]>([])
   let phase = $state<'loading' | 'ok' | 'error'>('loading')
@@ -34,7 +35,7 @@
           <span class="t">{h.title}</span>
           <span class="muted">{' · '}{h.source === 'atlas' ? 'atlas' : 'ERDDAP'}{h.note ? ` · ${h.note}` : ''}</span>
           {#if h.source === 'atlas'}
-            <a href={atlasHref(h.id, placeId, name)} target="_blank" rel="noopener noreferrer">Open in the atlas with this place ↗</a>
+            <a href={atlasCoverHref(h.id, { id: placeId, name, bbox, drawn })} target="_blank" rel="noopener noreferrer">{drawn ? 'Open in the atlas with this place ↗' : 'Open in the atlas here ↗'}</a>
           {:else if h.layerKey}
             <a href={underHref(h.layerKey)}>Under the map</a>
           {/if}

@@ -110,12 +110,17 @@ def test_mpa_inventory_getplace_reads_under_1mb():
 
 
 def test_noaa_sanctuaries_getplace_does_not_read_the_whole_file():
-  """regression: the layer was ONE 5.5 MB row group, so every lookup read the file."""
+  """regression: the layer was ONE 5.5 MB row group, so every lookup read the file. one group per sanctuary (18 since
+  2.0.0): a lookup reads that sanctuary's boundary and no other."""
   d = staged("noaa_sanctuaries")
   md = pq.ParquetFile(d / "places.parquet").metadata
-  assert md.num_row_groups == md.num_rows == 47
-  pid = pq.read_table(d / "places.parquet", columns=["place_id"]).column(0)[0].as_py()
-  assert lookup_bytes(d / "places.parquet", pid) < 600_000
+  assert md.num_row_groups == md.num_rows == 18
+  sizes = {pid: lookup_bytes(d / "places.parquet", pid)
+           for pid in pq.read_table(d / "places.parquet", columns=["place_id"]).column(0).to_pylist()}
+  one_group = [sum(md.row_group(i).column(j).total_compressed_size for j in range(md.row_group(i).num_columns))
+               for i in range(md.num_row_groups)]
+  assert sorted(sizes.values()) == sorted(one_group)        # each lookup is exactly one row group
+  assert sizes["ONMS:GRNMS"] < 20_000                        # Gray's Reef is a rectangle
 
 
 @pytest.mark.parametrize("slug", WAVE1)
@@ -141,9 +146,11 @@ def test_pacific_og_leases_leave_out_the_renewable_renacv_leases():
   assert prov["sources"][0]["record_count"] == 34
 
 
-def test_noaa_sanctuaries_status_date_is_empty_not_the_retrieval_day_regression():
-  # the ONMS source serves no edit date: status_date stays empty (d28e9ed), else apps would show e.g.
-  # "Chumash Heritage (designated <retrieval day>)"; source_date keeps the retrieval-day fallback
+def test_noaa_sanctuaries_status_date_is_never_the_retrieval_day_regression():
+  # until 1.1.1 the MarineCadastre layer served no edit date and status_date stayed empty (d28e9ed), else apps would
+  # show e.g. "Chumash Heritage (designated <retrieval day>)". since 2.0.0 every row has the date of its own zip on
+  # NOAA ONMS's GIS data page (test_onms.py checks it against the provenance): still never the day it was fetched
   d = staged("noaa_sanctuaries")
-  t = pq.read_table(d / "places.parquet", columns=["status", "status_date", "source_date"]).to_pylist()
-  assert all(r["status"] == "designated" and not r["status_date"] and r["source_date"] is not None for r in t)
+  t = pq.read_table(d / "places.parquet", columns=["status", "status_date", "source_date", "retrieved"]).to_pylist()
+  assert all(r["status"] == "designated" and r["status_date"] == r["source_date"].isoformat() for r in t)
+  assert all(r["source_date"] <= r["retrieved"].date() for r in t)

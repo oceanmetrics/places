@@ -44,12 +44,12 @@
 </script>
 
 {#if files?.length}
-  <h3>Values of this place's indicators</h3>
+  <h3>Values of this place's metrics</h3>
   <div class="row">
     <button class="btn secondary" type="button" disabled={busy} onclick={() => get('csv')}>Values (CSV)</button>
     <button class="btn secondary" type="button" disabled={busy} onclick={() => get('parquet')}>Values (Parquet)</button>
   </div>
-  <p class="muted small">Every value of the place from the {files.length} values files its indicator cards list (each read whole from the indicators catalog, then filtered to <code>{placeId}</code>), one row per value with the file it came from; each card's Reproduce gives the same file and a DuckDB query.{#if note}{' '}<span aria-live="polite">{note}</span>{/if}</p>
+  <p class="muted small">Every value of the place from the {files.length} values files its metric cards list (each read whole from the metrics catalog, then filtered to <code>{placeId}</code>), one row per value with the file it came from; each card's Reproduce gives the same file and a DuckDB query.{#if note}{' '}<span aria-live="polite">{note}</span>{/if}</p>
 {/if}
 
 <style>

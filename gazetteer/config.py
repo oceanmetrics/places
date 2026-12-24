@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 
+from .hierarchy import parent_problems
 from .status import layer_status
 
 PLACE_TYPES = {"lease", "planning_area", "aoa", "station", "transect"}
@@ -23,8 +24,12 @@ KINDS |= {"navigator_export"}                # ProtectedSeas Navigator Direct Da
 PLACE_TYPES |= {"disposal_site", "military_area"}   # MarineCadastre scan 2026-10-20: EPA ocean disposal sites; Navy OPAREAs, SUA
 PLACE_TYPES |= {"statistical_area", "high_seas_area"}   # fao_major_areas; fao_high_seas (the high seas cut by FAO area), 2026-10-20
 KINDS |= {"derive"}                          # computed from other collections' built parquet (gazetteer/derive.py)
+KINDS |= {"onms_gis_page"}                   # NOAA ONMS GIS data page: one zipped shapefile per sanctuary (gazetteer/onms.py)
 FILTER_KINDS = {"arcgis", "navigator_export"}   # source kinds that take `exclude` / `include` ({native field: [values]})
 ACCESS = ("public", "unlisted")             # config `access`: public (default) is listed and searched; unlisted is reachable by link only
+REBUILD = ("auto", "on_request")            # config `rebuild`: auto (default) is rebuilt by the scheduled sync when its source
+                                            # changes; on_request only by a sync run that names it (noaa_sanctuaries: the
+                                            # monthly area check decides, gazetteer/area_check.py)
 STYLE_KEYS = {"fill_color", "fill_opacity", "line_color", "line_width"}   # config `style:` (polygon layers)
 
 REQUIRED = ["slug", "title", "description", "authority", "place_type", "version", "license", "attribution",
@@ -80,8 +85,22 @@ def validate_config(cfg: dict, label: str = "config") -> None:
   except ValueError as e:
     errs.append(str(e))
   errs += reference_problems(cfg)
+  errs += parent_problems(cfg)
+  if "download" in cfg and not isinstance(cfg["download"], bool):
+    errs.append(f"download must be true or false (default true), got {cfg['download']!r}")
+  if cfg.get("download") is False and (cfg.get("reference") or cfg.get("display")):
+    errs.append("download: false is for a collection we publish as parquet + PMTiles; a `reference` or `display` "
+                "collection publishes no data files at all")
+  if cfg.get("download") is False and not (cfg.get("source_page") or cfg.get("source_home")):
+    errs.append("download: false needs source_page or source_home (the page that offers the files, shown instead of a link)")
   if cfg.get("access", "public") not in ACCESS:
     errs.append(f"access must be one of {list(ACCESS)} (default public), got {cfg['access']!r}")
+  if cfg.get("rebuild", "auto") not in REBUILD:
+    errs.append(f"rebuild must be one of {list(REBUILD)} (default auto), got {cfg['rebuild']!r}")
+  ch = cfg.get("changes")
+  if ch is not None and not (isinstance(ch, dict) and ch and all(
+      isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v) and isinstance(n, str) and n.strip() for v, n in ch.items())):
+    errs.append("changes must map a version ('2.0.0', quoted) to its note for the README")
   if cfg.get("spatial_sort") and cfg.get("id_sort"):
     errs.append("spatial_sort and id_sort are exclusive (one row order)")
   sf = cfg.get("search_fields")
@@ -100,6 +119,10 @@ def validate_config(cfg: dict, label: str = "config") -> None:
       errs.append(f"sources[{i}].url missing")
     if src.get("kind") == "derive":
       errs += [f"sources[{i}]: {p}" for p in derive_problems(src)]
+    if src.get("kind") == "onms_gis_page":
+      errs += [f"sources[{i}]: {p}" for p in onms_problems(src)]
+    if src.get("kind") == "calcofi_positions":
+      errs += [f"sources[{i}]: {p}" for p in calcofi_problems(src)]
     for key in ("exclude", "include"):
       rule = src.get(key)
       if rule is None:
@@ -146,10 +169,65 @@ def derive_problems(src: dict) -> list[str]:
   return errs
 
 
+def calcofi_problems(src: dict) -> list[str]:
+  """checks of a `kind: calcofi_positions` source (gazetteer/calcofi.py): `core_url` (the 75-station KML) is set; a
+  source with a `page` (the Station Positions page, read for the files' links) names the two files it finds there,
+  `file` (the station table) and `core_file`, each the file name its fallback URL (`url`, `core_url`) ends in."""
+  errs = [] if src.get("core_url") else ["core_url missing (the 75-station KML)"]
+  if not src.get("page"):
+    return errs
+  for name, url in (("file", "url"), ("core_file", "core_url")):
+    f = src.get(name)
+    if not (isinstance(f, str) and f.strip() and "/" not in f):
+      errs.append(f"{name} must be the file name the page links (a source with a page)")
+    elif src.get(url):
+      stem, dot, ext = f.rpartition(".")
+      last = str(src[url]).split("?", 1)[0].rsplit("/", 1)[-1]
+      if not re.fullmatch(re.escape(stem) + r"(?:_\d+)?" + re.escape(dot + ext), last, flags=re.I):
+        errs.append(f"{url} ({src[url]}) is not a link to {f}")
+  return errs
+
+
+def onms_problems(src: dict) -> list[str]:
+  """checks of a `kind: onms_gis_page` source (gazetteer/onms.py): `sites` maps every zip file name the page links to
+  {code, name}, one code per site; `expected_count`, when set, is the number of sites (the two are edited together when
+  a sanctuary is added); `ignore` lists zip file names on the page that are not site boundaries; `simplify` is
+  {over_vertices, tolerance_deg} (a geometry built from a file of more vertices is simplified by that many degrees);
+  `lock` names the JSON file beside the config that says which earlier geometry each zip was built into."""
+  errs = []
+  sites = src.get("sites")
+  ok = (isinstance(sites, dict) and sites and all(
+    isinstance(f, str) and f.lower().endswith(".zip") and "/" not in f and isinstance(v, dict)
+    and all(isinstance(v.get(k), str) and v[k].strip() for k in ("code", "name")) for f, v in sites.items()))
+  if not ok:
+    return ["sites must map each zip file name to {code, name}"]
+  codes = [v["code"] for v in sites.values()]
+  dup = sorted({c for c in codes if codes.count(c) > 1})
+  if dup:
+    errs.append(f"sites: code(s) listed twice: {dup}")
+  if src.get("expected_count") is not None and src["expected_count"] != len(sites):
+    errs.append(f"expected_count is {src['expected_count']} but sites lists {len(sites)}")
+  ignore = src.get("ignore")
+  if ignore is not None and not (isinstance(ignore, list) and all(isinstance(f, str) and f for f in ignore)):
+    errs.append("ignore must be a list of zip file names")
+  elif ignore and set(ignore) & set(sites):
+    errs.append(f"ignore names file(s) that sites lists: {sorted(set(ignore) & set(sites))}")
+  simp = src.get("simplify")
+  num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+  if simp is not None and not (isinstance(simp, dict) and set(simp) == {"over_vertices", "tolerance_deg"}
+                               and isinstance(simp["over_vertices"], int) and num(simp["over_vertices"])
+                               and num(simp["tolerance_deg"])):
+    errs.append("simplify must be {over_vertices: a whole number > 0, tolerance_deg: degrees > 0}")
+  lock = src.get("lock")
+  if lock is not None and not (isinstance(lock, str) and lock.endswith(".json") and "/" not in lock):
+    errs.append("lock must be the name of a .json file beside the config")
+  return errs
+
+
 def display_problems(cfg: dict) -> list[str]:
   """checks of `display: {via, id_from}`: a collection with no geometry of its own to publish (a derived piece of a
   reference collection) is drawn by another collection's PMTiles (`via`), each piece in the one whose place_id equals
-  the piece's `id_from` column. e.g. fao_high_seas: {via: fao_major_areas, id_from: fao_id}."""
+  the piece's `id_from` column. e.g. fao_high_seas until 2026-12-22: {via: fao_major_areas, id_from: fao_id}."""
   d = cfg.get("display")
   if d is None:
     return []

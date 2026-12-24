@@ -18,11 +18,13 @@ input verbatim, and `area_km2` (geodesic, WGS84 ellipsoid). pieces under `min_ar
 boundaries almost agree: they are dropped and reported in the build's `dropped` notes.
 
 inputs are read from the first directory that holds `<slug>/places.parquet`: `PLACES_INTERNAL` (default
-~/data/oceanmetrics/places-internal: the private copies of reference collections such as Marine Regions), then
-`PLACES_STAGING` (default catalog/staging next to this package). the inputs' geometry is stored split at +/-180, so a
-planar intersection is right on both sides of the antimeridian. the derived geometry is as restricted as its most
-restricted input: a derived collection from a reference collection is itself a reference collection (config
-`display`, see stac.py), never published as files.
+~/data/oceanmetrics/places-internal: the private copies of reference collections, and the superseded copies of the
+Marine Regions ones, public since 2026-12-20), then `PLACES_STAGING` (default catalog/staging next to this package).
+to build from the published inputs, pull them into `PLACES_STAGING` and point `PLACES_INTERNAL` at a folder without
+them (catalog/staging/RUNBOOK_PUBLISH.md). the inputs' geometry is stored split at +/-180, so a planar intersection is
+right on both sides of the antimeridian. the derived geometry is as restricted as its most restricted input: a derived
+collection from a reference collection is itself a reference collection (config `display`, see stac.py), never
+published as files; one from a `download: false` collection takes that tier (fao_high_seas, since 2026-12-22).
 """
 from __future__ import annotations
 

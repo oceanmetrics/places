@@ -68,12 +68,76 @@ layer's `sources/<authority>/<layer>.yml` (default `public`) through the collect
 stays in `layers.json` so a link to it works, but it is not in the place index (no search) and
 `@oceanmetrics/places` `layers()` omits it unless called with `{ includeUnlisted: true }`.
 
+### Series, sets and where a place sits
+
+`layers.json` has a top-level `series` (the kinds of place a picker offers: national marine sanctuaries, EEZs, BOEM
+planning areas ...) and `sets` (named lists of layers offered as one choice, `set:<id>`), both from `sources/series.yml`,
+and each row names its `series` (null for none). The place index (version 1.1.0) has `region`, the FAO Major Fishing Area
+holding the place, and `parent`, the place_id of the place it belongs to by the optional `parent:` key of its source YAML
+(a template of the place's own columns, e.g. `"MRGID:{mrgid_eez}"`, or `{within: boem_ocs_planning}`). Each collection's
+rows are also in `index/collections/<slug>.parquet`, for an app that lists one series.
+
 ```sql
 -- the res-5 cells of Monterey Bay NMS, with the share of each inside
 SELECT h3, share
 FROM read_parquet('https://storage.oceanmetrics.io/gazetteer/noaa_sanctuaries/h3/res=5/membership.parquet')
-WHERE place_id = 'NMS:MBNMS';
+WHERE place_id = 'ONMS:MBNMS';
 ```
+
+## National marine sanctuaries (`noaa_sanctuaries`)
+
+One collection holds the U.S. national marine sanctuaries: `noaa_sanctuaries`, one row per sanctuary (18), ids
+`ONMS:<CODE>` by NOAA's site code (`ONMS:FKNMS`, `ONMS:MBNMS`, `ONMS:PMNM`). It is built from the zipped shapefiles on
+the GIS data page of NOAA's Office of National Marine Sanctuaries, https://sanctuaries.noaa.gov/library/imast_gis.html
+(source kind `onms_gis_page`, `gazetteer/onms.py`): every polygon of a site's shapefile is unioned into one
+multipolygon, and each row carries its own zip (`source_url`), that zip's checksum (`source_sha256`) and that file's
+date (`source_date`, `status_date`: its HTTP Last-Modified, else the newest date inside the shapefile, never the day it
+was fetched).
+
+- **The page and the table must agree.** `sites` in `sources/noaa/sanctuaries.yml` maps each zip file name to a code
+  and a name. A zip on the page that the table does not list, or a site whose zip the page no longer links, **fails the
+  build** with a message that names the file: add the new sanctuary (and raise `expected_count`), or change the file
+  name of a replaced file, by hand; a zip that is not a site boundary goes in the source's `ignore` list. Nothing is
+  guessed or skipped.
+- **An unchanged zip keeps its geometry byte for byte.** Statistics computed for a place are cached under a hash of the
+  cells its outline covers, so an outline derived again from the same shapefile (another ring start, a vertex more)
+  would have every number of that place computed again. A build therefore compares the sha-256 of each zip with the one
+  its published row records (`source_sha256`): the same file carries the published WKB into the new row, a changed file
+  is built from its shapefile. For 2.0.0, the first build from this page, `sources/noaa/sanctuaries.lock.json` names
+  the row of `places` 2.0.0 (`NMS:<CODE>`) that each zip was built into (hashes only, no geometry): 17 sites keep that
+  geometry, Florida Keys is NOAA's new file. An unchanged zip whose earlier geometry cannot be read **stops the build**;
+  it is rebuilt only when asked: `uv run build.py build --slug noaa_sanctuaries --rebuild-geometry FKNMS` (no code:
+  every site). The build reads the published catalog at `--published-base` (default the storage host; the sync passes
+  `store:gazetteer`). `provenance.json` and the collection README say, per site, carried or rebuilt and from what.
+- **A boundary of more than 250,000 vertices is simplified** (`simplify: {over_vertices, tolerance_deg}` in the source):
+  by 0.0001 degrees (about 11 m) with its topology preserved, so no part or hole is lost. Today that is Florida Keys
+  alone (2,293,210 vertices in NOAA's file, 105,418 in the row). `source_vertices` is the count in NOAA's file,
+  `simplified_deg` the tolerance (null on every other row). The build fails when the simplified area differs from the
+  file's by more than 0.2 % or the result is not valid. A carried row is the geometry its rule gave: change the rule
+  and the rows it touches are rebuilt.
+- **One row per row group** (`row_group_size: 1`), so a browser that draws or masks one sanctuary reads that sanctuary's
+  bytes only.
+- `detect` compares the page's list of zip links and every zip's HTTP validators (after redirects) with the `files`
+  of the published `provenance.json`, so a replaced file or a new link rebuilds the collection.
+- **The weekly sync does not rebuild it by itself** (`rebuild: on_request` in the source): it reports a changed zip as
+  held. **The monthly area check** (`.github/workflows/area-check.yml`, the 2nd of each month; `gazetteer/area_check.py`)
+  downloads every zip on the page and compares it with its published row: the same sha-256 is unchanged; a changed zip
+  is read as the build reads it and its area compared with the area of the file the row was built from. Within 1 %
+  (a file exported again, a vertex moved) is a note and nothing is rebuilt, so the place keeps its geometry and its
+  statistics; more than 1 %, a new zip on the page or a site without one opens an issue naming the site and the old and
+  new area. A person then rebuilds it: `gh workflow run sync.yml -f slug=noaa_sanctuaries`. By hand, read-only:
+  `uv run python -m gazetteer.area_check` (`--published-base store:gazetteer` on the mini).
+- Since 2.0.0 (before: 47 unit polygons of a MarineCadastre layer, ids `ONMS:<site-name>[:<unit>]`). `NMS:<CODE>` of
+  the legacy `places` collection (erddap-places, the same 18 sites) is the same place as `ONMS:<CODE>`. **`places` is
+  retired** (`sources/retired.yml`, 2026-12-21): it is in neither the place index nor `layers.json`, so no search, layer
+  menu or collection list offers it, and `@oceanmetrics/places` reads `NMS:<CODE>` and the slug `places` as
+  `ONMS:<CODE>` and `noaa_sanctuaries`. Its files stay in the store (old links keep working; its `collection.json` says
+  `deprecated: true` with a `successor-version` link, its README opens with a notice), and so do the `NMS:` statistics.
+- **Its statistics carry over.** Every precomputed unit of `gazetteer/stats/` was computed for `NMS:<CODE>`; for the 17
+  sanctuaries whose outline is byte for byte the `places` one, the same files under `ONMS:<CODE>` are written by
+  `uv run python -m gazetteer.stats_rekey --out DIR` (the rows with `place_id` rewritten; the provenance and Item say
+  where they came from and why) and uploaded with om-publish.sh, where the engine cannot compute them again (the
+  Copernicus Marine datasets, 2026-12). Florida Keys' are recomputed on its 2025 outline.
 
 ## Layout
 
@@ -88,6 +152,9 @@ WHERE place_id = 'NMS:MBNMS';
 | `@oceanmetrics/places` (JS client) | not in this repo: lives in https://github.com/oceanmetrics/platform `packages/places` since 2026-10-22; on npm as `@oceanmetrics/places`, which `web/` depends on |
 | `tests/` | pytest, one fixture per source rule |
 | `.github/workflows/sync.yml` | weekly change detection, rebuild and publish |
+| `.github/workflows/area-check.yml` | monthly area check of the sanctuaries against NOAA's page (an issue for a boundary change) |
+| `sources/retired.yml` | collections retired from the index and layers.json, their files kept (`gazetteer/retire.py`) |
+| `gazetteer/stats_rekey.py` | statistics of an unchanged sanctuary copied from `NMS:` to `ONMS:` ids, into a folder to upload |
 
 ## Quickstart
 

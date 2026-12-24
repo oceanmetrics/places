@@ -20,7 +20,7 @@ Which paths are served (`target()` in `src/paths.ts`):
 
 | Request path | Result |
 |---|---|
-| `/gazetteer/...`, `/indicators/...`, `/atlas/...`, `/obis-h3/...`, `/basemap/...`, `/marine-atlas/...`, `/issues/...` | served from `BUCKET` (`oceanmetrics-io-public-enam`), gated by type (next table) |
+| `/gazetteer/...`, `/indicators/...`, `/atlas/...`, `/obis-h3/...`, `/basemap/...`, `/marine-atlas/...`, `/issues/...`, `/videos/...` (the site's films) | served from `BUCKET` (`oceanmetrics-io-public-enam`), gated by type (next table) |
 | `/index.html`, `/README.md` (and `/`, which reads `index.html`) | served, keyless; every other root object (`nc.parquet`, `indicators.pmtiles`) is a 404 |
 | a folder URL ending in `/` (`/marine-atlas/`, `/marine-atlas/cog/`) | serves `index.html` under it when that object exists (the old Caddy's `/marine-atlas/` rewrite), else a generated listing of the folder (see Listings), or 404 when nothing is under it |
 | `/atlas-restricted/<ULID>/<file path>` (a file of a restricted atlas collection, not linked from `catalog.json`; `<ULID>` 26 characters of Crockford base32, any case) | a **capability path** (see "Share links"): served from `BUCKET` without a key, gated by its type exactly as a public file (next table), metric class `unlisted`, `X-Robots-Tag: noindex, nofollow` |
@@ -32,7 +32,7 @@ How a served public path is gated, by type, not by prefix (`classify()`):
 
 | Request | Result |
 |---|---|
-| `*.json` (STAC, `catalog.json`, `layers.json`, `indicators.json`, `latest.json`, `versions.json`), `*.md`, `*.html`, `*.png`, `*.jpg`/`*.jpeg`, `*.txt`, `*.csv`, `*.svg`, `*.atom`/`*.xml` (the indicators Atom feeds, `indicators/feeds/`: `application/atom+xml` as stored, else the extension's type), `credits`, anything under `gazetteer/index/` | keyless. A `?key=` is used only for attribution; a wrong or stale one is ignored, never a 403. Class `stac` for json, else `other` |
+| `*.json` (STAC, `catalog.json`, `layers.json`, `indicators.json`, `latest.json`, `versions.json`), `*.md`, `*.html`, `*.png`, `*.jpg`/`*.jpeg`, `*.txt`, `*.csv`, `*.svg`, `*.atom`/`*.xml` (the indicators Atom feeds, `indicators/feeds/`: `application/atom+xml` as stored, else the extension's type), `*.mp4` and `*.vtt` (the site's films and their captions, played by ranges), `credits`, anything under `gazetteer/index/` | keyless. A `?key=` is used only for attribution; a wrong or stale one is ignored, never a 403. Class `stac` for json, else `other` |
 | data: `*.parquet`, `*.pmtiles`, `*.tif`/`*.tiff`, `*.duckdb`, `*.zip`, `*.gz`, `*.fgb`, and any extension not in the keyless list, with a valid `?key=` | served; Origin must match the key's allow-list (no Origin header, as from curl/R/QGIS, passes). Class `parquet`, `pmtiles`, `tif`, else `data` |
 | same, no key | **anonymous tier**: served, but through the `ANON_LIMITER` rate-limit binding (1,200 requests a minute per client IP, every keyless data request counts, so a map session of several Place page views is never throttled); over the limit is a 429, not a 403 |
 | same, no key, un-ranged GET of a parquet over `FULLFILE_BYTES` | also counts against `ANON_FULLFILE_LIMITER`, a separate budget of 60 a minute per client IP; the 61st in a minute is a 429 (same body and `Retry-After: 60`), so a bulk download is throttled while ranged reads are not. Keyed tiers are unchanged |
@@ -189,7 +189,7 @@ on 2026-10-23):
 | `obis-h3/v<digits>/**` | a release folder (`v20261012/species_flat/res=3/p=<cell>.parquet`, `files.parquet`) |
 | `marine-atlas/**/<hash>.tif\|.pmtiles`, `marine-atlas/**/<hash>_3857.tif` | content-addressed (`cog/`, `native/`, `cog_3857/`, `v7/cog_3857/`; the marine-atlas README) |
 | `atlas/<collection>/**/v<digits>/**` | a versioned folder below the collection (`aquamaps_native/registry/v2/registry.parquet`) |
-| `basemap/<set>/**/v<digits>/**` | a versioned folder; **none exists yet** |
+| `basemap/<set>/**/v<digits>/**` | a versioned folder (`gebco/v20261023/{contours,far,core,core-sanctuaries,names}.pmtiles`, `osm/v20261023/land.pmtiles`, which the apps' basemap reads) |
 
 Never: any JSON or other metadata type (`latest.json`, `collection.json`, `release.json`, `catalog.json`, `layers.json`,
 `indicators.json`, `changes/latest.json`, the `feeds/` Atom files), `_history/`, `gazetteer/` (`<slug>/places.parquet` is
@@ -201,7 +201,9 @@ replaced per version; there is no `<slug>/<semver>/` folder), `basemap/gebco/*.p
 starts a new version folder (`obis-h3/v<next>/`). The release `v20261012` was amended in place twice on 2026-10-23
 (obisindicators 0.11 and 0.12) before this cache existed; after it, a browser keeps such a file for a year. A mistake at
 the edge is fixable (Cloudflare dashboard, Caching > Purge, by URL: the cache key is the public URL without the query,
-`https://storage.oceanmetrics.io/<key>`, or Purge Everything); a browser's copy is not.
+`https://storage.oceanmetrics.io/<key>`, and for an object over the cap each block's URL,
+`https://storage.oceanmetrics.io/<key>?om-block=1048576-<i>` for i from 0 to size/1 MiB; or Purge Everything); a
+browser's copy is not.
 
 How (for an immutable key, after the key, Origin, limit and cap checks, which are unchanged; so a copy is only ever
 served to a request that passed them, and every hit writes its Analytics Engine row like any other response):
@@ -214,13 +216,37 @@ served to a request that passed them, and every hit writes its Analytics Engine 
 - A miss answers from R2 as before. When the object is at most `EDGE_CACHE_MAX_BYTES` (8 MiB) the whole object is
   stored after the response (`ctx.waitUntil`): an un-ranged GET tees its body into the cache, a ranged GET or a HEAD
   fetches the whole object from R2 in the background (skipped if its ETag changed; one fill per key per isolate).
-- Over the cap: ranges pass through to R2 every time (`X-OM-Cache: pass`), with the immutable header, so only the
-  browser keeps them.
+- Over the cap (the basemap PMTiles, large COGs and parquet): the object is kept as aligned blocks of
+  `EDGE_BLOCK_BYTES` (1 MiB; block i is bytes `[i MiB, (i+1) MiB)`, the last one short), each under its own key, the
+  public URL plus `?om-block=1048576-<i>` (an object's own key never has a query, since `?` in a name is escaped, so a
+  block key cannot be an object's, and the request's `?key=` never reaches either). A GET with one bounded range
+  `bytes=a-b` touching at most `EDGE_BLOCK_MAX_BLOCKS` (8) blocks looks the blocks up alongside the whole copy; when
+  all are there it is a `206` from them with no R2 call (`X-OM-Cache: hit`: the total size in `Content-Range` is stored
+  with each block; ETag, Last-Modified, type and a stored Content-Encoding come from the block; If-None-Match/If-Match
+  and the date preconditions are evaluated against them as on a whole copy; an If-Range that does not match reads
+  the whole object from R2 as before). When any block is missing R2 answers (`miss`) and the missing blocks are stored
+  after the response: one aligned R2 read per run of missing blocks, only if the object's ETag is still the one R2
+  just answered with, one fill per block per isolate; a block of another ETag counts as missing; a failed store only
+  skips the copy. Why 1 MiB: the basemap's ranges are 16 KiB (the PMTiles header) and 90 to 280 kB (tiles), so a range
+  touches 1.1 to 1.3 blocks on average, a miss reads at most 2 MiB from R2 in the background, and one block holds about
+  five neighbouring tile ranges (PMTiles orders tiles along a Hilbert curve).
+- Still passed through to R2 every time (`X-OM-Cache: pass`, with the immutable header, so only the browser keeps
+  them): over the cap, a suffix (`bytes=-n`) or open-ended (`bytes=a-`) range (which blocks they need depends on the
+  size), a range of more than 8 blocks, a multi-range or un-ranged GET, and HEAD.
+- The Cache API stores a block without Content-Encoding (the header is kept as `x-om-content-encoding` and restored
+  when served), so an encoded object's blocks are its stored bytes, served as a range of them with the stored header.
 - Off on the workers.dev preview (its Cache API stores nothing, so a fill would only add R2 reads): the preview sends
   the immutable header and `X-OM-Cache: pass`, and its timings are the R2 baseline.
 
 The cache is per data center and Cloudflare evicts what is not read, so the first reader of a file at a data center
-pays the R2 round trip and the next ones do not.
+pays the R2 round trip and the next ones do not. For blocks that first reader also pays one background Class B read per
+run of missing blocks (R2 has no egress fee): each of a map load's ~26 basemap ranges fills one or two 1 MiB blocks, so
+the first load at a data center reads up to about 26 to 52 MiB from R2 in the background (less where ranges share a
+block), and the Cache API holds those blocks until Cloudflare evicts them.
+
+After a deploy, `node scripts/edge-probe.mjs https://storage.oceanmetrics.io` issues the basemap's 26-range pattern
+twice (GET only) and prints the `X-OM-Cache` counts and time to headers of each pass: before blocks both passes are
+`pass`; with them the first is mostly `miss` and the second `hit`.
 
 ## Metering
 
@@ -246,7 +272,7 @@ Consequence: a cap is enforced with up to ~15 minutes of lag, and it is a billin
 ```sh
 cd worker
 npm install
-npm test            # vitest + @cloudflare/vitest-plugin (workerd via miniflare), 356 tests
+npm test            # vitest + @cloudflare/vitest-plugin (workerd via miniflare), 385 tests
 npm run typecheck
 ```
 

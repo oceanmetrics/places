@@ -18,11 +18,17 @@ log = logging.getLogger(__name__)
 
 
 REPO = Path(__file__).resolve().parent.parent
+CARRY_KINDS = {"onms_gis_page"}   # source kinds that carry the geometry of an unchanged file from the published catalog
 NO_TILES = {"min_zoom": 0, "max_zoom": 0, "center": [0, 0, 0]}   # the PMTiles header of a collection that has none (`display`)
 
 
-def fetch_source(src: dict, cache: Path, delay: float = 0.5, s=None) -> SourceResult:
-  """fetch one configured source (ArcGIS layer or zipped shapefile) into the cache directory."""
+def fetch_source(src: dict, cache: Path, delay: float = 0.5, s=None, cfg: dict | None = None,
+                 published_base: str | None = None, rebuild_geometry: list[str] | None = None) -> SourceResult:
+  """fetch one configured source (ArcGIS layer, zipped shapefile, WFS layer, a page of zips ...) into the cache directory.
+
+  `cfg`, `published_base` and `rebuild_geometry` serve a kind that carries the geometry of an unchanged file from the
+  published catalog (onms_gis_page): the collection's config, the catalog to read (see published_file) and the codes
+  to build from their file anyway."""
   if src["kind"] == "arcgis":
     return fetch.fetch_arcgis(src, delay=delay, raw_dir=cache / "raw" / (src.get("component") or "layer"), s=s)
   if src["kind"] == "shapefile_zip":
@@ -38,6 +44,12 @@ def fetch_source(src: dict, cache: Path, delay: float = 0.5, s=None) -> SourceRe
   if src["kind"] == "derive":
     from .derive import fetch_derive   # computed from other collections' built parquet (PLACES_INTERNAL / PLACES_STAGING)
     return fetch_derive(src)
+  if src["kind"] == "onms_gis_page":
+    from .onms import fetch_onms_gis_page   # NOAA ONMS GIS data page: one zipped boundary shapefile per sanctuary
+    read = (lambda rel, dest: published_file(published_base, rel, dest, s)) if published_base else None
+    return fetch_onms_gis_page(src, cache, s=s, slug=(cfg or {}).get("slug"),
+                               config_dir=Path(cfg["_path"]).parent if cfg and cfg.get("_path") else None,
+                               published=read, rebuild=rebuild_geometry)
   raise ValueError(f"unknown source kind {src['kind']}")
 
 
@@ -52,8 +64,13 @@ def provenance_record(cfg: dict, results: list[SourceResult], rows: int, dropped
   }
 
 
-def build_layer(cfg: dict, staging: Path, cache: Path, version: str | None = None, delay: float = 0.5) -> dict:
-  """fetch, normalise and write catalog/staging/<slug>/; returns a summary dict. raises on any failed check."""
+def build_layer(cfg: dict, staging: Path, cache: Path, version: str | None = None, delay: float = 0.5,
+                published_base: str | None = None, rebuild_geometry: list[str] | None = None) -> dict:
+  """fetch, normalise and write catalog/staging/<slug>/; returns a summary dict. raises on any failed check.
+
+  `published_base` (the catalog's URL or `store:<prefix>`, as for `detect`) is where a source that carries the geometry
+  of an unchanged file reads its published rows; `rebuild_geometry` names the places to build from their file anyway
+  (`['*']`: all of them). both go to fetch_source for the kinds in CARRY_KINDS only; every other kind is fetched as before."""
   slug = cfg["slug"]
   version = version or cfg["version"]
   out = staging / slug
@@ -61,7 +78,8 @@ def build_layer(cfg: dict, staging: Path, cache: Path, version: str | None = Non
     shutil.rmtree(out)
   (out / "styles").mkdir(parents=True)
   s = fetch.session()
-  results = [fetch_source(src, cache / slug, delay, s) for src in cfg["sources"]]
+  carry = {"cfg": cfg, "published_base": published_base, "rebuild_geometry": rebuild_geometry}
+  results = [fetch_source(src, cache / slug, delay, s, **(carry if src["kind"] in CARRY_KINDS else {})) for src in cfg["sources"]]
   now = fetch.now_iso()
   rows, fields, dropped = build_rows(cfg, results, version)
   table = to_table(rows, fields)
@@ -167,6 +185,28 @@ def published_json(base_url: str, rel: str, s=None) -> dict | None:
   return r.json()
 
 
+def published_file(base_url: str, rel: str, dest: Path, s=None) -> Path | None:
+  """a file of the published catalog written to `dest` (returned), or None when it is not published. `base_url` as for
+  published_json: the catalog's URL over https (403 / 404 is "not published") or `store:<prefix>` for the store itself.
+  any other failure raises, and nothing is left at `dest` by a read that failed."""
+  dest = Path(dest)
+  if base_url.startswith(store.SCHEME):
+    try:
+      return store.get(f"{store.key_of(base_url.rstrip('/'))}/{rel}", dest)
+    except store.NotPublished:
+      return None
+  s = s or fetch.session()
+  r = s.get(f"{base_url.rstrip('/')}/{rel}", timeout=300)
+  if r.status_code in (403, 404):
+    return None
+  r.raise_for_status()
+  dest.parent.mkdir(parents=True, exist_ok=True)
+  part = dest.with_name(dest.name + ".part")
+  part.write_bytes(r.content)
+  part.replace(dest)
+  return dest
+
+
 def published_provenance(base_url: str, slug: str, s=None) -> dict | None:
   """the provenance.json published for a collection, or None when it is not published (yet)."""
   return published_json(base_url, f"{slug}/provenance.json", s)
@@ -177,7 +217,8 @@ def changed_sources(cfg: dict, published: dict | None, probes: list[dict]) -> st
 
   per source: a served data_last_edit and the record count are compared; static downloads compare the HTTP
   validators (ETag / Last-Modified / Content-Length); a layer that serves no edit date is re-fetched (small) and
-  compared on its payload checksum, which the caller puts in probe['checksum'].
+  compared on its payload checksum, which the caller puts in probe['checksum']; a source made of several downloads
+  (probe['files'], e.g. onms_gis_page) is compared file by file (`changed_files`).
   """
   if published is None:
     return "not published yet"
@@ -193,11 +234,32 @@ def changed_sources(cfg: dict, published: dict | None, probes: list[dict]) -> st
     elif "checksum" in p:
       if o.get("checksum") != p["checksum"]:
         return "payload checksum changed"
+    elif "files" in p:
+      why = changed_files(o.get("files"), p["files"])
+      if why:
+        return why
     else:
       oh = o.get("http") or {}
       for k in ("etag", "last_modified", "content_length"):
         if p.get(k) and oh.get(k) != p[k]:
           return f"download {k} {oh.get(k)} -> {p[k]}"
+  return None
+
+
+def changed_files(old: list[dict] | None, new: list[dict]) -> str | None:
+  """a source made of several downloads listed on a page (onms_gis_page: one zip per sanctuary): None when the list of
+  files and every file's url and HTTP validators match the published record, else what changed, by file name. a
+  validator the server does not send now is not compared (as for a single download)."""
+  if not old:
+    return "the published record lists no files (not built from this page yet)"
+  o, n = {f["file"]: f for f in old}, {f["file"]: f for f in new}
+  added, gone = sorted(set(n) - set(o)), sorted(set(o) - set(n))
+  if added or gone:
+    return "file list changed: " + ", ".join([f"+{f}" for f in added] + [f"-{f}" for f in gone])
+  for name in sorted(n):
+    for k in ("url", "etag", "last_modified", "content_length"):
+      if n[name].get(k) and o[name].get(k) != n[name][k]:
+        return f"{name} {k} {o[name].get(k)} -> {n[name][k]}"
   return None
 
 
@@ -221,6 +283,11 @@ def detect(cfg: dict, base_url: str, s=None) -> dict:
     elif src["kind"] == "navigator_export":
       from .navigator import probe_navigator_export   # the local export's checksum (none on the runner: unchanged)
       probes.append(probe_navigator_export(src, REPO / "cache" / cfg["slug"], published))
+    elif src["kind"] == "onms_gis_page":
+      from .onms import probe_onms_gis_page   # the page's zip links and every zip's validators after redirects
+      probes.append(probe_onms_gis_page(s, src))
+    elif src["kind"] == "calcofi_positions":
+      probes.append(calcofi.probe_calcofi(s, src))   # the station table where the station page links it now
     else:
       probes.append(fetch.probe_shapefile_zip(s, src))
   reason = changed_sources(cfg, published, probes)
@@ -243,6 +310,18 @@ def detect_all(cfgs: list[dict], base_url: str, detect_one=None) -> list[dict]:
   return out
 
 
+def held(row: dict, cfg: dict, named: bool) -> dict:
+  """a detect row as the scheduled sync acts on it: a collection whose YAML says `rebuild: on_request` and whose source
+  changed is reported (`held` True, the reason kept) but not marked changed, unless the run names it (`named`: a
+  dispatch of sync.yml with its slug). noaa_sanctuaries: the monthly area check (area_check.py) decides whether a changed
+  zip is a change of the boundary, and a person rebuilds it; the weekly sync never rebuilds it by itself."""
+  if named or not row.get("changed") or cfg.get("rebuild", "auto") != "on_request":
+    return row
+  return {**row, "changed": False, "held": True,
+          "reason": f"{row['reason']} (held: rebuilt on request, after the monthly area check; run sync.yml with slug "
+                    f"{cfg['slug']})"}
+
+
 def bump_patch(version: str) -> str:
   """'1.0.3' -> '1.0.4' (the sync workflow's version for a rebuilt collection)."""
   major, minor, patch = (int(x) for x in version.split("."))
@@ -250,10 +329,14 @@ def bump_patch(version: str) -> str:
 
 
 def next_version(cfg: dict, base_url: str, s=None) -> str:
-  """the published current_version of the collection with its patch number bumped, or the config's version when
-  the collection is not in the published versions.json yet."""
+  """the version the sync builds: the published current_version of the collection with its patch number bumped. the
+  config's version instead when the collection is not in the published versions.json yet, or when the config is ahead
+  of what is published: a minor or major bump made by hand with the change that needs it (noaa_sanctuaries 2.0.0: new
+  ids and row count), which a patch bump of the published 1.1.1 would have released as 1.1.2."""
   root = published_json(base_url, "versions.json", s)
   if root is None:
     return cfg["version"]
   cur = (root.get("collections", {}).get(cfg["slug"]) or {}).get("current_version")
-  return bump_patch(cur) if cur else cfg["version"]
+  if not cur or stac.semver(cfg["version"]) > stac.semver(cur):
+    return cfg["version"]
+  return bump_patch(cur)

@@ -1,6 +1,7 @@
+import { LEGACY_SANCTUARIES_COLL, SANCTUARIES_COLL } from '@oceanmetrics/places/alias'
 import { describe, expect, it } from 'vitest'
 import {
-  bboxWkt, byGroup, cellAt, eovChips, filterEov, filterSpecies, filterTaxon, inLineage, pickWormsTaxon, speciesLineageUrl, taxonLabel, wormsNameUrl, groupIndexes, groupOf, groupsHolding, groupsHoldingText, inRings, nextSort, obisColls, obisLine, obisLinks, obisSpeciesSql, obisSummary, obisValuesSql, parseCellSpecies, placeCells,
+  bboxWkt, byGroup, cellAt, eovChips, filterEov, filterSpecies, filterTaxon, inLineage, pickWormsTaxon, speciesLineageUrl, taxonLabel, wormsNameUrl, groupIndexes, groupOf, groupsHolding, groupsHoldingText, inRings, nextSort, obisColls, obisFromLine, obisLine, obisTargets, obisWaitLine, historyPointers, countedColls, obisLinks, obisSpeciesSql, obisSummary, obisValuesSql, parseCellSpecies, placeCells,
   placeExactUrl, placeSpecies, placeSpeciesCsv, placeSpeciesUrl, sdmCsv, sdmLine, sdmSpecies, sortSpecies, speciesCheck, speciesCountLine, speciesCounts, speciesDownload, slugPart,
   DEFAULT_SPECIES_SORT, speciesLookupUrl, tilesOf, type CellGrid, type MetaLike, type ObisLookupRow, type ObisRow, type ObisSpecies, type PlaceSpeciesRow,
 } from './species'
@@ -89,6 +90,53 @@ describe('the place on the 0.05 degree grid', () => {
     const big = { type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]] }
     expect(placeCells(big, GRID, 5, 1000)).toBeNull()
     expect(placeCells({ type: 'Point', coordinates: [0, 0] }, GRID, 5)!.size).toBe(0)
+  })
+
+  // placeCells answers a grid row in one pass over the outline; these hold it to inRings cell by cell ----
+  /** the cells of a polygon's box whose centre inRings says is inside, in row order: what placeCells did before 2026-12-19 */
+  const cellByCell = (rings: number[][][]) => {
+    const xs = rings[0].map((p) => p[0]), ys = rings[0].map((p) => p[1])
+    const r0 = Math.floor((GRID.y0 - Math.max(...ys)) / GRID.res + 1e-9), r1 = Math.floor((GRID.y0 - Math.min(...ys)) / GRID.res + 1e-9)
+    const c0 = Math.floor((Math.min(...xs) - GRID.x0) / GRID.res + 1e-9), c1 = Math.floor((Math.max(...xs) - GRID.x0) / GRID.res + 1e-9)
+    const ids: number[] = []
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+      if (inRings(GRID.x0 + (c + 0.5) * GRID.res, GRID.y0 - (r + 0.5) * GRID.res, rings)) ids.push(cellAt(r, c, GRID, 5).cellId)
+    }
+    return ids
+  }
+  /** a jagged closed ring of `n` vertices around a centre: concave, so a row crosses it many times (a fixed sequence, no Math.random) */
+  const jagged = (cx: number, cy: number, radius: number, n: number, seed: number) => {
+    let s = seed
+    const rnd = () => (s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296
+    const ring = Array.from({ length: n }, (_, i) => { const a = (2 * Math.PI * i) / n, d = radius * (0.35 + 0.65 * rnd()); return [cx + d * Math.cos(a), cy + d * Math.sin(a)] })
+    return [...ring, ring[0]]
+  }
+
+  it('row by row gives the cells inRings gives cell by cell, in the same order: a concave outline with holes', () => {
+    const rings = [jagged(-81.5, 24.9, 1.4, 240, 7), jagged(-81.5, 24.9, 0.3, 40, 11), jagged(-82.1, 25.2, 0.08, 12, 3)]
+    const got = [...placeCells({ type: 'Polygon', coordinates: rings }, GRID, 5)!.keys()]
+    expect(got).toEqual(cellByCell(rings))
+    expect(got.length).toBeGreaterThan(500)
+    // and part by part for a MultiPolygon
+    const other = [jagged(-119.6, 34.0, 0.6, 90, 5)]
+    expect([...placeCells({ type: 'MultiPolygon', coordinates: [rings, other] }, GRID, 5)!.keys()]).toEqual([...cellByCell(rings), ...cellByCell(other)])
+  })
+
+  it('an edge that runs through cell centres: a centre on the outline is counted as inRings counts it', () => {
+    // centres of the 0.05 degree grid lie on x.x25 and x.x75: every side of this box runs through a line of them
+    const box = [[[-80.975, 24.025], [-80.475, 24.025], [-80.475, 24.525], [-80.975, 24.525], [-80.975, 24.025]]]
+    const got = [...placeCells({ type: 'Polygon', coordinates: box }, GRID, 5)!.keys()]
+    expect(got).toEqual(cellByCell(box))
+    expect(got.length).toBe(100)   // 10 x 10: the south and west sides' centres are in, the north and east sides' are not
+  })
+
+  it('regression: the outline is read once, not once per cell (Florida Keys, about 110,000 vertices, held the page for minutes)', () => {
+    let reads = 0
+    const counted = (ring: number[][]) => new Proxy(ring, { get: (t, k, r) => { if (typeof k === 'string' && /^\d+$/.test(k)) reads++; return Reflect.get(t, k, r) } })
+    const rings = [jagged(-81.5, 24.9, 1.4, 6000, 7), jagged(-81.5, 24.9, 0.3, 400, 11)]
+    const cells = placeCells({ type: 'Polygon', coordinates: rings.map(counted) }, GRID, 5)!
+    expect([...cells.keys()]).toEqual(cellByCell(rings))
+    expect(reads).toBe(rings[0].length + rings[1].length)   // 6,402 reads for 1,400 cells: cell by cell it was millions
   })
 
   it('groups cells by tile, ascending', () => {
@@ -538,5 +586,31 @@ describe('the species download follows the filters', () => {
 
   it('a blank taxon or an EOV of "" is no filter', () => {
     expect(speciesDownload('p', full, { eov: '', taxon: '  ' }).name).toBe('p_species.csv')
+  })
+})
+
+describe('where a place\'s exact OBIS counts may be (PLC-03)', () => {
+  it('its own collection under its id, its copies\' under theirs, a sanctuary\'s earlier id in the legacy collection; each collection once', () => {
+    expect(obisTargets('ONMS:AAA', SANCTUARIES_COLL, [{ collection: 'mpa', place_id: 'MPA:9' }, { collection: SANCTUARIES_COLL, place_id: 'X' }])).toEqual([
+      { coll: SANCTUARIES_COLL, id: 'ONMS:AAA' }, { coll: 'mpa', id: 'MPA:9' }, { coll: LEGACY_SANCTUARIES_COLL, id: 'NMS:AAA' },
+    ])
+    // a copy already in the legacy collection keeps its own id
+    expect(obisTargets('ONMS:AAA', SANCTUARIES_COLL, [{ collection: LEGACY_SANCTUARIES_COLL, place_id: 'NMS:AAA' }])).toHaveLength(2)
+    // not a sanctuary: no alias
+    expect(obisTargets('MRGID:1', 'mr_eez')).toEqual([{ coll: 'mr_eez', id: 'MRGID:1' }])
+    expect(obisTargets('ONMS:florida-keys-national-marine-sanctuary', SANCTUARIES_COLL)).toHaveLength(1)
+  })
+
+  it('the earlier releases newest first, from the storage host\'s listing; the collections a release counted', () => {
+    expect(historyPointers({ folders: ['2026-10-01/', '2026-11-03/', '../x/'] }, 'https://t/obis-h3/')).toEqual([
+      'https://t/obis-h3/_history/2026-11-03/latest.json', 'https://t/obis-h3/_history/2026-10-01/latest.json',
+    ])
+    expect(historyPointers(null)).toEqual([])
+    expect(countedColls({ folders: ['coll=mr_eez/', 'x/', 'coll=fao_high_seas/'] })).toEqual(['fao_high_seas', 'mr_eez'])
+  })
+
+  it('no line over counts of the latest release under the page\'s own id; a plain wait line when nothing could be listed', () => {
+    expect(obisFromLine({ release: { release: 'v2' }, latest: { release: 'v2' }, coll: 'c', placeId: 'P' }, 'P')).toBeNull()
+    expect(obisWaitLine({ release: 'v2' }, [], null)).toBe('The latest OBIS release (v2) has no exact counts for this place. This place is not counted yet: its species wait on an obis-h3 release that counts it.')
   })
 })

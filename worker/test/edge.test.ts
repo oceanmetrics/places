@@ -5,7 +5,7 @@ import { handle } from '../src/index'
 import { isImmutable } from '../src/paths'
 import { conditionalStatus, ifRangeAllows } from '../src/range'
 import { EDGE_CACHE_MAX_BYTES, IMMUTABLE_CACHE_CONTROL, SIZE_HEADER, edgeCacheKey } from '../src/edge'
-import { GOOD_KEY, ORIGIN, UNLISTED_PARQUET, get, now, rig, seed } from './helpers'
+import { GOOD_KEY, ORIGIN, UNLISTED_PARQUET, edgeRig, get, now, rig, seed } from './helpers'
 
 const OBIS = 'obis-h3/v20261012/species_flat/res=3/p=81283ffffffffff.parquet'
 const BODY = new Uint8Array(300_000).map((_, i) => (i * 17 + 9) % 247)
@@ -21,23 +21,6 @@ beforeAll(async () => {
   await env.BUCKET.put('basemap/gebco/far.pmtiles', BODY)
 })
 
-// a fresh cache, a ctx whose waitUntil promises can be awaited, and an R2 bucket that counts reads
-let n = 0
-async function edgeRig(over: Parameters<typeof rig>[0] = {}) {
-  const r = rig(over)
-  const calls = { get: [] as string[], head: [] as string[] }
-  const real = r.env.BUCKET
-  r.env.BUCKET = {
-    get:  (k: string, o?: R2GetOptions) => { calls.get.push(k); return real.get(k, o) },
-    head: (k: string) => { calls.head.push(k); return real.head(k) },
-  } as unknown as R2Bucket
-  const cache = await caches.open(`edge-test-${n++}`)
-  const pending: Promise<unknown>[] = []
-  const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p) } }
-  const run = async (req: Request) => handle(req, r.env, now, { ctx, cache })
-  const settle = async () => { while (pending.length) await pending.shift() }
-  return { ...r, calls, cache, run, settle }
-}
 const bytes = async (res: Response) => new Uint8Array(await res.arrayBuffer())
 
 describe('isImmutable(): the rule', () => {
@@ -337,17 +320,25 @@ describe('edge cache: the cap', () => {
     expect(await bytes(hit)).toEqual(new Uint8Array(16).fill(1))
   })
 
-  it('one byte over: ranges pass through to R2 every time, with the immutable header, and nothing is stored', async () => {
+  it('one byte over: never kept whole; a bounded range is kept as blocks (miss, then hit), a suffix range passes', async () => {
     const e = await edgeRig()
+    const miss = await e.run(get(`/${COG_OVER_CAP}`, { headers: { range: 'bytes=0-15' } }))
+    expect(miss.status).toBe(206)
+    expect(miss.headers.get('x-om-cache')).toBe('miss')
+    expect(miss.headers.get('cache-control')).toBe(IMMUTABLE_CACHE_CONTROL)
+    expect(await bytes(miss)).toEqual(new Uint8Array(16).fill(2))
+    await e.settle()
+    const hit = await e.run(get(`/${COG_OVER_CAP}`, { headers: { range: 'bytes=0-15' } }))
+    expect(hit.headers.get('x-om-cache')).toBe('hit')
+    expect(await bytes(hit)).toEqual(new Uint8Array(16).fill(2))
+    expect(e.calls.get).toEqual([COG_OVER_CAP, COG_OVER_CAP])   // the range, then block 0 for the cache; none on the hit
     for (let i = 0; i < 2; i++) {
-      const res = await e.run(get(`/${COG_OVER_CAP}`, { headers: { range: 'bytes=0-15' } }))
-      expect(res.status).toBe(206)
+      const res = await e.run(get(`/${COG_OVER_CAP}`, { headers: { range: 'bytes=-16' } }))
       expect(res.headers.get('x-om-cache')).toBe('pass')
-      expect(res.headers.get('cache-control')).toBe(IMMUTABLE_CACHE_CONTROL)
       expect(await bytes(res)).toEqual(new Uint8Array(16).fill(2))
       await e.settle()
     }
-    expect(e.calls.get).toEqual([COG_OVER_CAP, COG_OVER_CAP])   // the two ranges, no whole-object fetch
+    expect(e.calls.get).toHaveLength(4)
     expect(await e.cache.match(edgeCacheKey(COG_OVER_CAP))).toBeUndefined()
   })
 })

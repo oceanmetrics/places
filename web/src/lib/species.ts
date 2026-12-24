@@ -21,6 +21,8 @@
 //   whose lineage CONTAINS the id (the atlas's `list_contains(lineage, id)`), not a prefix of it. both ride in the
 //   query string (`eov=`, `taxon=`, grammar.ts).
 // the reading is speciesRead.ts (hyparquet, a lazy chunk).
+import { LEGACY_SANCTUARIES_COLL, LEGACY_SANCTUARIES_PREFIX, SANCTUARIES_PREFIX } from '@oceanmetrics/places/alias'
+import { isSanctuaryId } from './sanctuaries.mjs'
 import { store } from './storage'
 
 // ---- OBIS, exact ----
@@ -35,6 +37,54 @@ export const placeExactUrl = (release: Pick<ObisRelease, 'base'>, coll: string) 
 /** the collections whose place_exact file may hold the place: its own, then those of its copies in other layers, each once */
 export function obisColls(own: string | null | undefined, copies: readonly { collection: string }[] = []): string[] {
   return [...new Set([own, ...copies.map((c) => c.collection)].filter((c): c is string => !!c))]
+}
+
+/** a collection whose place_exact files may hold the place, and the id the place has there */
+export interface ObisTarget { coll: string; id: string }
+
+/**
+ * where the place's exact counts may be (audit PLC-03): its own collection under its own id, then each copy's collection
+ * under the copy's id, then, for a sanctuary (`ONMS:<CODE>`), the legacy collection under its earlier id (`NMS:<CODE>`,
+ * @oceanmetrics/places' alias): the obis-h3 releases before the one sanctuary collection counted the sanctuaries there.
+ * each collection once, the first id kept
+ */
+export function obisTargets(placeId: string, own: string | null | undefined, copies: readonly { collection: string; place_id: string }[] = []): ObisTarget[] {
+  const out: ObisTarget[] = []
+  const add = (coll: string | null | undefined, id: string) => { if (coll && !out.some((t) => t.coll === coll)) out.push({ coll, id }) }
+  add(own, placeId)
+  for (const c of copies) add(c.collection, c.place_id)
+  if (isSanctuaryId(placeId) && placeId.startsWith(SANCTUARIES_PREFIX)) add(LEGACY_SANCTUARIES_COLL, LEGACY_SANCTUARIES_PREFIX + placeId.slice(SANCTUARIES_PREFIX.length))
+  return out
+}
+
+/** obis-h3's earlier `latest.json` pointers: `_history/<date>/latest.json`, the newest first (folders from the storage host's JSON listing) */
+export function historyPointers(listing: { folders?: string[] } | null | undefined, root = store('obis-h3/')): string[] {
+  return (listing?.folders ?? []).map((f) => f.replace(/\/+$/, '')).filter((f) => /^[\w.-]+$/.test(f)).sort().reverse()
+    .map((f) => `${root}_history/${f}/latest.json`)
+}
+
+/** the collections a release counted exactly (`place_exact/coll=<slug>/` folders of its JSON listing) */
+export const countedColls = (listing: { folders?: string[] } | null | undefined): string[] =>
+  (listing?.folders ?? []).map((f) => /^coll=([^/]+)\/?$/.exec(f)?.[1]).filter((c): c is string => !!c).sort()
+
+/**
+ * the Species section's line when no release has exact counts for the place: what the release counts, and that the place
+ * waits on a release that counts its layer. `counted` empty: the release's folders could not be listed
+ */
+export function obisWaitLine(release: Pick<ObisRelease, 'release' | 'obis_snapshot'>, counted: readonly string[], placeColl: string | null | undefined, title: (coll: string) => string = (c) => c): string {
+  const which = counted.length ? `counts species point-in-polygon for ${counted.map(title).join(', ')}` : 'has no exact counts for this place'
+  const layer = placeColl ? ` This place's layer, ${title(placeColl)}, is not counted yet` : ' This place is not counted yet'
+  return `The latest OBIS release (${release.release}${release.obis_snapshot ? `, OBIS snapshot ${release.obis_snapshot}` : ''}) ${which}.${layer}: its species wait on an obis-h3 release that counts it.`
+}
+
+/** the line over counts read from an earlier release than the latest, or under another id than the page's */
+export function obisFromLine(r: { release: Pick<ObisRelease, 'release'>; latest: Pick<ObisRelease, 'release'>; coll: string; placeId: string }, pageId: string, title: (coll: string) => string = (c) => c): string | null {
+  const older = r.release.release !== r.latest.release
+  const other = r.placeId !== pageId
+  if (!older && !other) return null
+  const from = older ? `These counts are from release ${r.release.release}: the latest, ${r.latest.release}, has none for this place yet.` : ''
+  const id = other ? ` They are kept under ${r.placeId} in ${title(r.coll)}, the same place.` : ''
+  return (from + id).trim()
 }
 
 export interface ObisRow { place_id: string; eov: string; decade: number | null; n: number | null; sp: number | null; es: number | null }
@@ -435,18 +485,26 @@ type Geom = { type: string; coordinates: any }
 /**
  * the grid cells whose centre falls inside the place's polygon, each once, by cell id -> tile; longitudes past ±180 (an
  * unwrapped place) wrap onto the grid. a part too small to hold a cell centre (a bank of Flower Garden Banks) counts the
- * cell under its box's centre, so no part of the place is lost. at most `max` cells (a larger place is `null`: not listed)
+ * cell under its box's centre, so no part of the place is lost. at most `max` cells (a larger place is `null`: not listed).
+ *
+ * the outline is read once into plain numbers and each grid row is answered by one pass over its edges (the longitudes
+ * where the row's latitude crosses the outline, sorted): rows × vertices, never cells × vertices. cell by cell, the
+ * Florida Keys outline of 2025 (about 110,000 vertices, handed over as a reactive object) held the page for minutes.
+ * the answer is `inRings`' for every cell: the same crossings, counted to the east of the centre.
  */
 export function placeCells(geometry: Geom | null | undefined, grid: CellGrid, tileDeg: number, max = 200_000): Map<number, number> | null {
   const polys: number[][][][] = geometry?.type === 'Polygon' ? [geometry.coordinates] : geometry?.type === 'MultiPolygon' ? geometry.coordinates : []
   const out = new Map<number, number>()
   for (const rings of polys) {
+    const outer = ringEdges(rings[0] ?? [])
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-    for (const [x, y] of rings[0] ?? []) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) }
+    for (let k = 0; k < outer.length; k += 4) { const x = outer[k], y = outer[k + 1]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) }
     if (!Number.isFinite(x0)) continue
     const r0 = Math.max(0, Math.floor((grid.y0 - y1) / grid.res + EPS)), r1 = Math.min(grid.nrow - 1, Math.floor((grid.y0 - y0) / grid.res + EPS))
     const c0 = Math.floor((x0 - grid.x0) / grid.res + EPS), c1 = Math.floor((x1 - grid.x0) / grid.res + EPS)
     if ((r1 - r0 + 1) * (c1 - c0 + 1) > max * 4) return null
+    const edges = [outer, ...rings.slice(1).map(ringEdges)]
+    const xs = new Float64Array(edges.reduce((n, e) => n + e.length / 4, 0))
     let found = false
     const add = (r: number, c: number) => {
       const { cellId, tile } = cellAt(r, ((c % grid.ncol) + grid.ncol) % grid.ncol, grid, tileDeg)
@@ -455,9 +513,24 @@ export function placeCells(geometry: Geom | null | undefined, grid: CellGrid, ti
     }
     for (let r = r0; r <= r1; r++) {
       const lat = grid.y0 - (r + 0.5) * grid.res
+      // where this latitude crosses the outline, west to east (inRings' own test and crossing, edge by edge)
+      let n = 0
+      for (const e of edges) {
+        for (let k = 0; k < e.length; k += 4) {
+          const xi = e[k], yi = e[k + 1], xj = e[k + 2], yj = e[k + 3]
+          if ((yi > lat) === (yj > lat)) continue
+          const x = ((xj - xi) * (lat - yi)) / (yj - yi) + xi
+          if (x === x) xs[n++] = x
+        }
+      }
+      if (!n) continue
+      const row = xs.subarray(0, n).sort()
+      // a centre is inside when an odd number of crossings lie to its east; `p` counts those at or west of it
+      let p = 0
       for (let c = c0; c <= c1; c++) {
         const lon = grid.x0 + (c + 0.5) * grid.res
-        if (!inRings(lon, lat, rings)) continue
+        while (p < n && row[p] <= lon) p++
+        if ((n - p) % 2 === 0) continue
         add(r, c)
         if (out.size > max) return null
       }
@@ -465,6 +538,14 @@ export function placeCells(geometry: Geom | null | undefined, grid: CellGrid, ti
     if (!found) add(Math.floor((grid.y0 - (y0 + y1) / 2) / grid.res + EPS), Math.floor(((x0 + x1) / 2 - grid.x0) / grid.res + EPS))
   }
   return out
+}
+
+/** a ring's edges as plain numbers, `xi, yi, xj, yj` each (a vertex and the one before it, as `inRings` pairs them); every vertex is read once */
+function ringEdges(ring: readonly (readonly number[])[]): Float64Array {
+  const m = ring.length, xy = new Float64Array(m * 2), e = new Float64Array(m * 4)
+  for (let i = 0; i < m; i++) { const [x, y] = ring[i]; xy[2 * i] = x; xy[2 * i + 1] = y }
+  for (let i = 0, j = m - 1; i < m; j = i++) { e[4 * i] = xy[2 * i]; e[4 * i + 1] = xy[2 * i + 1]; e[4 * i + 2] = xy[2 * j]; e[4 * i + 3] = xy[2 * j + 1] }
+  return e
 }
 
 /** the tiles that hold the cells, ascending, each with its cell ids ascending */

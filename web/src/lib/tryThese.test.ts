@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parseView } from './grammar'
 import { matchRoute } from './helpers'
-import { ATLAS_OBIS_GLOBE, TRY_THESE } from './tryThese'
+import { isSanctuaryId } from './sanctuaries.mjs'
+import { ATLAS_OBIS_GLOBE, EXAMPLE_COLL, TRY_THESE } from './tryThese'
 import { DEFAULT_LAYER } from './thenNow'
 
 const get = (id: string) => TRY_THESE.find((t) => t.id === id)!
@@ -15,7 +16,7 @@ describe('Try these', () => {
   })
 
   it('every Place link is a Place page of the router, with the id the page reads', () => {
-    const ids = { 'cinms-sst': 'NMS:CINMS', fgbnms: 'NMS:FGBNMS', 'senegal-eez': 'MRGID:8371' }
+    const ids = { 'cinms-sst': 'ONMS:CINMS', fgbnms: 'ONMS:FGBNMS', 'senegal-eez': 'MRGID:8371' }
     for (const [id, place] of Object.entries(ids)) {
       const [path] = get(id).to.split('?')
       const r = matchRoute(path)
@@ -24,18 +25,36 @@ describe('Try these', () => {
     }
   })
 
+  it('the sanctuary examples are in one id form with its own collection: ONMS:<CODE> of noaa_sanctuaries', () => {
+    const shown = ['cinms-sst', 'fgbnms'].map((id) => decodeURIComponent(get(id).to.split('?')[0].replace('/p/', '')))
+    for (const id of shown) expect(isSanctuaryId(id), id).toBe(true)
+    expect(shown).toEqual(['ONMS:CINMS', 'ONMS:FGBNMS'])
+    expect(EXAMPLE_COLL).toBe('noaa_sanctuaries')
+    // Then vs Now opens over the sanctuaries of the same collection, at the same id: the two never part
+    expect(get('then-now').to).toContain(`&pi=coll:${EXAMPLE_COLL}&`)
+    expect(get('then-now').to).toContain(`&place=${shown[0]}`)
+  })
+
+  it('regression: no example is written under an old id or slug', () => {
+    for (const x of TRY_THESE) {
+      expect(x.to, x.id).not.toMatch(/(^|[^O])NMS:/)
+      expect(x.to, x.id).not.toContain('coll:places')
+    }
+  })
+
   it('Channel Islands has the SST layer under the map, in the grammar that reads it; the others carry no layer', () => {
     const q = get('cinms-sst').to.split('?')[1]
     expect(parseView('?' + q).layer).toBe(DEFAULT_LAYER)
-    expect(get('fgbnms').to).toBe('/p/NMS:FGBNMS')
+    expect(get('fgbnms').to).toBe('/p/ONMS:FGBNMS')
     expect(get('senegal-eez').to).toBe('/p/MRGID:8371')
   })
 
-  it('Then vs Now is the indicators viewer at the Channel Islands with compare on (t2 present), as the web site and the viewer carry it', () => {
+  it('Then vs Now is the Dashboards viewer at the Channel Islands with compare on (t2 present), as the web site and the viewer carry it', () => {
     const u = get('then-now').to
-    expect(u.startsWith('https://oceanmetrics.io/indicators/#view=map&')).toBe(true)
+    expect(u.startsWith('https://oceanmetrics.io/dashboards/#view=map&')).toBe(true)
     expect(u).toContain('&t=2024-07&t2=2016-07&')
-    expect(u).toContain('&place=NMS:CINMS')
+    expect(u).toContain('&pi=coll:noaa_sanctuaries&')
+    expect(u).toContain('&place=ONMS:CINMS')
     expect(u).toContain('&layer=grid:jplMURSST41mday:sst')
   })
 

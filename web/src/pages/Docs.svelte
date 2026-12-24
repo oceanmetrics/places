@@ -4,7 +4,7 @@
   import { layersJsonUrl, recipes, REPO_URL, stacRoot, withBase } from '../lib/helpers'
 
   const r = recipes(`${BASE}boem_wind_leases/places.parquet`)
-  const manifestFields = 'slug, title, collection, kind, raster, display, source_link, pmtiles, source_layer, geom_type, n, updated, version, paint, authority, place_type, bbox, attribution, attribution_html, license, license_url, citation'
+  const manifestFields = 'slug, title, collection, kind, raster, display, download, source_link, pmtiles, source_layer, geom_type, n, updated, version, paint, authority, place_type, bbox, attribution, attribution_html, license, license_url, citation'
 </script>
 
 <main class="page">
@@ -24,11 +24,15 @@
   <pre>{layersJsonUrl(BASE)}</pre>
   <p>Fields: <code>{manifestFields}</code>. It is the contract between this site, CalCOFI explore, erddap-places and the atlas.
     The places index (search across all layers, no geometry) is <code>{BASE}index/places_index.parquet</code>.</p>
+  <p>A row with <code>download: false</code> (only ever written as false: the Marine Regions layers, and
+    <code>fao_high_seas</code>, the high seas cut by FAO major fishing area, whose pieces keep Marine Regions geometry) is an ordinary vector row
+    whose <code>pmtiles</code> and <code>parquet</code> are for apps to read in code. Do not link them for people: show the
+    <code>source_link</code> and say the files are available from the publisher.</p>
   <p>A row with <code>kind: "raster"</code> is a reference layer: it is drawn from its publisher's own tile service
     (<code>raster.tiles</code>, an XYZ template) and links to the data at <code>raster.link</code>. There is no
     <code>places.pmtiles</code> or <code>places.parquet</code> for it here.</p>
-  <p>A row with <code>kind: "derived"</code> holds pieces computed from a reference collection (the first is
-    <code>fao_high_seas</code>, the high seas cut by FAO major fishing area). It has no <code>places.pmtiles</code> or
+  <p>A row with <code>kind: "derived"</code> holds pieces computed from a reference collection (no layer is one since
+    2026-12-22, when <code>fao_high_seas</code> got vector tiles of its own). It has no <code>places.pmtiles</code> or
     <code>places.parquet</code> either: the geometry of its places stays internal. <code>display</code> =
     <code>{'{'}via, id_from{'}'}</code> says how a map draws it: take the PMTiles of the layer <code>via</code> and keep the
     features whose <code>place_id</code> equals the <code>source_id</code> of one of the derived layer's index rows
@@ -42,9 +46,11 @@
 
   <h2>URL grammar</h2>
   <p>The map and the apps share one grammar:</p>
-  <pre>?layers=slug[:colour][:opacity][:width],…&amp;place=&lt;place_id&gt;</pre>
-  <p>Colour is six hex digits without <code>#</code>, opacity 0 to 1, width 0.5 to 4 px; the first layer is drawn on top and <code>layers=off</code> means none.
-    Example: <a href={withBase('/?layers=boem_wind_leases:1b7f9e:0.5:2', BASE)}><code>?layers=boem_wind_leases:1b7f9e:0.5:2</code></a>.</p>
+  <pre>?layers=slug,…&amp;ovs=slug:token,…;…&amp;place=&lt;place_id&gt;</pre>
+  <p>The first layer is drawn on top and <code>layers=off</code> means none. <code>ovs=</code> colours a layer's places, as in the Atlas
+    (<code>@oceanmetrics/places/style</code>): <code>c</code> and six hex digits one colour, <code>r</code> a ramp (okabe, viridis, cividis,
+    magma, spectral_r), <code>w2</code> or <code>w3</code> the outline, <code>f0</code> or <code>f2</code> the fill, <code>p</code>, a colour
+    and an id one place's own. Example: <a href={withBase('/?layers=fao_major_areas&ovs=fao_major_areas:rviridis,pd55e00FAO:67', BASE)}><code>?layers=fao_major_areas&amp;ovs=fao_major_areas:rviridis,pd55e00FAO:67</code></a>.</p>
 
   <h2>Read the parquet</h2>
   <p>Filtering on the <code>bbox</code> struct lets DuckDB skip row groups, so only the matching rows cross the network.</p>

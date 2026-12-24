@@ -4,7 +4,8 @@
 // and the sections after Indicators (Species, Layers, Reports) -> place_<id>_<width>_<theme>_sections.png. look at them.
 // the Species section alone is shot too (`_species.png`), and for CINMS again with the marine mammals chip and the taxon
 // Cetacea applied through the page's own controls (`_species_filtered.png`).
-//   node scripts/shoot.mjs [--url http://localhost:5180/] [--only NMS:CINMS | --only home] [--out docs/shots] [--resolve storage.oceanmetrics.io=188.114.96.7]
+//   node scripts/shoot.mjs [--url http://localhost:5180/] [--only ONMS:CINMS | --only NMS:CINMS | --only home] [--out docs/shots] [--resolve storage.oceanmetrics.io=188.114.96.7]
+// --only takes either id form of a sanctuary and shoots the page of the id as given (scripts/shoot-lib.mjs).
 // --resolve (or SHOOT_RESOLVE) pins a host to an address in the browser, for a machine whose resolver still returns an old record.
 // without --url it serves dist/ with `vite preview` (run `npm run build` first). headless Chrome through Playwright: the
 // installed Google Chrome (channel "chrome"), else Playwright's own chromium (`npx playwright install chromium`).
@@ -13,16 +14,12 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { shotPlaces } from './shoot-lib.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d }
 const OUT = resolve(ROOT, arg('--out', 'docs/shots'))
 const ONLY = arg('--only', '')
-// the CPO task force's two sanctuaries (2026-11-16); CINMS with the layer under the map at a period
-const PLACES = [
-  { id: 'NMS:CINMS', query: '?layer=grid:jplMURSST41mday:sst&t=2024-07', filtered: true },
-  { id: 'NMS:FGBNMS', query: '' },
-]
 const WIDTHS = [390, 1280]
 const THEMES = ['light', 'dark']
 const PORT = 4173
@@ -74,7 +71,7 @@ try {
       await ctx.close()
     }
   }
-  for (const { id, query, filtered } of PLACES.filter((p) => !ONLY || p.id === ONLY)) {
+  for (const { id, query, filtered } of shotPlaces(ONLY)) {
     for (const width of WIDTHS) {
       for (const theme of THEMES) {
         const ctx = await b.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1, colorScheme: theme, isMobile: width < 600, hasTouch: width < 600 })
@@ -87,9 +84,9 @@ try {
         if (query.includes('layer=')) await page.waitForFunction(() => { const l = document.querySelector('.legend'); return l && !/loading the slice/.test(l.textContent ?? '') }, null, { timeout: 120000 })
         await page.waitForTimeout(2500)
         const base = `place_${id.replace(/[^\w.-]+/g, '_')}_${width}_${theme}`
-        // the top: the window is made as tall as the page down to the first row of cards (the map redraws at its real
+        // the top: the window is made as tall as the page down to the first metric row (the map redraws at its real
         // size, which a full-page capture of a short window does not give it), then shot as it is
-        const card = await page.locator('section.indicators article').first().boundingBox()
+        const card = await page.locator('section.indicators .rows li, section.indicators article').first().boundingBox()
         const ind = await page.locator('section.indicators').boundingBox()
         const end = card ? card.y + card.height : (ind?.y ?? 0) + Math.min(ind?.height ?? 900, 400)
         await page.setViewportSize({ width, height: Math.ceil(end + 16) })

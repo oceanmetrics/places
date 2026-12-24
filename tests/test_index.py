@@ -92,7 +92,7 @@ def test_index_rows_exact(staging, tmp_path):
     "bbox": {"xmin": -120.0, "ymin": 30.0, "xmax": -118.0, "ymax": 32.0},
     "centroid_lon": -119.0, "centroid_lat": 31.0, "area_km2": 10.5, "license": "CC-PDDC",
     "attribution": "NOAA MPA Center", "version": "1.0.0", "updated": "2026-10-01T00:00:00Z", "group_id": None,
-        "source_id": None, "url": None, "keywords": None}
+        "source_id": None, "url": None, "keywords": None, "region": None, "parent": None}
   # no area column value: the geodesic area of the polygon (a 4 x 4 degree square at 33-37 N)
   assert 161_000 < by["MPA:BBB2"]["area_km2"] < 163_000      # about 444 km x 365 km
   # no row columns for these: collection metadata fills them; squash() collapses the doubled space
@@ -141,7 +141,7 @@ def test_area_is_geodesic_for_polygons_and_null_for_lines_and_points_regression(
 
 
 def test_the_same_place_in_two_collections_shares_a_group_id(tmp_path):
-  for slug, pid in (("noaa_sanctuaries", "ONMS:mbnms"), ("mpa_inventory", "MPAINV:NMS11")):
+  for slug, pid in (("noaa_sanctuaries", "ONMS:MBNMS"), ("mpa_inventory", "MPAINV:NMS11")):
     d = tmp_path / "st" / slug
     d.mkdir(parents=True)
     pq.write_table(pa.table({"place_id": [pid, f"{pid}-other"], "name": ["Monterey Bay NMS", "Elsewhere"],
@@ -149,8 +149,8 @@ def test_the_same_place_in_two_collections_shares_a_group_id(tmp_path):
                                                   type=pa.binary())}), d / "places.parquet")
   _, _, rows, _ = run(tmp_path / "st", tmp_path / "out")
   by = {r["place_id"]: r["group_id"] for r in rows}
-  assert by["ONMS:mbnms"] == by["MPAINV:NMS11"] == "mpa_inventory/MPAINV:NMS11"
-  assert by["ONMS:mbnms-other"] is None and by["MPAINV:NMS11-other"] is None
+  assert by["ONMS:MBNMS"] == by["MPAINV:NMS11"] == "mpa_inventory/MPAINV:NMS11"
+  assert by["ONMS:MBNMS-other"] is None and by["MPAINV:NMS11-other"] is None
 
 
 def test_legacy_places_rows_get_a_place_type_from_the_id_prefix_regression(tmp_path):
@@ -246,14 +246,18 @@ def test_cli_is_idempotent_and_writes_collection_json_and_readme(staging, tmp_pa
   out = tmp_path / "out"
   # --no-internal: on the build machine the default ~/data/oceanmetrics/places-internal holds the real mr_* copies
   args = ["--staging", str(staging), "--out", str(out), "--no-remote", "--no-internal"]
+  files = lambda: {p.relative_to(out).as_posix(): p.read_bytes() for p in sorted(out.rglob("*")) if p.is_file()}
   assert bi.main(args) == 0
-  first = {p.name: p.read_bytes() for p in out.iterdir()}
+  first = files()
   assert bi.main(args) == 0
-  assert {p.name: p.read_bytes() for p in out.iterdir()} == first
-  assert sorted(first) == ["README.md", "collection.json", "crosswalk.parquet", "places_index.parquet"]
+  assert files() == first
+  assert sorted(first) == ["README.md", "collection.json", "collections/mr_eez.parquet",
+                           "collections/noaa_mpa_inventory.parquet", "crosswalk.parquet", "places_index.parquet"]
   coll = json.loads(first["collection.json"])
-  assert (coll["id"], coll["license"]) == ("index", "CC0-1.0")
-  assert set(coll["assets"]) == {"places_index", "crosswalk", "documentation"}
+  assert (coll["id"], coll["license"], coll["version"]) == ("index", "CC0-1.0", "1.1.0")
+  assert set(coll["assets"]) == {"places_index", "crosswalk", "documentation", "collection:mr_eez", "collection:noaa_mpa_inventory"}
+  assert coll["assets"]["collection:mr_eez"]["href"] == "./collections/mr_eez.parquet"
+  assert coll["assets"]["collection:mr_eez"]["table:row_count"] == 3
   assert coll["assets"]["places_index"]["table:row_count"] == 6
   assert coll["updated"] == "2026-10-02T00:00:00Z"
   text = capsys.readouterr().out
@@ -377,6 +381,17 @@ def test_internal_reference_copy_is_indexed_below_a_local_build(tmp_path):
   assert bi.internal_sources(tmp_path / "absent") == []
 
 
+def test_published_parquet_wins_over_an_internal_copy(tmp_path):
+  """regression (2026-12-22): the index read the ten `mr_*` and `fao_high_seas` from their older internal copies although
+  their parquet was published, so a fresh publish was undone by the next sync. internal fills only what is unpublished."""
+  internal = tmp_path / "internal"
+  for slug in ("mr_eez", "mr_goas"):
+    write_layer(internal / slug, {"place_id": ["MRGID:1"], "name": ["internal copy"], "_geoms": [square(0, 0)]}, {"id": slug})
+  pub = [bi.Source("mr_eez", tmp_path / "x.parquet", {}, "published")]
+  srcs = bi.merge_sources(pub, [], bi.internal_sources(internal))
+  assert [(s.slug, s.origin) for s in srcs] == [("mr_eez", "published"), ("mr_goas", "internal")]
+
+
 def test_keywords_add_search_fields_not_already_in_the_name():
   """regression: Marine Regions names say "Belgian Exclusive Economic Zone", so a search for "Belgium" (territory1)
   found nothing (2026-10-20); `search_fields` values go to the index `keywords` column."""
@@ -388,3 +403,83 @@ def test_keywords_add_search_fields_not_already_in_the_name():
     ["Belgium · BEL", "BEL", "France"]
   assert bi.keywords(None, b, cols, names) == [None, None, None]
   assert "keywords" in bi.INDEX_SCHEMA.names
+
+
+# region and parent (gazetteer/hierarchy.py), one index per collection (index 1.1.0) ----
+def regions_layer(st):
+  """a synthetic stand-in for fao_major_areas: two areas side by side at x 0..10 and 10..20, y 0..10."""
+  write_layer(st / "fao_major_areas", {"place_id": ["FAO:2", "FAO:1"], "name": ["East", "West"],
+                                       "_geoms": [square(10, 0, 10.0), square(0, 0, 10.0)]},
+              {"id": "fao_major_areas", "gazetteer:authority": "FAO"})
+
+
+def test_region_is_the_area_holding_the_places_representative_point(tmp_path):
+  st = tmp_path / "st"
+  regions_layer(st)
+  c_shape = Polygon([(1, 1), (9, 1), (9, 2), (2, 2), (2, 8), (9, 8), (9, 9), (1, 9)])   # its centroid is not on it
+  write_layer(st / "acme", {
+    "place_id": ["A:in_west", "A:in_east", "A:c", "A:edge", "A:near", "A:far", "A:ocean", "A:line"],
+    "_geoms": [square(2, 2), square(14, 4), c_shape, shapely.Point(10, 5), shapely.Point(20.5, 5),
+               shapely.Point(25, 5), Polygon([(-170, -5), (175, -5), (175, 5), (-170, 5)]), LineString([(11, 1), (12, 2)])],
+  }, {"id": "acme", "gazetteer:authority": "A"})
+  _, _, rows, _ = run(st, tmp_path / "out")
+  got = {r["place_id"]: r["region"] for r in rows if r["collection"] == "acme"}
+  assert got == {
+    "A:in_west": "West", "A:in_east": "East",
+    "A:c": "West",          # the representative point is on the place; the C's centroid lies outside it (5.1, 5)
+    "A:edge": "West",       # a point on the shared edge: the first area by place_id (FAO:1), every time
+    "A:near": "East",       # on land by the areas' coastline, half a degree out: the nearest area within 1 degree
+    "A:far": None,          # 5 degrees from every area
+    "A:ocean": None,        # 345 degrees wide: ocean-scale, no one region
+    "A:line": "East",
+  }
+  # the regions' own places have their own area as region
+  assert {r["place_id"]: r["region"] for r in rows if r["collection"] == "fao_major_areas"} == {"FAO:2": "East", "FAO:1": "West"}
+
+
+def test_without_the_region_layer_region_stays_null_with_a_warning(staging, tmp_path, capsys):
+  _, _, rows, _ = run(staging, tmp_path / "out")
+  assert {r["region"] for r in rows} == {None}
+  assert "fao_major_areas is not among the sources: region stays null" in capsys.readouterr().err
+
+
+def test_parent_from_a_template_of_the_places_own_columns(tmp_path):
+  st = tmp_path / "st"
+  write_layer(st / "mr_territorial_seas", {
+    "place_id": ["MRGID:1", "MRGID:2", "MRGID:3"], "mrgid_eez": [8439.0, None, 5668.0], "_geoms": [square(0, 0)] * 3,
+  }, {"id": "mr_territorial_seas"})
+  write_layer(st / "plain", {"place_id": ["P:1"], "_geoms": [square(0, 0)]}, {"id": "plain"})
+  srcs = bi.with_config(bi.merge_sources([], bi.local_sources(st)), {"mr_territorial_seas": {"parent": "MRGID:{mrgid_eez}"}})
+  bi.build(srcs, tmp_path / "out")
+  got = {r["place_id"]: r["parent"] for r in pq.read_table(tmp_path / "out" / "places_index.parquet").to_pylist()}
+  # 8439.0 is the integer MRGID 8439; an empty field gives no parent rather than "MRGID:"; no rule, no parent
+  assert got == {"MRGID:1": "MRGID:8439", "MRGID:2": None, "MRGID:3": "MRGID:5668", "P:1": None}
+
+
+def test_parent_within_another_collection(tmp_path, capsys):
+  st = tmp_path / "st"
+  write_layer(st / "boem_ocs_planning", {"place_id": ["BOEM:PA:B", "BOEM:PA:A"], "_geoms": [square(10, 0, 10.0), square(0, 0, 10.0)]},
+              {"id": "boem_ocs_planning"})
+  write_layer(st / "leases", {"place_id": ["L:1", "L:2", "L:3"], "_geoms": [square(1, 1), square(12, 3), square(40, 40)]},
+              {"id": "leases"})
+  write_layer(st / "orphans", {"place_id": ["O:1"], "_geoms": [square(1, 1)]}, {"id": "orphans"})
+  cfgs = {"leases": {"parent": {"within": "boem_ocs_planning"}}, "orphans": {"parent": {"within": "not_built"}}}
+  bi.build(bi.with_config(bi.merge_sources([], bi.local_sources(st)), cfgs), tmp_path / "out")
+  got = {r["place_id"]: r["parent"] for r in pq.read_table(tmp_path / "out" / "places_index.parquet").to_pylist()}
+  assert (got["L:1"], got["L:2"], got["L:3"], got["O:1"]) == ("BOEM:PA:A", "BOEM:PA:B", None, None)
+  assert got["BOEM:PA:A"] is None
+  assert "not_built is not among the sources: parent of the places within not_built stays null" in capsys.readouterr().err
+
+
+def test_each_collection_has_its_own_index_with_the_whole_indexs_rows(staging, tmp_path):
+  out = tmp_path / "out"
+  (out / "collections").mkdir(parents=True)
+  (out / "collections" / "retired.parquet").write_bytes(b"old")      # a collection no longer indexed
+  _, stats, rows, _ = run(staging, out)
+  assert stats["collections"] == {"mr_eez": 3, "noaa_mpa_inventory": 3}
+  assert sorted(p.name for p in (out / "collections").iterdir()) == ["mr_eez.parquet", "noaa_mpa_inventory.parquet"]
+  whole = pq.read_table(out / "places_index.parquet")
+  for slug in ("mr_eez", "noaa_mpa_inventory"):
+    part = pq.read_table(out / "collections" / f"{slug}.parquet")
+    assert part.schema == whole.schema
+    assert part.to_pylist() == [r for r in rows if r["collection"] == slug]

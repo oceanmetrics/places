@@ -69,6 +69,14 @@ def test_patch_bump_for_the_sync_workflow():
   assert next_version(cfg, "https://x", S(R(404))) == "1.0.0"
   assert next_version(cfg, "https://x", S(R(200, {"collections": {}}))) == "1.0.0"
   assert next_version(cfg, "https://x", S(R(200, {"collections": {"boem_wind_leases": {"current_version": "1.0.3"}}}))) == "1.0.4"
+  # a config ahead of what is published is a bump made by hand (noaa_sanctuaries 2.0.0 over the published 1.1.1: new ids
+  # and row count): built at the config's version, not as the next patch; once it is published the patch bumps resume
+  major = {"slug": "noaa_sanctuaries", "version": "2.0.0"}
+  published = lambda v: S(R(200, {"collections": {"noaa_sanctuaries": {"current_version": v}}}))
+  assert next_version(major, "https://x", published("1.1.1")) == "2.0.0"
+  assert next_version(major, "https://x", published("2.0.0")) == "2.0.1"
+  assert next_version(major, "https://x", published("2.0.9")) == "2.0.10"
+  assert next_version({**major, "version": "1.10.0"}, "https://x", published("1.9.3")) == "1.10.0"   # numbers, not text
 
 
 def test_change_detection_rules():
@@ -201,6 +209,45 @@ def test_access_is_public_or_unlisted_and_defaults_to_public(cfg):
       validate_config({**cfg, "access": bad})
 
 
+def test_rebuild_is_auto_or_on_request_and_defaults_to_auto(cfg):
+  validate_config(cfg)                                       # no key: auto (the scheduled sync rebuilds it)
+  validate_config({**cfg, "rebuild": "auto"})
+  validate_config({**cfg, "rebuild": "on_request"})
+  for bad in ("manual", "On_request", "", None, True):
+    with pytest.raises(ValueError, match="rebuild must be one of"):
+      validate_config({**cfg, "rebuild": bad})
+
+
 def test_no_configured_layer_is_unlisted_yet():
   # the Marine Regions copies become unlisted on Day 3 (2026-10-23); until then every layer is public
   assert {slug for slug, c in CFGS.items() if c.get("access", "public") != "public"} == set()
+
+
+def test_download_is_a_boolean_default_true_and_false_needs_a_source_page(cfg):
+  # `download: false` (2026-12-20): built and published like any vector collection, files not offered to people
+  validate_config(cfg)
+  validate_config({**cfg, "download": True})
+  validate_config({**cfg, "download": False, "source_page": "https://example.test/downloads"})
+  validate_config({**cfg, "download": False, "source_home": "https://example.test/"})
+  for bad in ("false", "no", 0, None, [], {}):
+    with pytest.raises(ValueError, match="download must be true or false"):
+      validate_config({**cfg, "download": bad, "source_page": "https://example.test/downloads"})
+  with pytest.raises(ValueError, match="needs source_page or source_home"):
+    validate_config({**{k: v for k, v in cfg.items() if k not in ("source_page", "source_home")}, "download": False})
+
+
+def test_download_false_excludes_reference_and_display_collections(cfg):
+  src = {"source_page": "https://example.test/downloads"}
+  with pytest.raises(ValueError, match="publishes no data files at all"):
+    validate_config({**cfg, **src, "download": False, "reference": {"tiles": "https://t/{z}/{x}/{y}.png"}})
+  with pytest.raises(ValueError, match="publishes no data files at all"):
+    validate_config({**cfg, **src, "download": False, "display": {"via": "other", "id_from": "fid"}})
+
+
+def test_the_download_false_collections_are_the_ten_marine_regions_ones_and_fao_high_seas():
+  # mr_* since 2026-12-20; fao_high_seas (pieces of mr_high_seas) since 2026-12-22, when it left `display`
+  assert {slug for slug, c in CFGS.items() if c.get("download") is False} == {s for s in CFGS if s.startswith("mr_")} | {"fao_high_seas"}
+  assert len([s for s in CFGS if s.startswith("mr_")]) == 10
+  # no collection carries a `reference:` or `display:` block any more (both code paths stay, for one that needs them)
+  assert [s for s, c in CFGS.items() if c.get("reference")] == []
+  assert [s for s, c in CFGS.items() if c.get("display")] == []

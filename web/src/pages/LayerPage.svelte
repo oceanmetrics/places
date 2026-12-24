@@ -4,14 +4,22 @@
   import { BASE, loadManifest, manifest } from '../lib/data.svelte'
   import { layerLabel } from '@oceanmetrics/places'
   import { layerPageTitle } from '../../scripts/shell-lib.mjs'
-  import { calcofiLink, collectionDir, collectionUrl, derivedLine, drawable, fmtDate, fmtN, layerPath, parquetUrl, viaTitle, withBase } from '../lib/helpers'
+  import { calcofiLink, collectionDir, collectionUrl, derivedLine, drawable, drawnElsewhere, NOT_ELSEWHERE, fmtDate, fmtN, fileLinks, layerPath, noFileLine, offersFiles, viaTitle, withBase } from '../lib/helpers'
+  import { currentSlug, movedUrl } from '../lib/oldLinks'
+  import { navigate } from '../lib/router.svelte'
 
-  let { slug }: { slug: string } = $props()
+  let { slug: asked }: { slug: string } = $props()
   onMount(() => { loadManifest() })
+
+  // an old link (/l/places once the manifest lists noaa_sanctuaries alone) is the layer under its canonical slug, and the
+  // address takes it without a history entry (oldLinks.ts)
+  const slug = $derived(currentSlug(asked, manifest.status === 'ok' ? new Set(manifest.layers.map((l) => l.slug)) : null))
+  $effect(() => { if (slug !== asked) navigate(movedUrl(layerPath(slug), location), { replace: true }) })
 
   const layer = $derived(manifest.layers.find((l) => l.slug === slug))
   $effect(() => { document.title = layerPageTitle(layer ? layer.title : slug) })
   const sel = $derived([{ slug, colour: null, opacity: null, width: null }])
+  const files = $derived(fileLinks(layer, BASE))
   const tileHost = (u: string | undefined) => { try { return u ? new URL(u.replace(/[{}]/g, '')).host : '–' } catch { return '–' } }
 </script>
 
@@ -25,8 +33,9 @@
     <p class="muted"><code>{layer.slug}</code>{#if layer.authority} · {layer.authority}{/if}{#if layer.place_type} · {layer.place_type}{/if}</p>
     <div class="row">
       <a class="btn" href={withBase(`/?layers=${encodeURIComponent(layer.slug)}`, BASE)}>Add to map</a>
-      <a class="btn secondary" href={calcofiLink(layer.slug)} target="_blank" rel="noopener noreferrer">Use in CalCOFI explore</a>
+      {#if drawnElsewhere(layer)}<a class="btn secondary" href={calcofiLink(layer.slug)} target="_blank" rel="noopener noreferrer">Use in CalCOFI explore</a>{/if}
     </div>
+    {#if !drawnElsewhere(layer)}<p class="muted">{NOT_ELSEWHERE}</p>{/if}
 
     {#if layer.kind === 'derived'}
       <p class={drawable(layer, manifest.layers) ? 'muted' : 'notice'}>{derivedLine(layer, manifest.layers)}</p>
@@ -61,15 +70,22 @@
           <tr><th>Data</th><td>
             <a href={collectionUrl(BASE, layer.collection)}>collection.json</a> (metadata only: the geometry of these places stays internal, so there is no parquet or PMTiles)
           </td></tr>
+        {:else if !offersFiles(layer)}
+          <tr><th>Data</th><td>
+            {noFileLine(layer)}
+            {#if layer.source_link?.href}<a href={layer.source_link.href} target="_blank" rel="noopener noreferrer">{layer.source_link.title ?? 'the publisher'}</a>{/if}
+          </td></tr>
         {:else}
           <tr><th>Files</th><td>
-            <a href={parquetUrl(BASE, layer.collection)}>places.parquet</a> ·
-            <a href={layer.pmtiles}>places.pmtiles</a> ·
+            {#if files.parquet}<a href={files.parquet}>places.parquet</a> ·{/if}
+            {#if files.pmtiles}<a href={files.pmtiles}>places.pmtiles</a> ·{/if}
             <a href={collectionUrl(BASE, layer.collection)}>collection.json</a>
           </td></tr>
         {/if}
       </tbody>
     </table>
+
+    {#if layer.kind !== 'raster'}{#await import('../lib/LayerRegions.svelte') then m}<m.default slug={layer.slug} base={BASE} />{/await}{/if}
 
     <h2>Licence, attribution and citation</h2>
     <Credit {layer} />

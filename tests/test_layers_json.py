@@ -46,8 +46,8 @@ def test_row_exact():
                 "Ocean Metrics gazetteer, 2026. https://storage.oceanmetrics.io/gazetteer/acme_leases/",
     "source_link": None,
     # an older collection (no layer status, no parquet asset, no ledger) keeps the new keys, all null
-    "status": None, "status_history": None, "status_label": None, "search_rank": 0, "created": None, "source_date": None,
-    "parquet": None, "parquet_sha256": None, "h3": None,
+    "status": None, "status_history": None, "status_label": None, "search_rank": 0, "series": None, "created": None,
+    "source_date": None, "parquet": None, "parquet_sha256": None, "h3": None,
     "access": "public",                       # no `gazetteer:access` in an older collection
   }
 
@@ -350,3 +350,81 @@ def test_raster_row_carries_the_identify_template():
   url = "https://geo.vliz.be/geoserver/MarineRegions/wms?REQUEST=GetFeatureInfo&BBOX={bbox}&PROPERTYNAME=mrgid,geoname"
   r = bl.raster_source({"gazetteer:raster": {"tiles": ["https://t/{z}/{x}/{y}.png"], "info_url": url, "info_id": "mrgid"}})
   assert (r["info_url"], r["info_id"]) == (url, "mrgid")
+
+
+# a `download: false` collection (the Marine Regions mr_*, 2026-12-20): an ordinary vector row, flagged ----
+MR_DL = {
+  **COLL, "id": "mr_archipelagic_waters", "title": "Marine Regions Archipelagic Waters", "license": "CC-BY-4.0",
+  "geoparquet:feature_count": 23, "pmtiles:layers": ["mr_archipelagic_waters"], "gazetteer:authority": "MRGID",
+  "gazetteer:place_type": "archipelagic_waters", "gazetteer:download": False,
+  "gazetteer:source_link": {"href": "https://www.marineregions.org/", "title": "Marine Regions (VLIZ)"},
+  "assets": {
+    "places": {"href": "./places.parquet", "type": "application/vnd.apache.parquet", "roles": ["data"],
+               "file:checksum": "1220" + "c" * 64, "gazetteer:download": False},
+    "places-tiles": {"href": "./places.pmtiles", "type": "application/vnd.pmtiles", "gazetteer:download": False},
+  },
+}
+
+
+def test_download_false_collection_is_an_ordinary_vector_row_flagged_download_false():
+  row = bl.layer_row(MR_DL)
+  assert row["kind"] == "vector" and row["raster"] is None and row["display"] is None
+  assert row["pmtiles"] == "https://storage.oceanmetrics.io/gazetteer/mr_archipelagic_waters/places.pmtiles"
+  assert row["source_layer"] == "mr_archipelagic_waters"
+  assert row["parquet"] == "https://storage.oceanmetrics.io/gazetteer/mr_archipelagic_waters/places.parquet"
+  assert row["parquet_sha256"] == "c" * 64
+  assert row["download"] is False
+  assert row["source_link"] == {"href": "https://www.marineregions.org/", "title": "Marine Regions (VLIZ)"}
+  assert row["paint"] != {"raster": {"raster-opacity": 0.8}}
+  # the h3 membership attaches to it like to any polygon vector row
+  got = bl.attach_h3([row], {"mr_archipelagic_waters": {"places_sha256": "c" * 64}})[0]
+  assert got["h3"].endswith("/mr_archipelagic_waters/h3/membership.json")
+
+
+def test_only_a_download_false_row_has_the_download_key_every_other_row_keeps_its_shape():
+  assert "download" not in bl.layer_row(COLL) and "download" not in bl.layer_row(REF)
+  assert "download" not in bl.layer_row({**MR_DL, "gazetteer:download": True})
+  assert "download" not in bl.layer_row({k: v for k, v in MR_DL.items() if k != "gazetteer:download"})
+
+
+# place series and sets (sources/series.yml, gazetteer/series.py) ----
+GROUPS = {
+  "series": [{"id": "leases", "title": "Leases", "layers": ["acme_leases", "acme_gone"]},
+             {"id": "zones", "title": "Zones", "layers": ["acme_gone"], "note": "none published"}],
+  "sets": [{"id": "cover", "title": "Cover", "groups": ["acme_leases", "mr_eez"], "note": "together  they cover"},
+           {"id": "half", "title": "Half", "groups": ["acme_leases", "acme_gone"]}],
+}
+
+
+def test_each_row_names_its_series_or_null():
+  rows = bl.attach_series([bl.layer_row(COLL), bl.layer_row(REF)], GROUPS)
+  assert [(r["slug"], r["series"]) for r in rows] == [("acme_leases", "leases"), ("mr_eez", None)]
+
+
+def test_the_manifest_lists_series_cut_to_its_rows_and_only_whole_sets():
+  rows = bl.attach_series([bl.layer_row(COLL), bl.layer_row(REF)], GROUPS)
+  m = bl.manifest(rows, generated="2026-12-20T12:00:00Z", groups=GROUPS)
+  assert list(m) == ["schema", "generated", "base", "base_direct", "series", "sets", "layers"]
+  # a series keeps the layers the manifest holds; one holding none is left out
+  assert m["series"] == [{"id": "leases", "title": "Leases", "layers": ["acme_leases"], "note": None}]
+  # a set is written only when every group is in the manifest (`half` misses acme_gone); the note's spaces collapse
+  assert m["sets"] == [{"id": "cover", "title": "Cover", "groups": ["acme_leases", "mr_eez"], "note": "together they cover"}]
+  assert m["schema"] == 1
+
+
+def test_a_manifest_without_series_has_empty_lists():
+  m = bl.manifest([bl.layer_row(COLL)], generated="2026-12-20T12:00:00Z")
+  assert (m["series"], m["sets"]) == ([], [])
+
+
+def test_main_reads_the_series_file(tmp_path):
+  d = tmp_path / "st" / "acme_leases"
+  d.mkdir(parents=True)
+  (d / "collection.json").write_text(json.dumps(COLL))
+  f = tmp_path / "series.yml"
+  f.write_text("series:\n  - {id: leases, title: Leases, layers: [acme_leases]}\nsets: []\n")
+  out = tmp_path / "layers.json"
+  assert bl.main(["--staging", str(tmp_path / "st"), "--out", str(out), "--no-remote", "--series", str(f)]) == 0
+  m = json.loads(out.read_text())
+  assert m["series"] == [{"id": "leases", "title": "Leases", "layers": ["acme_leases"], "note": None}]
+  assert m["sets"] == [] and m["layers"][0]["series"] == "leases"

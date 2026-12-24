@@ -14,7 +14,8 @@
 //   1..10 (no box: no `map`);
 // - the hash `pl` is the place token, written the way the atlas writes a hash value (URLSearchParams, then `,`, `:` and
 //   `/` unescaped), so its `%` is `%25`.
-import { ATLAS_APP, placeToken } from './layers'
+import { ATLAS_APP, cameraForBbox, placeToken } from './layers'
+export { cameraForBbox }
 
 /** the collection.json the link carries as `&collection=`: none, since 2026-10-23 `atlas/catalog.json` lists obis_h3 (group obis). kept as the empty default so a staging override is one argument */
 export const OBIS_COLLECTION_HREF = ''
@@ -37,25 +38,7 @@ export interface PlaceObisLink {
   collection?: string
 }
 
-const round = (v: number, d: number) => Number(v.toFixed(d))
 const pretty = (p: URLSearchParams) => p.toString().replace(/%2C/g, ',').replace(/%3A/g, ':').replace(/%2F/g, '/')
-
-/** the camera that frames a box: centre and zoom (see the header), or null for a malformed box */
-export function cameraForBbox(bbox: readonly number[] | null | undefined): { lon: number; lat: number; zoom: number } | null {
-  if (!bbox || bbox.length !== 4 || !bbox.every(Number.isFinite)) return null
-  const [w, s, e0, n] = bbox
-  if (s > n || s < -90 || n > 90) return null
-  const e = e0 < w ? e0 + 360 : e0 // across the antimeridian
-  const dLon = Math.max(e - w, 1e-6)
-  const dLat = Math.max(n - s, 1e-6)
-  let lon = (w + e) / 2
-  if (lon > 180) lon -= 360
-  const lat = (s + n) / 2
-  // a 1280 px map at zoom z spans 1280/512 * 360 / 2^z degrees of longitude (512 px tiles); the side fills 2/3
-  const span = Math.max(dLon, dLat / Math.max(Math.cos((lat * Math.PI) / 180), 0.2))
-  const zoom = Math.log2((2.5 * 360 * (2 / 3)) / span)
-  return { lon: round(lon, 3), lat: round(lat, 3), zoom: round(Math.min(10, Math.max(1, zoom)), 2) }
-}
 
 /** the atlas url of the OBIS layer with a gazetteer place selected */
 export function placeObisUrl(link: PlaceObisLink): string {

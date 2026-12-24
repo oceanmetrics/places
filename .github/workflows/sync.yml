@@ -6,9 +6,17 @@
 # change detection (gazetteer/pipeline.py `detect`): per source, the ArcGIS layer's `editingInfo.dataLastEditDate` and
 # record count (two tiny requests) are compared with the provenance.json published next to the collection; a layer
 # that serves no edit date (BOEM Pacific map service) is compared on its payload checksum, the NOAA zip on its HTTP
-# validators. nothing changed = nothing rebuilt = nothing published. a collection that is not published yet (the held
-# mr_*, noaa_esa_critical_habitat, fws_critical_habitat_final: catalog/staging/RUNBOOK_PUBLISH.md) is never published
-# here; publish it by hand first.
+# validators, NOAA ONMS's GIS data page (noaa_sanctuaries) on its list of zips and each zip's validators. nothing
+# changed = nothing rebuilt = nothing published. a collection that is not published yet (noaa_esa_critical_habitat,
+# fws_critical_habitat_final: catalog/staging/RUNBOOK_PUBLISH.md) is never published here; publish it by hand first.
+# a collection whose YAML says `rebuild: on_request` (noaa_sanctuaries) is reported as held when it changed and is
+# rebuilt only by a run that names it in `slug` (`force` without a slug leaves it too): its monthly area check
+# (area-check.yml) decides whether a changed zip is a change of the boundary.
+# a collection retired in sources/retired.yml (places, 2026-12-21) has no row in the index or layers.json (their
+# builders leave it out) and its collection.json and README are marked once, before they are rebuilt; its files stay.
+# the Marine Regions mr_* are `download: false` collections since 2026-12-20: published here like any vector collection
+# (parquet + PMTiles, no file links in any page); the first vector publish of each is a manual run with `slug` and
+# `force` (they are on the store as metadata-only reference collections until then, so detect sees no upstream change).
 #
 # runs on the Mac mini (`macmini` runner, shared with oceanmetrics/erddap-places stats.yml and obis-h3.yml: one job at a
 # time). moved from oceanmetrics/erddap-places gazetteer-sync.yml on 2026-10-16, when this repo became the only
@@ -64,7 +72,8 @@ jobs:
     runs-on: [self-hosted, macmini]
     timeout-minutes: 180
     env:
-      # the published catalog as detect and next-version read it: the store itself, through om-publish.sh get
+      # the published catalog as detect, next-version and build read it (build: the rows whose geometry noaa_sanctuaries
+      # carries byte for byte while their zip is unchanged): the store itself, through om-publish.sh get
       ORIGIN: store:gazetteer
       # every upload and every store read goes through oceanmetrics/platform scripts/om-publish.sh (never deletes),
       # checked out below; its keys stay on the host (~/.config/oceanmetrics/rclone-r2.sh)
@@ -97,6 +106,14 @@ jobs:
           uv tool install --upgrade rashid
           portolan --version; rashid --version
 
+      # the host's /etc/ssl/cert.pem lacks newer roots (SSL.com TLS ECC Root CA 2022, PacIOOS's ERDDAP), so OpenSSL in
+      # Python's urllib verifies against certifi's bundle (2026-12-21: dhw_5km "unable to get local issuer certificate")
+      - name: trust certifi's CA bundle
+        run: |
+          f=$(uv run --quiet python -c 'import certifi; print(certifi.where())')
+          [ -s "$f" ] || { echo "::error::certifi's CA bundle not found"; exit 1; }
+          echo "SSL_CERT_FILE=$f" >> "$GITHUB_ENV"
+
       - name: unit tests (rules, status overlay, antimeridian, licence and attribution, PMTiles metadata)
         run: uv run --group dev pytest -q -m "not network"
 
@@ -111,12 +128,14 @@ jobs:
           rows = json.load(open("changed.json"))
           for r in rows:
               published = r.get("reason") != "not published yet"
-              r["changed"] = published and (r["changed"] or sys.argv[1] == "true")
+              r["changed"] = published and not r.get("held") and (r["changed"] or sys.argv[1] == "true")
           json.dump(rows, open("changed.json", "w"))
-          # a probe that failed (an upstream outage) skips that collection this week, visibly
+          # a probe that failed (an upstream outage) skips that collection this week, visibly; a held one is named
           for r in rows:
               if r.get("error"):
                   print(f"::warning::{r['slug']}: {r['reason']} (not checked this run)")
+              if r.get("held"):
+                  print(f"::notice::{r['slug']}: {r['reason']}")
           PY
           list=$(python3 -c "import json; print(' '.join(r['slug'] for r in json.load(open('changed.json')) if r['changed']))")
           echo "changed=$list" >> "$GITHUB_OUTPUT"
@@ -132,7 +151,7 @@ jobs:
           built=""
           for slug in ${{ steps.detect.outputs.changed }}; do
             version=$(uv run build.py next-version --slug "$slug" --published-base "$ORIGIN")
-            if uv run build.py build --slug "$slug" --version "$version"; then
+            if uv run build.py build --slug "$slug" --version "$version" --published-base "$ORIGIN"; then
               built="$built $slug:$version"
             else
               failed="$failed $slug"
@@ -164,14 +183,30 @@ jobs:
             bash scripts/publish_collections.sh --republish --version "$want" --note "gazetteer-sync: $reason" "$slug"
           done
 
+      # a retired collection (sources/retired.yml) keeps its files: its collection.json is marked `deprecated: true` with a
+      # `successor-version` link and its README opens with a notice naming the successor, uploaded once (a marked file is
+      # not written again), the previous R2 copies kept under gazetteer/_history/<date>/. never a delete
+      - name: mark the retired collections
+        if: ${{ (steps.build.outputs.built != '' && (github.event_name == 'schedule' || inputs.publish)) || inputs.refresh }}
+        run: |
+          out="$RUNNER_TEMP/retired"
+          uv run python -m gazetteer.retire mark --published-base "$ORIGIN" --out "$out"
+          for d in "$out"/*/; do
+            [ -d "$d" ] || continue
+            "$OM_PUBLISH" --really --keep-history --last collection.json "${d%/}" "gazetteer/$(basename "$d")"
+          done
+
       # the H3 membership of a rebuilt collection no longer matches its parquet (layers.json drops a stale one), and the
       # index and layers.json list versions and checksums: rebuild all three from the published catalog, upload last.
-      # `refresh` (manual runs) rebuilds index/ and layers.json alone when nothing changed, e.g. after a builder change
+      # `refresh` (manual runs) rebuilds index/ and layers.json alone when nothing changed, e.g. after a builder change or
+      # a collection retired in sources/retired.yml (both builders leave it out)
       - name: refresh H3 membership, index/ and layers.json
         if: ${{ (steps.build.outputs.built != '' && (github.event_name == 'schedule' || inputs.publish)) || inputs.refresh }}
         run: |
-          # reference collections (mr_*: no public parquet) have no membership yet; their index rows come from the
-          # private copies publish_collections.sh keeps in ~/data/oceanmetrics/places-internal (build_index.py --internal)
+          # reference collections (a `reference:` or `display:` block: no public parquet) have no membership; their index
+          # rows come from the private copies publish_collections.sh keeps in ~/data/oceanmetrics/places-internal
+          # (build_index.py --internal; a published parquet wins over an internal copy since 0.4.4). `download: false`
+          # collections (mr_*, fao_high_seas) are ordinary vector rows here
           isref() { python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("gazetteer:reference") else 1)' "catalog/staging/$1/collection.json"; }
           slugs=$(for b in ${{ steps.build.outputs.built }}; do s=${b%%:*}; isref "$s" || echo "--slug $s"; done)
           lj="$RUNNER_TEMP/layers.json"
@@ -181,7 +216,12 @@ jobs:
           uv run scripts/build_h3_membership.py $slugs --missing --layers "file://$lj" --out "$RUNNER_TEMP/h3" --upload
           uv run scripts/build_layers_json.py --no-local --out "$lj"
           uv run scripts/build_index.py --no-local --out "$RUNNER_TEMP/index"
-          # om-publish.sh: index/ first, then layers.json (its previous R2 copy under gazetteer/_history/)
+          # where each variable of the ERDDAP grids has data (index/grid_extents.json, gazetteer/grid_extent.py): read on
+          # each grid's own ERDDAP; a grid that does not answer keeps its published entry (stale), so an outage never
+          # empties it
+          uv run scripts/build_grid_extents.py --out "$RUNNER_TEMP/index/grid_extents.json"
+          # om-publish.sh: index/ first (places_index, collections/<slug>.parquet, crosswalk, grid_extents.json), then
+          # layers.json (its previous R2 copy under gazetteer/_history/)
           "$OM_PUBLISH" --really --exclude '.portolan/*' "$RUNNER_TEMP/index" gazetteer/index
           "$OM_PUBLISH" --really --keep-history "$lj" gazetteer/index --as layers.json
           "$OM_PUBLISH" --really "$lj" gazetteer --as layers.json

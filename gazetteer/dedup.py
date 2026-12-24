@@ -21,10 +21,11 @@ IOU_MIN = 0.8
 POINT_TOL = 0.001   # degrees, about 100 m
 PLACEHOLDER = re.compile(r"^(no common name|unnamed|unknown|no name|n/?a)\b")
 
-# which copy of a place an app shows by default (layers.json `search_rank`, lower first): the agency's own layer (0),
-# then layers that re-use other agencies' boundaries (1: the MPA Inventory, ProtectedSeas Navigator; HAPCs drawn on
-# sanctuary lines), then
-# legacy copies (2: erddap-places' `places`). an app can override it (client `search({ group, prefer })`).
+# which copy of a place an app shows by default (layers.json `search_rank`, lower first): the agency's own layer (0,
+# the default: `noaa_sanctuaries`, one row per sanctuary from NOAA ONMS, leads its group), then layers that re-use
+# other agencies' boundaries (1: the MPA Inventory, ProtectedSeas Navigator; HAPCs drawn on sanctuary lines), then
+# legacy copies (2: erddap-places' `places`, the same 18 sanctuaries as `NMS:<CODE>`, which `noaa_sanctuaries`
+# supersedes; drop the entry when that collection is retired). an app can override it (client `search({ group, prefer })`).
 SEARCH_RANK = {"mpa_inventory": 1, "noaa_hapc": 1, "places": 2}
 SEARCH_RANK_PREFIX = {"protectedseas_": 1}  # the Navigator groups (protectedseas_mpa, _fisheries ...; split 2026-10-20)
 

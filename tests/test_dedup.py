@@ -1,5 +1,5 @@
 """gazetteer/dedup.py: which index rows are the same place (group_id)."""
-from gazetteer.dedup import bbox_iou, norm_name, same_place, same_place_groups
+from gazetteer.dedup import bbox_iou, norm_name, same_place, same_place_groups, search_rank
 
 
 def row(pid, name, coll, box, gt="MultiPolygon"):
@@ -24,7 +24,7 @@ def test_bbox_iou():
 def test_the_same_sanctuary_in_four_collections_is_one_group_regression():
   # "florida keys" listed FKNMS five times (2026-10-16): noaa_sanctuaries, mpa_inventory, two noaa_hapc, places
   rows = [
-    row("ONMS:florida-keys-national-marine-sanctuary", "Florida Keys National Marine Sanctuary", "noaa_sanctuaries", (-83.17, 24.3, -80.05, 25.72)),
+    row("ONMS:FKNMS", "Florida Keys National Marine Sanctuary", "noaa_sanctuaries", (-83.17, 24.3, -80.05, 25.72)),
     row("MPAINV:NMS4", "Florida Keys National Marine Sanctuary", "mpa_inventory", FKNMS),
     row("NMFS:HAPC:20", "Florida Keys National Marine Sanctuary", "noaa_hapc", (-83.15, 24.3, -80.07, 25.64)),
     row("NMFS:HAPC:181", "Florida Keys National Marine Sanctuary", "noaa_hapc", FKNMS),
@@ -34,10 +34,26 @@ def test_the_same_sanctuary_in_four_collections_is_one_group_regression():
   g = same_place_groups(rows)
   assert g[:5] == ["mpa_inventory/MPAINV:NMS4"] * 5
   assert g[5] is None
+  # the group_id only names the group (its first member in text order); which copy an app shows is search_rank:
+  # the agency's own layer leads, then the layers that re-use its lines, then the legacy copy while it still exists
+  ranks = [search_rank(r["collection"]) for r in rows[:5]]
+  assert ranks == [0, 1, 1, 1, 2] and rows[ranks.index(min(ranks))]["place_id"] == "ONMS:FKNMS"
+
+
+def test_a_whole_sanctuary_row_groups_with_its_copies_where_a_unit_polygon_did_not():
+  # until 1.1.1 noaa_sanctuaries held one polygon per unit ("... - Santa Barbara Section"), whose name matched no other
+  # copy; one row per sanctuary (2.0.0) carries the plain name and joins the group of the same place
+  box = (-120.64, 33.36, -118.91, 34.21)
+  name = "Channel Islands National Marine Sanctuary"
+  copies = [row("MPAINV:NMS2", name, "mpa_inventory", box), row("NMS:CINMS", name, "places", box)]
+  unit = row("ONMS:channel-islands-national-marine-sanctuary:santa-barbara-section", f"{name} - Santa Barbara Section",
+             "noaa_sanctuaries", (-119.1, 33.4, -118.95, 33.55))
+  assert same_place_groups([unit, *copies])[0] is None
+  assert same_place_groups([row("ONMS:CINMS", name, "noaa_sanctuaries", box), *copies]) == ["mpa_inventory/MPAINV:NMS2"] * 3
 
 
 def test_iou_threshold_admits_monitor_nms_at_0_81():
-  a = row("ONMS:monitor", "Monitor National Marine Sanctuary", "noaa_sanctuaries", (0, 0, 1.0, 1.0))
+  a = row("ONMS:MNMS", "Monitor National Marine Sanctuary", "noaa_sanctuaries", (0, 0, 1.0, 1.0))
   b = row("NMS:MNMS", "Monitor National Marine Sanctuary", "places", (0, 0, 0.9, 0.9))   # iou 0.81
   assert same_place(a, b)
   assert not same_place(a, row("x", "Monitor National Marine Sanctuary", "y", (0, 0, 0.85, 0.85)))   # iou 0.72

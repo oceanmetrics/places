@@ -1,23 +1,26 @@
 <script lang="ts">
-  import { getPlace, layerLabel, type IndexPlace, type PlaceFeature } from '@oceanmetrics/places'
-  import { BASE, index, manifest, searchPlaces } from '../lib/data.svelte'
+  import { layerLabel, type IndexPlace, type PlaceFeature } from '@oceanmetrics/places'
+  import { BASE, centresOf, findPlace, index, loadTree, manifest, searchPlaces, styleRules, tree, warmSearch } from '../lib/data.svelte'
+  import type { SearchHit } from '../lib/searchIndex'
   import { buildSearch, parseView, type LayerSel } from '../lib/grammar'
-  import { collectionDir, defaultColour, derivedLine, drawable, fmtDate, fmtLonLat, fmtN, groupByAuthority, layerPath, placePath, queryOf, sanitizeHtml, withBase } from '../lib/helpers'
+  import { collectionDir, countLine, defaultColour, derivedLine, drawable, fmtDate, fmtLonLat, fmtN, layerPath, MORE, placePath, queryOf, sanitizeHtml, withBase } from '../lib/helpers'
+  import { currentLayers, handOver, movedPlace, takeOver } from '../lib/oldLinks'
   import { loc, navigate } from '../lib/router.svelte'
   import TryThese from '../lib/TryThese.svelte'
 
   // the URL is the state: layers=… and place=… are read here and written back with replaceState ----
   const view = $derived(parseView(loc.search))
-  const selected = $derived<LayerSel[]>(view.layers ?? [])
   const known = $derived(new Set(manifest.layers.map((l) => l.slug)))
+  // a slug of an old link (?layers=places) is read as the manifest lists it now, and the address follows (oldLinks.ts)
+  const selected = $derived<LayerSel[]>(currentLayers(view.layers ?? [], manifest.status === 'ok' ? known : null))
   const unknown = $derived(selected.filter((s) => manifest.status === 'ok' && !known.has(s.slug)).map((s) => s.slug))
 
   const write = (v: Parameters<typeof buildSearch>[0]) => navigate(loc.path + buildSearch(v, loc.search), { replace: true })
+  $effect(() => { if (view.layers && selected !== view.layers) write({ layers: selected }) })
   const setLayers = (ls: LayerSel[]) => write({ layers: ls.length ? ls : null })
   const isOn = (slug: string) => selected.some((s) => s.slug === slug)
   const toggle = (slug: string) =>
     setLayers(isOn(slug) ? selected.filter((s) => s.slug !== slug) : [{ slug, colour: null, opacity: null, width: null }, ...selected])
-  const patch = (slug: string, p: Partial<LayerSel>) => setLayers(selected.map((s) => (s.slug === slug ? { ...s, ...p } : s)))
   const move = (i: number, d: number) => {
     const j = i + d
     if (j < 0 || j >= selected.length) return
@@ -26,7 +29,15 @@
     setLayers(ls)
   }
 
-  // search: the places index when it is published, else the layer list is filtered by the same text ----
+  // each layer's style (`ovs=`, the Atlas's): the swatch button, its control and their rules are the lazy chunk lib/style/,
+  // loaded with the first layer on the map; there an old link's colour and width move into `ovs=` (no history entry)
+  let ui = $state.raw<typeof import('../lib/style/index') | null>(null)
+  let styleOpen = $state<string | null>(null)
+  $effect(() => { if ((selected.length || view.ovs) && !ui) styleRules().then((m) => (ui = m)) })
+  $effect(() => { if (ui && manifest.status === 'ok' && ui.hasLegacy(selected)) write(ui.migrate(view.ovs, selected, manifest.layers)) })
+
+  // search: the places index (best match first, one typo allowed: searchIndex.ts), apart from the layer list's own filter
+  // (audit PLC-08); when the index is not published the layer list is filtered by the same text ----
   // scope: '' = all layers, ON_MAP = the layers on the map, else one layer's slug
   const ON_MAP = '@map'
   // the bar's place search arrives as ?q=<text>: it starts the field, and a new ?q= (the bar used again on this page) sets it
@@ -47,27 +58,41 @@
     if (scope === ON_MAP && !selected.length) scope = ''
     else if (scope && scope !== ON_MAP && manifest.status === 'ok' && !known.has(scope)) scope = ''
   })
-  let hits = $state<IndexPlace[]>([])
+  let hits = $state<SearchHit[]>([])
+  let total = $state(0)
+  let shownN = $state(MORE)
   let searching = $state(false)
   let timer: ReturnType<typeof setTimeout> | undefined
   let token = 0
+  // a new text starts at the first MORE hits again
+  $effect(() => { void q; void scopeSlugs; shownN = MORE })
   $effect(() => {
-    const text = q.trim(), within = scopeSlugs
+    const text = q.trim(), within = scopeSlugs, n = shownN
     clearTimeout(timer)
-    if (!text) { hits = []; searching = false; return }
+    if (!text) { hits = []; total = 0; searching = false; return }
     searching = true
     const my = ++token
     timer = setTimeout(async () => {
-      const r = await searchPlaces(text, 12, within)
-      if (my === token) { hits = r; searching = false }
+      const r = await searchPlaces(text, n, within)
+      if (my === token) { hits = r.hits; total = r.total; searching = false }
     }, 200)
   })
-
-  const filteredLayers = $derived.by(() => {
-    const t = q.trim().toLowerCase()
-    return t ? manifest.layers.filter((l) => `${layerLabel(l)} ${l.slug} ${l.authority ?? ''} ${l.place_type ?? ''}`.toLowerCase().includes(t)) : manifest.layers
+  // where each of two hits of one name is (the index's centre of each, read for those rows only)
+  let centres = $state<Map<number, [number, number]>>(new Map())
+  $effect(() => {
+    const twice = hits.filter((h) => repeated.has(h.name.trim().toLowerCase()))
+    if (!twice.length) return
+    centresOf(twice).then((m) => { centres = new Map([...centres, ...m]) }).catch(() => {})
   })
-  const groups = $derived(groupByAuthority(filteredLayers))
+
+  // the layer list's own filter (it no longer takes the place search's text); with no places index the search text filters it.
+  // the list is by publisher and the filter matches every word, as in the place picker of every app (layerTree.ts, a lazy
+  // chunk asked for here, beside the manifest)
+  loadTree()
+  let layerQ = $state('')
+  const layerText = $derived(layerQ.trim() || (index.status === 'error' ? q.trim() : ''))
+  const allGroups = $derived(tree.groups ? tree.groups(manifest.layers) : [])
+  const groups = $derived(layerText && tree.groups ? tree.groups(manifest.layers, layerText) : allGroups)
 
   // the chosen place: drawn on the map from the collection parquet ----
   let place = $state<PlaceFeature | null>(null)
@@ -83,31 +108,36 @@
     placeNote = ''
     placeLabel = ''
     if (!id) return
-    getPlace(id, { unwrap: true })
-      .then(async (f) => {
+    const given = takeOver<PlaceFeature>(`place=${id}`)
+    if (given) { place = given; return }
+    // the index first (placeRead.ts): an id it does not hold is said at once
+    findPlace(id)
+      .then((got) => {
         if (my !== pt) return
-        if (f) { place = f; return }
+        // an old link (?place=NMS:<CODE> once the gazetteer holds ONMS:<CODE>): the address takes the id that was read
+        const to = movedPlace(id, got.id || null)
+        if (to) { handOver(`place=${to}`, got.feature); write({ place: to }); return }
+        if (got.feature) { place = got.feature; return }
         // a place of a derived layer has no geometry of ours to draw: say what draws it and go to it
-        const row = (await searchPlaces(id, 20)).find((h) => h.place_id === id)
+        const row = got.row
         const dl = row && manifest.layers.find((l) => l.slug === row.collection && l.kind === 'derived')
-        if (my !== pt) return
-        if (dl && row) { placeNote = derivedLine(dl, manifest.layers); placeLabel = row.name; mapRef?.fitTo(row.bbox) }
-        else placeError = `Place ${id} was not found in any published collection.`
+        if (dl && row) { placeNote = derivedLine(dl, manifest.layers); placeLabel = row.name; if (row.bbox) mapRef?.fitTo(row.bbox) }
+        else placeError = `Place ${id} was not found in any published layer.`
       })
       .catch((e: unknown) => { if (my === pt) placeError = `Place ${id} could not be read: ${(e as Error).message}` })
   })
   const pickHit = (h: IndexPlace) => write({ place: h.place_id })
-  // a hit's second line: its layer, type, area, and its position when another hit has the same name (homonyms,
-  // zones split into parts); copies of the same place in other layers are grouped under the hit (`also`) ----
+  // a hit's second line: the place picker's words (kind of place, area, its layer: searchIndex.ts `wordsOf`), and its
+  // position when another hit has the same name (homonyms, zones split into parts); copies of the same place in other
+  // layers are grouped under the hit (`also`) ----
   const layerOf = (h: IndexPlace) => { const l = manifest.layers.find((x) => x.collection === h.collection); return l ? layerLabel(l) : h.collection }
   const repeated = $derived.by(() => {
     const n = new Map<string, number>()
     for (const h of hits) { const k = h.name.trim().toLowerCase(); n.set(k, (n.get(k) ?? 0) + 1) }
     return new Set([...n].filter(([, c]) => c > 1).map(([k]) => k))
   })
-  const hitLine = (h: IndexPlace) =>
-    [layerOf(h), h.place_type, h.area_km2 ? `${fmtN(Math.round(h.area_km2))} km²` : '',
-     repeated.has(h.name.trim().toLowerCase()) ? fmtLonLat(h.centroid) : ''].filter(Boolean).join(' · ')
+  const hitLine = (h: SearchHit) =>
+    [h.words.meta, repeated.has(h.name.trim().toLowerCase()) ? fmtLonLat(h.centroid ?? centres.get((h as SearchHit & { _row?: number })._row ?? -1)) : ''].filter(Boolean).join(' · ')
   const hitKey = (h: IndexPlace) => `${h.collection}/${h.place_id}`
   let openCopies = $state<string | null>(null)
 
@@ -131,15 +161,15 @@
 <div class="home">
   <aside class="panel" aria-label="Search and layers">
     <label class="sr" for="q">Search places</label>
-    <input id="q" type="search" placeholder="Search places or filter layers…" bind:value={q} autocomplete="off" />
+    <input id="q" type="search" placeholder="Search places by name or id…" bind:value={q} autocomplete="off" spellcheck="false" onfocus={warmSearch} />
     {#if manifest.status === 'ok' && manifest.layers.length}
       <label class="scope">
         <span class="muted">Search in</span>
         <select bind:value={scope}>
           <option value="">All layers</option>
           {#if selected.length}<option value={ON_MAP}>Layers on the map ({selected.length})</option>{/if}
-          {#each groupByAuthority(manifest.layers) as g (g.authority)}
-            <optgroup label={g.authority}>
+          {#each allGroups as g (g.authority)}
+            <optgroup label={g.label}>
               {#each g.layers as l (l.slug)}<option value={l.slug}>{layerLabel(l)}</option>{/each}
             </optgroup>
           {/each}
@@ -155,7 +185,7 @@
 
     {#if q.trim() && index.status !== 'error'}
       <section aria-live="polite">
-        <h2>Places {searching ? '…' : `(${hits.length})`}</h2>
+        <h2>Places {#if searching}…{:else}<span class="muted count">{countLine(hits.length, total)}</span>{/if}</h2>
         <ul class="hits">
           {#each hits as h (hitKey(h))}
             <li>
@@ -163,10 +193,10 @@
                 <strong>{h.name}</strong>
                 <span class="muted">{hitLine(h)}</span>
               </button>
-              {#if h.also?.length}
+              {#if h.also?.length && h.words.also}
                 <button type="button" class="copies" aria-expanded={openCopies === hitKey(h)}
                   onclick={() => (openCopies = openCopies === hitKey(h) ? null : hitKey(h))}>
-                  {openCopies === hitKey(h) ? '▾' : '▸'} also in {h.also.length} other layer{h.also.length > 1 ? 's' : ''}
+                  {openCopies === hitKey(h) ? '▾' : '▸'} {h.words.also}
                 </button>
                 {#if openCopies === hitKey(h)}
                   <ul class="also">
@@ -178,9 +208,12 @@
               {/if}
             </li>
           {:else}
-            {#if !searching}<li class="muted">No places match.</li>{/if}
+            {#if !searching}<li class="muted">No places match, even with one letter changed.</li>{/if}
           {/each}
         </ul>
+        {#if !searching && hits.length < total}
+          <button class="btn secondary small more" type="button" onclick={() => (shownN += MORE)}>Show {Math.min(MORE, total - hits.length)} more</button>
+        {/if}
       </section>
     {/if}
 
@@ -195,6 +228,10 @@
     {/if}
 
     <h2>Layers</h2>
+    {#if manifest.status === 'ok' && manifest.layers.length}
+      <label class="sr" for="lq">Filter layers</label>
+      <input id="lq" class="lq" type="search" placeholder="Filter layers…" bind:value={layerQ} autocomplete="off" />
+    {/if}
     {#if manifest.status === 'loading'}
       <p class="muted">Loading layers…</p>
     {:else if manifest.status === 'error'}
@@ -213,10 +250,11 @@
           {@const l = manifest.layers.find((x) => x.slug === s.slug)}
           <li class="card">
             <div class="row">
-              {#if l?.kind === 'raster'}
-                <span class="sw raster" title="Map tiles from the publisher (colours are theirs)"></span>
+              {#if ui}
+                <ui.StyleButton slug={s.slug} label={l ? layerLabel(l) : s.slug} value={view.ovs} {selected} layers={manifest.layers}
+                  open={styleOpen === s.slug} controls="style-{s.slug}" ontoggle={() => (styleOpen = styleOpen === s.slug ? null : s.slug)} />
               {:else}
-                <input type="color" aria-label="Colour of {l ? layerLabel(l) : s.slug}" value={s.colour ?? defaultColour(l)} oninput={(e) => patch(s.slug, { colour: e.currentTarget.value })} />
+                <span class={l?.kind === 'raster' ? 'sw raster' : 'sw'} style:background={l?.kind === 'raster' ? null : defaultColour(l)}></span>
               {/if}
               <a href={withBase(layerPath(s.slug), BASE)} class="grow">{l ? layerLabel(l) : s.slug}</a>
               <button class="btn secondary small" type="button" aria-label="Zoom to {l ? layerLabel(l) : s.slug}" title="Zoom to layer" disabled={!l?.bbox} onclick={() => zoomTo(s.slug)}>⌖</button>
@@ -224,16 +262,8 @@
               <button class="btn secondary small" type="button" aria-label="Move down" disabled={i === selected.length - 1} onclick={() => move(i, 1)}>▼</button>
               <button class="btn secondary small" type="button" aria-label="Remove {l ? layerLabel(l) : s.slug} from the map" onclick={() => toggle(s.slug)}>✕</button>
             </div>
-            {#if l}
-              <div class="sliders">
-                <label>Opacity <input type="range" min="0" max="1" step="0.05" value={s.opacity ?? 1} oninput={(e) => patch(s.slug, { opacity: Math.round(+e.currentTarget.value * 100) / 100 })} /></label>
-                {#if l.kind !== 'raster'}
-                  <label>Width <input type="range" min="0.5" max="4" step="0.5" value={s.width ?? 1} oninput={(e) => patch(s.slug, { width: +e.currentTarget.value })} /></label>
-                {/if}
-                {#if s.colour || s.opacity != null || s.width != null}
-                  <button class="btn secondary small" type="button" onclick={() => patch(s.slug, { colour: null, opacity: null, width: null })}>Reset style</button>
-                {/if}
-              </div>
+            {#if ui && styleOpen === s.slug}
+              <ui.StylePanel slug={s.slug} label={l ? layerLabel(l) : s.slug} value={view.ovs} {selected} layers={manifest.layers} id="style-{s.slug}" onchange={(v) => write({ ovs: v })} />
             {/if}
             {#if l && !drawable(l, manifest.layers)}<div class="notice">{derivedLine(l, manifest.layers)}</div>
             {:else if badLayers.includes(s.slug)}<div class="notice">Tiles for this layer could not be loaded; it may not be published yet.</div>{/if}
@@ -246,7 +276,7 @@
     {/if}
 
     {#each groups as g (g.authority)}
-      <h3>{g.authority}</h3>
+      <h3>{g.label}</h3>
       <ul class="layers">
         {#each g.layers as l (l.slug)}
           <li>
@@ -290,7 +320,7 @@
         {/each}
       </ul>
     {:else}
-      {#if manifest.status === 'ok' && q.trim()}<p class="muted">No layer matches.</p>{/if}
+      {#if manifest.status === 'ok' && tree.groups && layerText}<p class="muted">No layer matches.</p>{/if}
     {/each}
   </aside>
 
@@ -298,7 +328,7 @@
     {#await import('../lib/PlacesMap.svelte')}
       <p class="muted loading">Loading the map…</p>
     {:then m}
-      <m.default bind:this={mapRef} {selected} layers={manifest.layers} highlight={place} {onlayererror} onpick={(id: string | null) => id && write({ place: id })} />
+      <m.default bind:this={mapRef} {selected} styleValue={view.ovs} layers={manifest.layers} highlight={place} {onlayererror} onpick={(id: string | null) => id && write({ place: id })} />
     {:catch}
       <p class="notice">The map could not be loaded.</p>
     {/await}
@@ -344,9 +374,10 @@
   .grow { flex: 1; min-width: 0; }
   .n { font-size: 12px; font-variant-numeric: tabular-nums; }
   .onmap .card { padding: 8px 10px; margin: 6px 0; }
-  .sliders { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: var(--text-muted); align-items: center; }
-  .sliders input[type='range'] { width: 6rem; vertical-align: middle; }
   .placecard { margin-top: 10px; }
+  .count { font-size: 13px; font-weight: 400; }
+  .more { margin-top: 6px; }
+  .lq { width: 100%; box-sizing: border-box; margin: 2px 0 4px; }
   .loading { padding: 16px; }
   .hint { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font-size: 13px; pointer-events: none; }
   @media (max-width: 800px) {

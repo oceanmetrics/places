@@ -42,6 +42,8 @@ async function seedPrefixes(): Promise<void> {
   await put('marine-atlas/v3/bundle.zip', PARQUET)
   await put('marine-atlas/v3/cell.tif', TIF)
   await put('issues/apps-8/walrus.jpg', 'jpg')
+  await put('videos/intro/film_2026-12-21.mp4', 'MP4BYTES-0123456789', 'video/mp4')
+  await put('videos/intro/film_2026-12-21.vtt', 'WEBVTT\n')
   await put('atlas-restricted/coll/collection.json', JSON.stringify({ type: 'Collection' }))
   await put('atlas-restricted/coll/data.parquet', PARQUET)
   await put('backups/db.dump', 'SECRET')
@@ -63,6 +65,7 @@ describe('target(): the allow-list', () => {
     ['/basemap/gebco/far.pmtiles',                 { store: 'public', key: 'basemap/gebco/far.pmtiles', prefix: 'basemap' }],
     ['/marine-atlas/versions.json',                { store: 'public', key: 'marine-atlas/versions.json', prefix: 'marine-atlas' }],
     ['/issues/apps-8/walrus.jpg',                  { store: 'public', key: 'issues/apps-8/walrus.jpg', prefix: 'issues' }],
+    ['/videos/intro/film_2026-12-21.mp4',          { store: 'public', key: 'videos/intro/film_2026-12-21.mp4', prefix: 'videos' }],
     ['/atlas-restricted/coll/data.parquet',        { store: 'public', key: 'atlas-restricted/coll/data.parquet', prefix: 'atlas-restricted' }],
     ['/unlisted/gazetteer/mr_eez/places.parquet',  { store: 'unlisted', key: 'gazetteer/mr_eez/places.parquet', prefix: 'unlisted' }],
     // folder urls read index.html under them, and carry the list prefix for a listing when there is none
@@ -103,6 +106,9 @@ describe('classify(): by type, not by prefix', () => {
     ['atlas/aquamaps_eov/thumbnail.png',           'other',    'open'],
     ['issues/apps-8/walrus.jpg',                   'other',    'open'],
     ['issues/apps-8/walrus.JPEG',                  'other',    'open'],
+    // the site's films: keyless like images, never the anonymous limiter
+    ['videos/intro/film_2026-12-21.mp4',           'other',    'open'],
+    ['videos/intro/film_2026-12-21.vtt',           'other',    'open'],
     ['atlas/aquamaps_eov/eov_summary.csv',         'other',    'open'],
     ['indicators/producers/sst.svg',               'other',    'open'],
     ['indicators/feeds/all.xml',                   'other',    'open'],
@@ -155,6 +161,9 @@ describe('every published prefix through handle()', () => {
     { path: '/indicators/feeds/all.atom',             status: 200, cls: 'other', tier: 'open', prefix: 'indicators', type: 'application/atom+xml; charset=utf-8' },
     { path: '/indicators/feeds/all.xml.gz',           range: 'bytes=0-99', status: 206, cls: 'data', tier: 'anonymous', prefix: 'indicators', type: 'application/gzip' },
     { path: '/issues/apps-8/walrus.jpg',              status: 200, cls: 'other', tier: 'open', prefix: 'issues', type: 'image/jpeg' },
+    // a film plays by ranges, keyless
+    { path: '/videos/intro/film_2026-12-21.mp4',      range: 'bytes=0-3', status: 206, cls: 'other', tier: 'open', prefix: 'videos', type: 'video/mp4' },
+    { path: '/videos/intro/film_2026-12-21.vtt',      status: 200, cls: 'other', tier: 'open', prefix: 'videos', type: 'text/vtt; charset=utf-8' },
     // public data keyless: anonymous tier through the limiter
     { path: '/indicators/coverage.parquet',           range: 'bytes=0-99', status: 206, cls: 'parquet', tier: 'anonymous', prefix: 'indicators', type: 'application/vnd.apache.parquet', link: null },
     { path: '/indicators/values/indicator=sst/coll=mpa/data.parquet', range: 'bytes=0-99', status: 206, cls: 'parquet', tier: 'anonymous', prefix: 'indicators' },
@@ -221,6 +230,26 @@ describe('every published prefix through handle()', () => {
       expect(r.points[0].doubles[1]).toBe(c.status)
     })
   }
+
+  // iOS Safari plays an mp4 only after a two-byte probe answered exactly: 206, Content-Range, Accept-Ranges, an exact
+  // Content-Length, video/mp4, no Content-Encoding; then it reads by ranges. Any origin may play it (CORS *)
+  it('regression: the iOS Safari probe of a film (bytes=0-1) and a later range are answered exactly', async () => {
+    const film = 'MP4BYTES-0123456789'
+    for (const [range, start, end] of [['bytes=0-1', 0, 1], ['bytes=8-', 8, film.length - 1]] as const) {
+      const r = rig()
+      const res = await run(r, get('/videos/intro/film_2026-12-21.mp4', { headers: { range, origin: 'https://oceanmetrics.io', 'cf-connecting-ip': '203.0.113.7' } }))
+      expect(res.status).toBe(206)
+      expect(res.headers.get('content-range')).toBe(`bytes ${start}-${end}/${film.length}`)
+      expect(res.headers.get('accept-ranges')).toBe('bytes')
+      expect(res.headers.get('content-type')).toBe('video/mp4')
+      expect(res.headers.get('content-encoding')).toBeNull()
+      expect(res.headers.get('access-control-allow-origin')).toBe('*')
+      const body = new TextDecoder().decode(await res.arrayBuffer())
+      expect(body).toBe(film.slice(start, end + 1))
+      expect(res.headers.get('content-length')).toBe(String(end - start + 1))
+      expect(r.limited.anon).toEqual([])
+    }
+  })
 
   it('regression: no request path reaches a backups/ object, however it is spelled', async () => {
     const r = rig()
