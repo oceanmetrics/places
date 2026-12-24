@@ -2,10 +2,16 @@
 
 The Places website (`web/`). Each version bump of `package.json` has its entry here, in the same change.
 
-## 0.10.7 (2026-12-24)
+## 0.10.8 (2026-12-24)
 
 - **The Data menu item stays in the top bar.** It was missing here while the site's other pages showed it
   (`@oceanmetrics/nav` ^0.7.0, whose default items now include it).
+
+## 0.10.7 (2026-12-24)
+
+- **More numbers on the colour bar** (asked for by Frank Muller-Karger): the bar under the place map labels its ends and its
+  middle on a phone, and the quarters too on a larger screen, five values in all, fewer only when they would not fit
+  (`@oceanmetrics/map` ^0.10.3).
 
 ## 0.10.6 (2026-12-23)
 
